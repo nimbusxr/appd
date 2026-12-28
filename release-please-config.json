@@ -29,6 +29,10 @@
     }
   },
   "plugins": [
-    { "type": "appd-stamp", "components": ["sdk", "starters"] }
+    {
+      "type": "appd-stamp",
+      "components": ["sdk", "starters"],
+      "built-from": { "sdk": ["framework/edge", "framework/core", "framework/engine", "Cargo.lock"] }
+    }
   ]
 }

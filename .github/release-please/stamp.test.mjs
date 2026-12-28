@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { Stamp, day, released, stamped } from "./stamp.mjs";
+import { Stamp, day, register, released, stamped } from "./stamp.mjs";
 
 const require = createRequire(import.meta.url);
 const { Version } = require("release-please/build/src/version");
 const { buildStrategy } = require("release-please/build/src/factory");
 const { TagName } = require("release-please/build/src/util/tag-name");
+const { Manifest, setLogger } = require("release-please");
 
 const v = (s) => Version.parse(s);
 const quiet = { error() {}, warn() {}, info() {}, debug() {}, trace() {} };
+setLogger(quiet);
 
 test("a day is a number, in UTC", () => {
   assert.equal(day(new Date("2026-11-21T23:59:59Z")), 20261121);
@@ -107,4 +110,52 @@ test("release-please takes the components from the versions it counted to appd's
     }),
     { ".": undefined, "sdk": "0.7.2026112101", "starters": "0.7.2026112101" },
   );
+});
+
+// All of release-please, with this repository's own release-please-config.json, on a history that is made up: the newest commit first, each what it
+// says and the files it changed, or the tags of a release that was made there. What the release pull request would release, and what it says of each.
+async function propose(history) {
+  register(() => new Date("2026-11-21T10:00:00Z"));
+  const config = JSON.parse(readFileSync(new URL("../../release-please-config.json", import.meta.url), "utf8"));
+  const commits = history.map((it, i) => (Array.isArray(it) ? { sha: `sha${i}`, message: "chore: release main", files: [".release-please-manifest.json", "CHANGELOG.md", "sdk/CHANGELOG.md", "starters/CHANGELOG.md"], tags: it } : { sha: `sha${i}`, ...it }));
+  const releases = commits.flatMap(({ sha, tags = [] }) => tags.map((tagName) => ({ tagName, sha, name: tagName, notes: "", url: "" }))), manifest = {};
+  for (const { tagName } of releases) { const { component, version } = TagName.parse(tagName); manifest[component ?? "."] ??= version.toString(); }
+  const each = async function* (list) { yield* list; };
+  const github = {
+    repository: { owner: "nimbusxr", repo: "appd", defaultBranch: "main" },
+    getFileJson: async (path) => (path === "release-please-config.json" ? config : manifest),
+    releaseIterator: () => each(releases), tagIterator: () => each(releases.map(({ tagName, sha }) => ({ name: tagName, sha }))), mergeCommitIterator: () => each(commits),
+  };
+  const [pr] = await (await Manifest.fromManifest(github, "main", "release-please-config.json", ".release-please-manifest.json", { logger: quiet })).buildPullRequests();
+  return Object.fromEntries((pr?.body.releaseData ?? []).map((it) => [it.component || "appd", { version: it.version.toString(), notes: it.notes }]));
+}
+const versions = (proposed) => Object.fromEntries(Object.entries(proposed).map(([component, { version }]) => [component, version]));
+const LAST = ["v0.1.4", "sdk-v0.1.2026112001", "starters-v0.1.2026112001"];
+
+test("a fix of the edge host, or of what it is built from, releases the SDKs with appd, and says so there", async () => {
+  for (const file of ["framework/edge/src/node.rs", "framework/core/src/data.rs", "framework/engine/src/types.rs", "Cargo.lock"]) {
+    const proposed = await propose([{ message: "fix: Somebody who signed in is not asked to sign in", files: [file] }, LAST]);
+    assert.deepEqual(versions(proposed), { appd: "0.1.5", sdk: "0.1.2026112101" }, file);
+    assert.match(proposed.sdk.notes, /Somebody who signed in is not asked/);
+  }
+});
+
+test("a fix of anything else releases what it is in", async () => {
+  const released = async (message, ...files) => versions(await propose([{ message, files }, LAST]));
+  assert.deepEqual(await released("fix: a", "framework/host/src/index.ts"), { appd: "0.1.5" });
+  assert.deepEqual(await released("fix: a", "framework/edges/of-another-name.rs"), { appd: "0.1.5" });
+  assert.deepEqual(await released("fix: a", "sdk/web/src/press.ts"), { sdk: "0.1.2026112101" });
+  assert.deepEqual(await released("fix: a", "starters/react/src/table.tsx"), { starters: "0.1.2026112101" });
+  assert.deepEqual(await released("test: a", "framework/edge/src/node.rs"), {});
+  assert.deepEqual(await released("docs: a", "docs/README.md"), {});
+});
+
+test("a fix is said once, and only in the first release that has it", async () => {
+  const both = await propose([{ message: "fix: In both", files: ["framework/edge/src/node.rs", "sdk/swift/Sources/Appd/Node.swift"] }, LAST]);
+  assert.equal(both.sdk.notes.match(/In both/g).length, 1);
+  // The SDKs were released after appd was, with the first fix.
+  const later = await propose([{ message: "fix: The second", files: ["sdk/web/src/press.ts"] }, ["sdk-v0.1.2026112002"], { message: "fix: The first", files: ["framework/edge/src/node.rs"] }, LAST]);
+  assert.deepEqual(versions(later), { appd: "0.1.5", sdk: "0.1.2026112101" });
+  assert.match(later.sdk.notes, /The second/);
+  assert.doesNotMatch(later.sdk.notes, /The first/);
 });

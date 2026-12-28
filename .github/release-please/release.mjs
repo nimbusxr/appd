@@ -13,16 +13,15 @@
 // component's behind its path and two dashes).
 import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { Stamp, type } from "./stamp.mjs";
+import { register } from "./stamp.mjs";
 
 const require = createRequire(import.meta.url);
-const { GitHub, Manifest, VERSION, registerPlugin } = require("release-please");
+const { GitHub, Manifest, VERSION } = require("release-please");
 
 const config = "release-please-config.json";
 const manifestFile = ".release-please-manifest.json";
 
-registerPlugin(type, (options) =>
-  new Stamp(options.github, options.targetBranch, options.repositoryConfig, options.type.components ?? [], { logger: options.logger }));
+register();
 
 const mode = process.argv[2];
 const token = process.env.GH_TOKEN;

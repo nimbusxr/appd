@@ -22,6 +22,8 @@ on:
       - starters/**
       - framework/edge/**
       - framework/core/**
+      - framework/engine/**
+      - Cargo.lock
       - .github/workflows/publish.yml
   pull_request:
     paths:

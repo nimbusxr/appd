@@ -7,12 +7,17 @@
 // instead: before release-please plans its release pull request, each component that changed
 // gets its stamped version, and when appd moves to another major or minor, so does every
 // component, changed or not.
+//
+// A component may be built from more than its own folder: an app takes appd's edge host from the SDKs, which is built from
+// framework/. Of a package release-please knows one folder, and what to leave out of it. So the plugin's "built-from" names the rest, and
+// a commit that changes one of these is the component's as well.
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { ManifestPlugin } = require("release-please/build/src/plugin");
 const { buildStrategy } = require("release-please/build/src/factory");
 const { parseConventionalCommits } = require("release-please/build/src/commit");
+const { registerPlugin } = require("release-please");
 
 /** The plugin's name in release-please-config.json's plugins. */
 export const type = "appd-stamp";
@@ -40,15 +45,27 @@ export function stamped(appd, latest, today) {
   return `${appd.major}.${appd.minor}.${today * 100 + n}`;
 }
 
+/**
+ * A component's commits and those of appd's since the component's last release that changed what it is built from. Both lists
+ * begin with the newest. (appd's has every commit but those that only change what release-please-config.json excludes.)
+ */
+export function commitsOf(own, appds, builtFrom, lastRelease) {
+  const known = new Set(own.map((commit) => commit.sha)), end = appds.findIndex((commit) => lastRelease && commit.sha === lastRelease);
+  const touches = (file) => builtFrom.some((from) => file === from || file.startsWith(`${from}/`));
+  return [...own, ...(end < 0 ? appds : appds.slice(0, end)).filter((commit) => !known.has(commit.sha) && commit.files?.some(touches))];
+}
+
 export class Stamp extends ManifestPlugin {
   /**
    * @param components the components' names (release-please-config.json's "component") that take
    *   appd's major and minor
+   * @param builtFrom by a component's name, the files and folders outside its own that it is built from
    * @param now the day's clock, for tests
    */
-  constructor(github, targetBranch, repositoryConfig, components, { logger, now = () => new Date() } = {}) {
+  constructor(github, targetBranch, repositoryConfig, components, { builtFrom = {}, logger, now = () => new Date() } = {}) {
     super(github, targetBranch, repositoryConfig, logger);
     this.components = new Set(components);
+    this.builtFrom = builtFrom;
     this.now = now;
   }
 
@@ -78,6 +95,7 @@ export class Stamp extends ManifestPlugin {
         continue;
       }
       const latest = releasesByPath[path]?.tag.version;
+      commitsByPath[path] = commitsOf(commitsByPath[path] ?? [], commitsByPath[root] ?? [], this.builtFrom[component] ?? [], releasesByPath[path]?.sha);
       const changed = Boolean(await next(path));
       if (!released(appd, latest, changed)) {
         continue;
@@ -101,4 +119,10 @@ export class Stamp extends ManifestPlugin {
     }
     return strategies;
   }
+}
+
+/** Has release-please know the plugin, as release-please-config.json names it. */
+export function register(now) {
+  registerPlugin(type, ({ github, targetBranch, repositoryConfig, logger, type: said }) =>
+    new Stamp(github, targetBranch, repositoryConfig, said.components ?? [], { builtFrom: said["built-from"], logger, now }));
 }

@@ -59,8 +59,9 @@ the version. While appd is `0.x`, breaking changes bump the minor version.
 **appd leads.** Its versions count: `0.1.0`, `0.1.1`, `0.2.0`. An SDK or a starter takes appd's major and minor, and then the
 day and which release of that day it is: `0.1.2026122701`. So a version says which appd it is for, and its third number is
 none to match. When appd moves to another minor, the same release PR releases all of them for it. A `feat` or `fix` releases
-the parts whose files it changes. `.github/release-please` holds the plugin that gives release-please these versions, with
-its tests.
+the parts whose files it changes, and the SDKs too where it changes the edge host or what that is built from (`built-from` in
+`release-please-config.json`), as apps on phones carry it. `.github/release-please` holds the plugin that gives release-please these
+versions, with its tests.
 
 **A release of appd** is built, tried and published by `release.yml`: a download for each system, `install.sh`, checksums and an
 attestation on the release, a formula in `nimbusxr/homebrew-tap`, and `ghcr.io/nimbusxr/appd`. Every release begins as a
