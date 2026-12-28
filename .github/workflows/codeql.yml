@@ -36,6 +36,15 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: none
           dependency-caching: false
+          # What only a test has (a key called "a-test-key", the password of a standard's own example) is no secret, and hides what matters.
+          config: |
+            paths-ignore:
+              - '**/tests/**'
+              - '**/*.test.*'
+              - '**/*_test.*'
+              - acceptance/**
+        env:
+          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: '-test' # the tests that stand beside what they test
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
