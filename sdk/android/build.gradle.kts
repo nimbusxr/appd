@@ -7,9 +7,8 @@ plugins {
 android {
     namespace = "us.nimbusxr.appd"
     compileSdk = 37
-    defaultConfig { minSdk = 30; consumerProguardFiles("../../framework/edge/phone/keep.pro") }
-    // appd's edge host (framework/edge/), built by the app's build.sh for the processors it is for, and the class that starts it.
-    sourceSets["main"].jniLibs.srcDir("build/native")
+    defaultConfig { minSdk = 30 }
+    // What starts appd's edge host, where the app has one (node/).
     sourceSets["main"].java.srcDir("../../framework/edge/phone/java")
     // The tests need no Android: what is asked of it there does nothing (`Log`, say).
     testOptions { unitTests.isReturnDefaultValues = true }
@@ -23,6 +22,3 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach { inputs.files("../schemas/conditions.json") }
-
-// What the device host needs of Android to check a certificate, and that the app may talk to its own node without HTTPS.
-apply(from = "../../framework/edge/phone/network.gradle")

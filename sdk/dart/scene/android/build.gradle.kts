@@ -7,5 +7,5 @@ android {
 kotlin {
     compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
     // The scene itself is that of the SDK for Android.
-    sourceSets["main"].kotlin.srcDir("../../../android/scene/src/view/kotlin")
+    sourceSets["main"].kotlin.srcDir("src/view/kotlin")
 }

@@ -6,8 +6,8 @@ android {
     namespace "us.nimbusxr.appd.reactnative.camera"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig { minSdk 30 }
-    // The camera itself is that of the SDK for Android. (From where this folder is, not from the app's node_modules, which only point at it.)
-    sourceSets.main.kotlin.srcDir new File(projectDir.canonicalFile, "../../../android/camera/src/view/kotlin").canonicalFile
+    // The camera itself is that of the SDK for Android.
+    sourceSets.main.kotlin.srcDir "src/view/kotlin"
 }
 // In the versions of `sdk/android/camera`.
 dependencies {

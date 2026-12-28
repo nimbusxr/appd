@@ -7,7 +7,7 @@ android {
 kotlin {
     compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
     // The camera itself is that of the SDK for Android.
-    sourceSets["main"].kotlin.srcDir("../../../android/camera/src/view/kotlin")
+    sourceSets["main"].kotlin.srcDir("src/view/kotlin")
 }
 // In the versions of `sdk/android/camera`.
 dependencies {

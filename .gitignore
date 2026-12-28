@@ -15,6 +15,7 @@ acceptance/test-android/build/
 examples/omnichannel/android/build/
 sdk/android/build/
 sdk/android/*/build/
+sdk/android/node/native/
 starters/compose/build/
 sdk/react-native/android/build/
 examples/library/ios/build/

@@ -5,6 +5,6 @@ set -eu
 cd "$(dirname "$0")"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 # The node that it carries, for going on with no connection.
-sh ../../framework/edge/phone/build.sh android ../../sdk/android/build/native
+sh ../../framework/edge/phone/build.sh android ../../sdk/android/node/native
 mise exec -- gradle --quiet --console=plain "$@" :assembleDebug
 echo "built acceptance/test-android/build/outputs/apk/debug/starter-debug.apk"

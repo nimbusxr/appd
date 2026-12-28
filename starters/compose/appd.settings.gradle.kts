@@ -12,7 +12,7 @@ dependencyResolutionManagement {
         }
     }
 }
-for ((name, at) in listOf("appd" to "sdk/android", "appd-blocks" to "sdk/android/blocks", "appd-camera" to "sdk/android/camera", "appd-scene" to "sdk/android/scene", "appd-compose" to "starters/compose")) {
+for ((name, at) in listOf("appd" to "sdk/android", "appd-blocks" to "sdk/android/blocks", "appd-node" to "sdk/android/node", "appd-camera" to "sdk/android/camera", "appd-scene" to "sdk/android/scene", "appd-compose" to "starters/compose")) {
     include(":$name")
     project(":$name").projectDir = here.resolve("../../$at").canonicalFile
 }

@@ -3,7 +3,6 @@ plugins {
     kotlin("plugin.serialization") version "2.5.0"
 }
 group = "us.nimbusxr.appd"
-version = "1.0.0"
 kotlin {
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     wasmWasi { nodejs() }

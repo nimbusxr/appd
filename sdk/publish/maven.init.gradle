@@ -1,0 +1,38 @@
+// Has a library of ours publish itself into a folder, with what Maven Central asks for. No build file says a word of it: pack.mjs hands this to Gradle
+// (`--init-script`), with -Pappd.into=<folder> -Pappd.sdk=<version> -Pappd.starters=<version>. Who signs it, and where it goes, is the release's (publish.yml).
+def libraries = [
+    // The project's name, what it is called, and what it is.
+    "component"  : ["component", "sdk", "What a component of an appd application is written with, in Kotlin"],
+    "appd"       : ["android", "sdk", "What an Android app needs to be the face of an appd application. It draws nothing"],
+    "appd-blocks": ["android-blocks", "sdk", "Draws in Jetpack Compose what a component of an appd application made of building blocks"],
+    "appd-node"  : ["android-node", "sdk", "What an Android app names to go on with no connection: appd's edge host, inside the app"],
+    "appd-camera": ["android-camera", "sdk", "What the camera sees and reads there: a piece for an Android app that shows an appd application"],
+    "appd-scene" : ["android-scene", "sdk", "Things in three dimensions that one turns and presses: a piece for an Android app that shows an appd application"],
+    "appd-compose": ["compose", "starters", "A whole Android app for one appd application, in Jetpack Compose, or some of its parts"],
+]
+allprojects { project ->
+    def library = libraries[project.name]
+    if (library == null || project.buildFile == null || !project.buildFile.exists()) return
+    def (called, group, says) = library
+    project.group = "us.nimbusxr.appd"
+    project.version = project.property("appd.$group")
+    project.pluginManager.apply("maven-publish")
+    // There is no Javadoc: what each can do is said on the website, and Central wants a file.
+    def docs = project.tasks.register("docsJar", Jar) { archiveClassifier = "javadoc"; from(project.resources.text.fromString("https://appd.nimbusxr.us\n").asFile()) { rename { "README" } } }
+    project.pluginManager.withPlugin("com.android.library") {
+        project.android.publishing { singleVariant("release") { withSourcesJar() } }
+        project.afterEvaluate { project.publishing.publications.create("release", MavenPublication) { from project.components.release; artifactId = called } }
+    }
+    project.publishing {
+        repositories { maven { name = "folder"; url = new File(project.property("appd.into"), "$group/maven").toURI() } }
+        publications.withType(MavenPublication).configureEach {
+            artifact docs
+            pom {
+                name = "appd $called"; description = says; url = "https://appd.nimbusxr.us"
+                licenses { license { name = "Apache-2.0"; url = "https://www.apache.org/licenses/LICENSE-2.0" } }
+                developers { developer { name = "NimbusXR"; organization = "NimbusXR"; organizationUrl = "https://github.com/nimbusxr" } }
+                scm { url = "https://github.com/nimbusxr/appd"; connection = "scm:git:https://github.com/nimbusxr/appd.git"; developerConnection = "scm:git:ssh://git@github.com/nimbusxr/appd.git" }
+            }
+        }
+    }
+}

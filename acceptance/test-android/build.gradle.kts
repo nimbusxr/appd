@@ -15,5 +15,6 @@ android {
 dependencies {
     implementation(project(":appd-camera"))
     implementation(project(":appd-compose"))
+    implementation(project(":appd-node"))
     implementation(project(":appd-scene"))
 }

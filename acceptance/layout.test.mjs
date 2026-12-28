@@ -7,7 +7,7 @@
 // file of tests anywhere that no task runs: one that falls out of a list is missed by nobody.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 
@@ -18,7 +18,8 @@ const TRADE = /\b(shops?|shoppers?|carts?|bags?|tills?|receipts?|sales?|sku|staf
 const TESTS = /(^|\/)(tests|conformance)\/|[._]test\./, TESTS_BELOW = /#\[cfg\((all\()?test[^\n]*\n(#\[[^\n]*\n)*mod \w+ \{[^]*$/;
 
 const kept = (...where) => execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", ...where], { cwd: ROOT, encoding: "utf8" }).trim().split("\n").filter((file) => existsSync(join(ROOT, file)));
-const files = kept("framework", "sdk", "starters").filter((file) => !file.endsWith(".md"));
+// (What a link leads to is read where it is.)
+const files = kept("framework", "sdk", "starters").filter((file) => !file.endsWith(".md") && !lstatSync(join(ROOT, file)).isSymbolicLink());
 const read = (file) => readFileSync(join(ROOT, file), "latin1");
 /** Every line of a text that says it, and where it is. */
 const lines = (file, text, says) => text.split("\n").flatMap((line, i) => (says(line) ? [`${file}:${i + 1}: ${line.trim().slice(0, 120)}`] : []));

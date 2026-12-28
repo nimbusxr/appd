@@ -173,3 +173,4 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 143 | [appd is one program, and everything of it is installed from GitHub](0143-appd-is-one-program-installed-from-github.md) | accepted |
 | 144 | [An app may do everything by itself, with components that it fetches once and renews while it is used](0144-an-app-may-do-everything-by-itself-with-components-it-fetches-once.md) | a trial |
 | 145 | [The videos have an address of their own, on a plan that never costs more](0145-the-videos-have-an-address-of-their-own-that-never-costs-more.md) | accepted, supersedes a part of 142 |
+| 146 | [What people build with is named after nimbusxr, and comes from where its tools look](0146-what-people-build-with-is-named-after-nimbusxr-and-comes-from-where-its-tools-look.md) | accepted |

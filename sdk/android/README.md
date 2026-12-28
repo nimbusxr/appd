@@ -93,8 +93,9 @@ otherwise. A composable that is given a panel is drawn again for that panel only
 something else, and then the log says why. `press` takes a map, or any `@Serializable` type.
 
 **No connection.** The app carries a node of the application (`Node.kt`), which answers when nobody else does. A change is written down
-under a key before it is sent, so an app that was killed meanwhile does not make it twice. The node is a library that the app is built
-with: `examples/omnichannel/android/build.sh` shows how. `EdgeHost` starts it (`framework/edge/phone/java`), as in Flutter and React Native: it
+under a key before it is sent, so an app that was killed meanwhile does not make it twice. The node is a library in a module
+of its own, `node/` (`us.nimbusxr.appd:android-node`), which such an app names besides, and an app without one has none of it. In this repository the app's
+build builds it: `examples/omnichannel/android/build.sh` shows how. `EdgeHost` starts it (`framework/edge/phone/java`), as in Flutter and React Native: it
 has what is compiled kept among the app's caches, and lets go of what is remembered when Android wants memory back.
 
 **The phone's backup** has neither who is signed in nor the key of the node, whatever the app says of `allowBackup`: both are in files that no backup takes along,

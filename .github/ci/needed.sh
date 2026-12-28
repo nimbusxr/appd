@@ -30,7 +30,7 @@ case "${1:-}" in
         docs/src/content/docs/guides/servers.md) download=true ;;
         # What is in no download and in no image, and builds none. Here too, what no line knows needs it. (README.md is in each: as a text it breaks nothing.)
         "" | *.md | docs/* | acceptance/* | examples/* | lefthook.yml) ;;
-        sdk/go/* | sdk/kotlin/* | sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/*) ;;
+        sdk/go/* | sdk/kotlin/* | sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/* | sdk/publish/*) ;;
         starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/*) ;;
         # What release-please goes by: release.yml tries that each time.
         .github/release-please/* | release-please-config.json | .release-please-manifest.json) ;;

@@ -5,6 +5,6 @@ set -eu
 cd "$(dirname "$0")"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 # The node that runs what a composition embeds on a device, as a library the app carries.
-sh ../../../framework/edge/phone/build.sh android ../../../sdk/android/build/native
+sh ../../../framework/edge/phone/build.sh android ../../../sdk/android/node/native
 mise exec -- gradle --quiet --console=plain "$@" :assembleDebug
 echo "built examples/omnichannel/android/build/outputs/apk/debug/hartwell-debug.apk"

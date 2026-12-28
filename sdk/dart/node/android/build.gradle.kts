@@ -7,4 +7,4 @@ android {
 }
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
 // The edge host, built by ../build.sh, and what it needs of Android.
-apply(from = "../../../../framework/edge/phone/android.gradle")
+apply(from = "phone/android.gradle")

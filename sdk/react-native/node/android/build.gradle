@@ -8,5 +8,5 @@ android {
     defaultConfig { minSdk 30 }
 }
 dependencies { implementation "com.facebook.react:react-android" }
-// The edge host, and what it needs of Android. (From where this folder is, not from the app's node_modules, which only point at it.)
-apply from: new File(projectDir.canonicalFile, "../../../../framework/edge/phone/android.gradle").canonicalFile
+// The edge host, and what it needs of Android.
+apply from: "phone/android.gradle"

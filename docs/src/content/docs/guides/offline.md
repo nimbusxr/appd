@@ -290,7 +290,7 @@ Here a program of its own was the device. An app that people open can carry the 
 
 - **A web app** says `"offline": true` in its `web.json`. The browser gets what it needs with the page.
 - **An app for iPhone** names the product `AppdNode` of the SDK, and hands over `node: .linked`: `AppdScreens(at: "…", node: .linked)`. It is linked with `libappd_edge.a`, which is built from `appd/framework/edge` for the iPhone's processor. The app in `appd/examples/calculator/ios` is linked that way, and its `build.sh` has the commands.
-- **An app for Android** has `libappd_edge.so` among its native libraries, built from the same folder. The SDK finds it there, so nothing is said in the code.
+- **An app for Android** names the module `:appd-node` beside the others, `implementation(project(":appd-node"))`. What it carries is built before the app: in the folder `library`, `sh ../appd/framework/edge/phone/build.sh android ../appd/sdk/android/node/native`, which needs Android's NDK. The SDK finds it there, so nothing is said in the code.
 - **An app in Flutter** names the package `appd_node`, in `appd/sdk/dart/node`, and hands over `linked` from it: `AppdScreens(at: '…', node: linked)`. What it carries is built before the app: in the folder `library`, `sh ../appd/sdk/dart/node/build.sh ios` or `android`, which needs Android's NDK. So far that is for the iPhone in the Simulator, and for Android on 64-bit ARM.
 - **An app in React Native** names the package `@nimbusxr/appd-react-native-node`, in `appd/sdk/react-native/node`, and hands over `linked` from it: `<AppdScreens at="…" node={linked} />`. What it carries is built before the app as well, in the same folder, with `sh ../appd/sdk/react-native/node/build.sh ios` or `android`, and is for the same two.
 

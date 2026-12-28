@@ -23,6 +23,8 @@ android {
 
 dependencies {
     implementation(project(":appd-compose"))
+    // It goes on with no connection.
+    implementation(project(":appd-node"))
     // It scans.
     implementation(project(":appd-camera"))
     implementation("androidx.activity:activity-compose:1.13.1")
