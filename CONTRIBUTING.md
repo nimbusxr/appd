@@ -67,7 +67,7 @@ attestation on the release, a formula in `nimbusxr/homebrew-tap`, and `ghcr.io/n
 pre-release. appd's own stops being one when it was installed from GitHub as anybody does it; those of the SDKs and the starters
 stay one.
 
-**By hand**, which is how it is done while `main` is one commit: Actions, `release`, "Run workflow" on `main` with the version that
+**By hand**, which is how it is done until release-please is on: Actions, `release`, "Run workflow" on `main` with the version that
 comes next, `0.1.0`, or a pre-release of it, `0.1.0-rc.1`. It builds everything, installs each download on a machine that built
 nothing, and runs an application there and on the image. Then it waits until somebody approves for the environment `release`, and only after that
 is anything public. Leave `main` as it is until then: the tag goes to the commit the run began with. Afterwards write the version
