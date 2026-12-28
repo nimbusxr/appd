@@ -1,0 +1,260 @@
+# SPDX-License-Identifier: Apache-2.0
+# Publishes the SDKs and the starters where a developer's tools look for them (sdk/publish/README.md): npm, Maven Central, pub.dev, Go's
+# module proxy (which takes them from a tag here), and nimbusxr/appd-swift for Swift Package Manager.
+#
+# release-please makes the tags: merging its release PR tags sdk-v0.1.2026122801, starters-v0.1.2026122801 or both, and each tag starts this once. (pub.dev takes a
+# package only from a run that a tag began, so this is no part of release.yml.) Everything else is a dry run, by hand too: it packs all of it and
+# tries it as a stranger would, and publishes nothing.
+#
+# What can fail comes first. Then somebody approves (the environment `release`), and only then can others have any of it. A job that failed there can
+# be run again: what is published already is left as it is.
+#
+# npm and pub.dev know this workflow by its file's name and the environment, and give it a pass for a few minutes: no token of theirs is kept. Maven
+# Central has no such thing: its token and the key that signs are secrets of the environment.
+name: publish
+
+on:
+  push:
+    tags: ["sdk-v*", "starters-v*"]
+    branches: [main]
+    paths:
+      - sdk/**
+      - starters/**
+      - framework/edge/**
+      - framework/core/**
+      - .github/workflows/publish.yml
+  pull_request:
+    paths:
+      - sdk/**
+      - starters/**
+      - framework/edge/phone/**
+      - .github/workflows/publish.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER: "3.38.1"
+
+concurrency:
+  # Of a branch only its last push counts. A tag is a release, and is left to end.
+  group: publish-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  versions:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      which: ${{ steps.which.outputs.which }}
+      sdk: ${{ steps.which.outputs.sdk }}
+      starters: ${{ steps.which.outputs.starters }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # What the tag says, and for the other what was released last (release-please writes that down).
+      - id: which
+        run: |
+          sdk=$(jq -r '.sdk // "0.0.1"' .release-please-manifest.json) starters=$(jq -r '.starters // "0.0.1"' .release-please-manifest.json) which=
+          case "$GITHUB_REF" in
+            refs/tags/sdk-v*) which=sdk sdk=${GITHUB_REF#refs/tags/sdk-v} ;;
+            refs/tags/starters-v*) which=starters starters=${GITHUB_REF#refs/tags/starters-v} ;;
+            *) echo "::notice::Dry run: nothing is published." ;;
+          esac
+          printf 'which=%s\nsdk=%s\nstarters=%s\n' "$which" "$sdk" "$starters" | tee -a "$GITHUB_OUTPUT"
+
+  # The edge host as a library, for an app that goes on with no connection.
+  edge:
+    strategy:
+      matrix:
+        include:
+          - { on: macos-latest, for: xcframework }
+          - { on: ubuntu-26.04, for: android }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # No cache in what makes a release: one that was changed could be in it.
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "rust"
+          cache: false
+      - run: sh framework/edge/phone/build.sh ${{ matrix.for }} out/edge
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: edge-${{ matrix.for }}
+          path: out/edge
+          if-no-files-found: error
+          retention-days: 1
+
+  packages:
+    needs: [versions, edge]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    env:
+      SDK: ${{ needs.versions.outputs.sdk }}
+      STARTERS: ${{ needs.versions.outputs.starters }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node java gradle go"
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: edge-*
+          path: out/edge
+          merge-multiple: true
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      # React Native, whose types ours are checked against. (An app that is made with ours has it.)
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: examples/library/react-native
+      - run: node sdk/publish/pack.mjs out --sdk "$SDK" --starters "$STARTERS" --react-native examples/library/react-native/node_modules
+      - name: Flutter, from its makers
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics --version
+      - run: node sdk/publish/tried.mjs out --react-native examples/library/react-native/node_modules
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packages
+          path: |
+            out
+            !out/edge
+          if-no-files-found: error
+          retention-days: 30 # as long as an approval may take
+
+  swift:
+    needs: packages
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node"
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: packages
+          path: out
+      - run: node sdk/publish/tried.mjs out swift
+
+  # Everything is there and was tried, and somebody said yes. From here on others can have it.
+  publish:
+    needs: [versions, packages, swift]
+    if: needs.versions.outputs.which != ''
+    runs-on: ubuntu-26.04
+    environment: release
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      WHICH: ${{ needs.versions.outputs.which }}
+      SDK: ${{ needs.versions.outputs.sdk }}
+      VERSION: ${{ needs.versions.outputs[needs.versions.outputs.which] }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node"
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: packages
+          path: out
+      - name: Flutter, from its makers
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics --version
+      # What may be missing is asked for before anything is public.
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: nimbusxr
+          repositories: |
+            appd
+            appd-swift
+          permission-contents: write
+      - name: everything it takes is there
+        env:
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
+          MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
+        run: |
+          for one in MAVEN_CENTRAL_TOKEN MAVEN_SIGNING_KEY; do if [[ -z "${!one}" ]]; then echo "::error::The environment release has no secret $one (CONTRIBUTING.md, Releases). Nothing was published."; exit 1; fi; done
+          if [[ "$WHICH" == starters ]] && ! npm view "@nimbusxr/appd-web@$SDK" version > /dev/null; then
+            echo "::error::The starters lean on the SDKs of $SDK, which are not published. Approve sdk-v$SDK first, then run this job again."; exit 1
+          fi
+      - name: npm
+        run: |
+          for one in "out/$WHICH/npm"/*.tgz; do
+            name=$(tar -xzOf "$one" package/package.json | jq -r .name)
+            if npm view "$name@$VERSION" version > /dev/null 2>&1; then echo "$name is there"; else npm publish "$one" --access public; fi
+          done
+      # pub.dev takes a pass that GitHub gave to this run, as the action of Dart's makers does it.
+      - name: pub.dev
+        run: |
+          PUB_PASS=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://pub.dev" | jq -r .value)
+          echo "::add-mask::$PUB_PASS"; export PUB_PASS
+          dart --disable-analytics > /dev/null; dart pub token add https://pub.dev --env-var PUB_PASS
+          # In the order in which they need each other.
+          for name in appd appd_blocks appd_phone appd_node appd_camera appd_map appd_scene appd_ui; do
+            [[ -d "out/$WHICH/pub/$name" ]] || continue
+            if curl -fsS -o /dev/null "https://pub.dev/api/packages/$name/versions/$VERSION" 2> /dev/null; then echo "$name is there"; else (cd "out/$WHICH/pub/$name" && dart pub publish --force); fi
+          done
+      - name: Maven Central
+        env:
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
+          MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
+          MAVEN_SIGNING_KEY_PASSWORD: ${{ secrets.MAVEN_SIGNING_KEY_PASSWORD }}
+        run: bash sdk/publish/central.sh "out/$WHICH/maven" "appd $WHICH $VERSION"
+      # The edge host for Swift goes on the release that release-please made, before the package names it. One that is there stays: a second build has
+      # another checksum, and nobody could install a version that named the first.
+      - if: env.WHICH == 'sdk'
+        name: the edge host for Swift, on the release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [[ "$(gh release view "sdk-v$SDK" --json assets --jq '[.assets[].name] | index("AppdEdge.xcframework.zip")')" ]]; then echo "it is there"; else gh release upload "sdk-v$SDK" out/AppdEdge.xcframework.zip; fi
+      - if: env.WHICH == 'sdk'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: out/AppdEdge.xcframework.zip
+      - name: Swift, in nimbusxr/appd-swift
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          gh release download "sdk-v$SDK" --pattern AppdEdge.xcframework.zip --dir there
+          sed -i -E "s/checksum: \"[0-9a-f]+\"/checksum: \"$(sha256sum there/AppdEdge.xcframework.zip | cut -d ' ' -f 1)\"/" out/swift/Package.swift
+          gh auth setup-git
+          git clone --quiet https://github.com/nimbusxr/appd-swift.git swift && cd swift
+          if git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null; then echo "$VERSION is there"; exit 0; fi
+          git rm -rq --ignore-unmatch . && cp -R ../out/swift/. . && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --quiet --allow-empty -m "appd $VERSION" -m "From https://github.com/nimbusxr/appd/commit/$GITHUB_SHA"
+          git tag "$VERSION" && git push --quiet --atomic origin HEAD:refs/heads/main "refs/tags/$VERSION"
+      # Go takes a module in a folder from a tag that begins with that folder.
+      - if: env.WHICH == 'sdk'
+        name: Go, by its tag
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/sdk/go/v$VERSION" --silent 2> /dev/null \
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/sdk/go/v$VERSION" -f sha="$GITHUB_SHA" --silent
+          # (Whoever asks the proxy first has it fetch the tag.)
+          curl -fsS --retry 5 --retry-all-errors "https://proxy.golang.org/github.com/nimbusxr/appd/sdk/go/@v/v$VERSION.info"

@@ -67,6 +67,13 @@ attestation on the release, a formula in `nimbusxr/homebrew-tap`, and `ghcr.io/n
 pre-release. appd's own stops being one when it was installed from GitHub as anybody does it; those of the SDKs and the starters
 stay one.
 
+**A release of the SDKs or the starters** is published by `publish.yml`, which the tag starts (`sdk-v…`, `starters-v…`): to npm, Maven Central,
+pub.dev and [nimbusxr/appd-swift](https://github.com/nimbusxr/appd-swift), and for Go with a tag of its own. It tries all of it before, as a stranger would, and waits for
+somebody to approve for the environment `release`. Each change to them is packed and tried in the same way and not published.
+[What is published](sdk/publish/README.md) has the names. The environment `release` holds what Maven Central asks for, as it knows no pass from
+GitHub: `MAVEN_CENTRAL_TOKEN` (`name:password` of a token of central.sonatype.com), `MAVEN_SIGNING_KEY` and `MAVEN_SIGNING_KEY_PASSWORD`. npm
+and pub.dev trust `publish.yml` in this repository, with that environment, and no token of theirs is anywhere.
+
 **By hand**, which is how it is done until release-please is on: Actions, `release`, "Run workflow" on `main` with the version that
 comes next, `0.1.0`, or a pre-release of it, `0.1.0-rc.1`. It builds everything, installs each download on a machine that built
 nothing, and runs an application there and on the image. Then it waits until somebody approves for the environment `release`, and only after that
