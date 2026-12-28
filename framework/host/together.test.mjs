@@ -134,7 +134,8 @@ function library(roll, slow) {
 const nap = (ms) => new Promise((on) => setTimeout(on, ms));
 
 test("one after the other, each with its own answer, and the screen once", async () => {
-  const it = library(() => 0.9, 2), list = [["a", 1], ["b", 2, "refused"], ["c", 3], ["d", 4, "late"], ["e", 5]].map(([key, n, how = "lent"]) => ({ key, n, how }));
+  // (No time goes by. A list ends early after half a second, and a slow machine takes many turns for what a quick one does in few.)
+  const it = library(() => 0.9, 0), list = [["a", 1], ["b", 2, "refused"], ["c", 3], ["d", 4, "late"], ["e", 5]].map(([key, n, how = "lent"]) => ({ key, n, how }));
   const { answers, then } = await it.until(it.asks(list));
   assert.deepEqual(answers.map(({ status, answer }) => [status, answer.error?.message ?? answer]), [[201, { total: 1, lines: 1 }], [422, "nobody has it"], [201, { total: 4, lines: 2 }], [409, "somebody was quicker"], [201, { total: 13, lines: 3 }]]);
   assert.deepEqual([then, it.has()], [{ screen: true }, { total: 13, all: [{ key: "a", total: 1 }, { key: "c", total: 4 }, { key: "e", total: 13 }] }]);
