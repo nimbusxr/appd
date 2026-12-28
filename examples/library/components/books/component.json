@@ -1,0 +1,13 @@
+{
+  "name": "books",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": { "desk.ui": "^1.0.0", "card.ui": "^1.0.0" },
+  "provides": { "books": { "version": "1.0.0", "entrypoint": "Shelf" } },
+  "activate": "Screens",
+  "claims": { "desk.ui": { "screen": ["home", "book", "all"] } },
+  "entities": { "opinion": { "class": "Opinion", "schema": 1, "copy": true, "begin": true } },
+  "routes": [
+    { "method": "POST", "path": "/books/:book/stars", "entrypoint": "Stars" }
+  ]
+}

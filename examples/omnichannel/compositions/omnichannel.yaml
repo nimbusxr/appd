@@ -1,0 +1,46 @@
+# The online store and two physical stores.
+#
+# Each scope is a composition of its own. A store does not get a copy of the commerce
+# application: it runs the handful of components that are about being a store, and imports,
+# by name, the capabilities it shares with the online channel. Everything it imports is the
+# same running component and the same authoritative state the online channel uses.
+application: commerce
+
+compositions:
+  ecommerce:
+    components:
+      catalog: 1.0.0
+      pricing: 1.0.0
+      inventory: 1.0.0
+      cart: 1.0.0
+      payments: 1.0.0
+      orders: 1.0.0
+      shipping: 1.0.0
+      online-checkout: 1.0.0
+      notifications: 1.0.0
+
+  # A template: what every store runs. Never runs itself.
+  standard-store:
+    abstract: true
+    imports:
+      ecommerce: [catalog, pricing, inventory, inventory.reservations, orders, payments, checkout, notifications]
+    components:
+      store-inventory: 1.0.0
+      store-fulfillment: 1.0.0
+      pos: 1.0.0
+      cash-payments: 1.0.0
+      payment-terminals: 1.0.0
+      receipts: 1.0.0
+      returns: 1.0.0
+
+  # Store 001 is where buy-online-pick-up-in-store is being rolled out.
+  store-001:
+    extends: standard-store
+    components:
+      store-pickup: 1.0.0
+
+  # Store 002 is trying the next point of sale, and does not offer pickup yet.
+  store-002:
+    extends: standard-store
+    components:
+      pos: 2.0.0

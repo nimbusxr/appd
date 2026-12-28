@@ -1,0 +1,77 @@
+{
+  "rootUuid": "A0000000000000000000000C",
+  "target": "Library",
+  "targetUuid": "A0000000000000000000000A",
+  "injectedUuids": [
+    "051E8F2BA6707834B854A138",
+    "052D1249536693FB38DA90E5",
+    "09EE198B97433F69939A8C8F",
+    "14521CDD47EE339958E77650",
+    "4CBDEF1B578BD62CF8D91272",
+    "5057A84EFF3E39A9F99CBD00",
+    "57245A566735B49198FE3C0E",
+    "712B9FEA8AAA86D2D7C0BBAD",
+    "958BDD4223F4F4AEC058316C",
+    "A1C3654253DCA3C9AD80A370",
+    "B31AA8DA44DA9E854EA345D2",
+    "B911D4E3094CE8A12F6CB884",
+    "C076B3ACC6EE2AF1A3EDDFBA",
+    "D032D0977EAEBB0A83522234",
+    "DC3503E14B76C7748A940AD9",
+    "E4BC50DE3B03FAA5FDFBCEDA",
+    "F1825EA9C6C8109A6A29CBD8",
+    "FA18583F0FCB479B3D88006A"
+  ],
+  "createdArrayFields": [
+    {
+      "container": "project",
+      "key": "packageReferences"
+    },
+    {
+      "container": "target",
+      "key": "packageProductDependencies"
+    }
+  ],
+  "xcconfig": {
+    "fileRefUuid": "4CBDEF1B578BD62CF8D91272",
+    "configUuids": [
+      "A00000000000000000000010",
+      "A00000000000000000000011"
+    ],
+    "includedByConfigUuids": [],
+    "removedPodsRootReactNativePath": false
+  },
+  "generatedSources": {},
+  "scriptPhases": {},
+  "linkedFrameworks": [
+    {
+      "id": "react",
+      "frameworkName": "React"
+    },
+    {
+      "id": "react-native-dependencies",
+      "frameworkName": "ReactNativeDependencies"
+    },
+    {
+      "id": "hermes",
+      "frameworkName": "hermesvm"
+    }
+  ],
+  "artifactsVersionOverride": null,
+  "configCommand": null,
+  "cxxApiDefines": [],
+  "scheme": {
+    "file": "Library.xcscheme",
+    "created": true
+  },
+  "gitignore": {
+    "created": true,
+    "lines": [
+      "# SPM – auto-generated at build time (do not commit)",
+      "Package.resolved",
+      "build/generated/",
+      "build/xcframeworks/",
+      ".build/"
+    ]
+  }
+}

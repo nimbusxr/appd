@@ -1,0 +1,12 @@
+{
+  "name": "lending-desk",
+  "version": "1.0.0",
+  "requires": { "lending": "^1.0.0" },
+  "routes": [
+    { "method": "POST", "path": "/loans", "entrypoint": "Lend" },
+    { "method": "GET", "path": "/loans", "entrypoint": "Ask" },
+    { "method": "QUERY", "path": "/loans", "entrypoint": "Would" },
+    { "method": "POST", "path": "/parcels", "entrypoint": "Send" }
+  ],
+  "embed": true
+}

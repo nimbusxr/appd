@@ -1,0 +1,8 @@
+{
+  "name": "shipments-overview",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "shipments": "^1.0.0", "office.ui": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "office.ui": { "screen": ["shipment"] } }
+}

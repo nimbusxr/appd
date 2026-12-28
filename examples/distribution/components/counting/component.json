@@ -1,0 +1,15 @@
+{
+  "name": "counting",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "stock": "^1.0.0", "work": "^1.0.0" },
+  "provides": { "counting": { "version": "1.0.0", "entrypoint": "Differences" } },
+  "entities": { "differences": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] } } },
+  "routes": [
+    { "method": "POST", "path": "/counts", "entrypoint": "Count" },
+    { "method": "GET", "path": "/differences", "entrypoint": "All" }
+  ],
+  "warm": ["/differences"],
+  "activate": "Register",
+  "claims": { "work": { "kind": ["count"] } }
+}

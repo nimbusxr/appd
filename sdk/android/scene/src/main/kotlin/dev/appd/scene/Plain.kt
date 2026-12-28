@@ -1,0 +1,15 @@
+package dev.appd.scene
+
+import dev.appd.isNull
+import dev.appd.number
+import dev.appd.text
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+/** As the view reads it: maps, lists, numbers and texts. */
+internal fun plain(said: JsonElement): Any? = when (said) {
+    is JsonObject -> said.mapValues { plain(it.value) }
+    is JsonArray -> said.map(::plain)
+    else -> said.number ?: said.takeIf { !it.isNull }?.text
+}

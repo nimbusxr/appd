@@ -1,0 +1,7 @@
+{
+  "name": "value-stream",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "outcomes": "^1.0.0" },
+  "activate": "Stream"
+}

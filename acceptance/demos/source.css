@@ -1,0 +1,15 @@
+/* The `source` surface: see source.js. Sizes in vmin, colors from the stage's own. */
+
+/* The window is as wide as its lines and as high as there are of them. */
+.src-pane { width: max-content; max-width: 100%; max-height: 100%; margin: auto; display: flex; flex-direction: column; }
+.src-lines { padding: 1.6vmin 0 2vmin; font-family: var(--font); font-size: 2.2vmin; line-height: 1.62; color: var(--text); overflow: hidden; }
+.src-line { display: flex; align-items: baseline; opacity: .58; }
+.src-no { flex: none; width: 5ch; padding: 0 2vmin 0 1.6vmin; text-align: right; color: var(--muted); opacity: .7; }
+/* A line longer than the window goes on under itself, as far in as it began (source.js
+   counts on ACROSS letters to a row: the width here). */
+.src-code { flex: none; box-sizing: content-box; width: calc((var(--source-across, 100) - var(--in, 0)) * 1ch); padding: 0 3vmin 0 calc(var(--in, 0) * 1ch); text-indent: calc(var(--in, 0) * -1ch); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The line that is being talked about. */
+.src-line.src-lit { opacity: 1; background: color-mix(in srgb, var(--accent) 17%, transparent); box-shadow: inset .55vmin 0 0 var(--accent); }
+.src-line.src-lit .src-no { opacity: 1; color: var(--text); }
+/* The text looked for: its pieces (one for each color it is in) join into one band. */
+.src-hit { color: inherit; background: color-mix(in srgb, var(--accent) 40%, transparent); padding: .3vmin 0; }

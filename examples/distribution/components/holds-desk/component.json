@@ -1,0 +1,9 @@
+{
+  "name": "holds-desk",
+  "version": "1.0.0",
+  "when": ["supervisor"],
+  "embed": { "when": ["company-device"] },
+  "requires": { "holds": "^1.0.0", "office.ui": "^1.0.0" },
+  "routes": [{ "method": "POST", "path": "/holds/free", "entrypoint": "Free" }],
+  "activate": "Face"
+}

@@ -1,0 +1,146 @@
+# A cloud on this machine, to try appd in and to break: two regions with two zones each, a third place, and the people,
+# as far from each other as they would be (lines.sh). What runs appd is the image that is installed, as it is
+# (framework/server/). The rest is what a cloud has: a bucket in each region, load balancers, and one address for all of it.
+#
+#   docker compose up --wait          starts it: http://127.0.0.1:8787, managed at 8786
+#   docker compose down -v            and removes it
+#
+# The buckets are at 8711 (east) and 8721 (west), for whoever wants to look into them.
+# Several stand side by side, each with a name (-p) and a number: CLOUD=91 is at http://127.0.0.1:9187, managed at 9186.
+# WITH says what is published there (the examples and the test components, if nothing is said). A thing's name says where it is:
+#
+#   docker compose kill appd-east-b balancer-east-b        zone b of the east loses its power (`start` gives it back)
+#   docker compose exec lines down east                    the east loses its lines, and runs on alone (`lines up`)
+#   docker compose exec appd-east-a sh -c 'kill -KILL $(pidof workerd)'         a process dies
+#   docker compose up -d --no-deps --force-recreate --wait appd-east-a          one makes way for another
+#   docker compose up -d --no-deps appd-east-a-2 appd-east-b-2                  and two more come
+#   docker compose run --rm setup prefers west                                  it is to be at home in the west
+#   TRACES=http://10.87.31.7:4318 docker compose --profile traces up --wait     what each request did: http://127.0.0.1:16686
+name: cloud
+
+# Each server and each follower has a disk of its own, called as it is: `down -v` finds it, also after another container took over.
+x-cell: &cell "cell:/cell:ro"
+x-authority: &authority "../keys/authority.pem:/authorities/authority.pem:ro"
+
+x-appd: &appd
+  image: ${APPD_IMAGE:-appd}
+  # It may read what is in the image, and write its own state.
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
+  depends_on: { setup: { condition: service_completed_successfully } }
+  # Who its followers are is known once they are there (setup.sh).
+  entrypoint: [sh, -c, 'WORKERD_CLUSTER_FOLLOWERS="$$(tr "\n" " " < /cell/followers)" exec sh /usr/local/bin/keeper.sh']
+  # What stands in for the systems outside runs on this machine, and so does an application in another cloud.
+  extra_hosts: ["provider.localhost:host-gateway", "models.localhost:host-gateway", "assistant.localhost:host-gateway", "appd.localhost:host-gateway", "origin.localhost:host-gateway", "kafka.localhost:host-gateway"]
+
+x-settings: &settings
+  APPD_OPERATORS: ${APPD_OPERATORS:?the public key of whoever manages it, as "operator=<key>" (`mise run cloud` writes it into .env)}
+  # All of this shares one machine's processors and memory: a real server's process takes what it finds.
+  APPD_THREADS: ${THREADS:-2}
+  LIMIT_MB: "5000"
+  # An assistant on this machine may be let in (ADR 62).
+  APPD_DEV_CLIENTS: "1"
+  # What its processes know each other by, and what they and the followers do. Everybody's, since it is for tests.
+  WORKERD_CLUSTER_KEY: &processes-key 7f1c0de5a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c
+  WORKERD_CLUSTER_FOLLOWERS_KEY: &followers-key 5b3a29180f7e6d5c4b3a29180f7e6d5c4b3a29180f7e6d5c4b3a29180f7e6d5c
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACES:-}
+  OTEL_TRACES_SAMPLER_ARG: "1"
+x-east: &east { <<: *settings, REGION: east, BUCKET: appd-east, AWS_ENDPOINT_URL: "http://10.${CLOUD:-87}.11.3:4566" }
+x-west: &west { <<: *settings, REGION: west, BUCKET: appd-west, AWS_ENDPOINT_URL: "http://10.${CLOUD:-87}.21.3:4566" }
+# It is at home in the east, and one there is well once it answers. In the west they wait until it is lost.
+x-ready: &ready { test: [CMD, curl, -fsS, "http://127.0.0.1:7000/ready"], interval: 10s, start_period: 60s, start_interval: 500ms }
+
+# Whoever says that they have a change before the bucket does (framework/relay): one in each region, one in neither.
+x-follower: &follower
+  image: ${APPD_IMAGE:-appd}
+  entrypoint: [appd-relay]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+x-follows: &follows
+  RELAY_DIR: /state/relay
+  RELAY_KEY: *followers-key
+  RELAY_BUCKETS: "east=s3://appd-east/appd?endpoint=http://10.${CLOUD:-87}.11.3:4566 west=s3://appd-west/appd?endpoint=http://10.${CLOUD:-87}.21.3:4566"
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+
+x-balancer: &balancer { image: "haproxy:3.2-alpine", volumes: ["./balancer.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"] }
+x-bucket: &bucket { image: "floci/floci:2.4.0", healthcheck: { disable: true } }
+
+services:
+  # ---------------------------------------------------------------- the east: zones a and b, and a third for the follower
+  s3-east: { <<: *bucket, ports: ["127.0.0.1:${CLOUD:-87}11:4566"], networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.11.3" } } }
+  balancer-east-a: { <<: *balancer, environment: { REGION: east, ZONE: a }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.11.10" } } }
+  balancer-east-b: { <<: *balancer, environment: { REGION: east, ZONE: b }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.12.10" } } }
+  appd-east-a: { <<: *appd, volumes: ["appd-east-a:/state", *cell, *authority], environment: { <<: *east, APPD_PLACE: east-a-1 }, healthcheck: *ready, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.11.31", aliases: [appd-east] } } }
+  appd-east-b: { <<: *appd, volumes: ["appd-east-b:/state", *cell, *authority], environment: { <<: *east, APPD_PLACE: east-b-1 }, healthcheck: *ready, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.12.31", aliases: [appd-east] } } }
+  appd-east-a-2: { <<: *appd, volumes: ["appd-east-a-2:/state", *cell, *authority], profiles: [large], environment: { <<: *east, APPD_PLACE: east-a-2 }, healthcheck: *ready, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.11.32", aliases: [appd-east] } } }
+  appd-east-b-2: { <<: *appd, volumes: ["appd-east-b-2:/state", *cell, *authority], profiles: [large], environment: { <<: *east, APPD_PLACE: east-b-2 }, healthcheck: *ready, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.12.32", aliases: [appd-east] } } }
+  appd-east-a-3: { <<: *appd, volumes: ["appd-east-a-3:/state", *cell, *authority], profiles: [large], environment: { <<: *east, APPD_PLACE: east-a-3 }, healthcheck: *ready, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.11.33", aliases: [appd-east] } } }
+  appd-east-b-3: { <<: *appd, volumes: ["appd-east-b-3:/state", *cell, *authority], profiles: [large], environment: { <<: *east, APPD_PLACE: east-b-3 }, healthcheck: *ready, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.12.33", aliases: [appd-east] } } }
+  follower-east: { <<: *follower, volumes: ["follower-east:/state"], environment: { <<: *follows, RELAY_REGION: east, RELAY_PEERS: "http://10.${CLOUD:-87}.23.20:7100 http://10.${CLOUD:-87}.31.20:7100" }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.13.20" } } }
+
+  # ---------------------------------------------------------------- the west, which takes over when the east is lost
+  s3-west: { <<: *bucket, ports: ["127.0.0.1:${CLOUD:-87}21:4566"], networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.21.3" } } }
+  balancer-west-a: { <<: *balancer, environment: { REGION: west, ZONE: a }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.21.10" } } }
+  balancer-west-b: { <<: *balancer, environment: { REGION: west, ZONE: b }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.22.10" } } }
+  appd-west-a: { <<: *appd, volumes: ["appd-west-a:/state", *cell, *authority], environment: { <<: *west, APPD_PLACE: west-a-1 }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.21.31", aliases: [appd-west] } } }
+  appd-west-b: { <<: *appd, volumes: ["appd-west-b:/state", *cell, *authority], environment: { <<: *west, APPD_PLACE: west-b-1 }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.22.31", aliases: [appd-west] } } }
+  follower-west: { <<: *follower, volumes: ["follower-west:/state"], environment: { <<: *follows, RELAY_REGION: west, RELAY_PEERS: "http://10.${CLOUD:-87}.13.20:7100 http://10.${CLOUD:-87}.31.20:7100" }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.23.20" } } }
+
+  # ---------------------------------------------------------------- neither
+  follower-hub: { <<: *follower, volumes: ["follower-hub:/state"], environment: { <<: *follows, RELAY_REGION: "", RELAY_PEERS: "http://10.${CLOUD:-87}.13.20:7100 http://10.${CLOUD:-87}.23.20:7100" }, networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.31.20" } } }
+
+  # What the servers did for each request, step by step, where they are told to say so (TRACES).
+  traces: { image: "jaegertracing/jaeger:2.23.0", profiles: [traces], ports: ["127.0.0.1:16686:16686"], networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.31.7" } } }
+
+  # ---------------------------------------------------------------- where the people are
+  # The one address of all of it, on this machine: whoever asks there is led to the region that says it is at home. It is
+  # open once everything is published.
+  entry:
+    image: haproxy:3.2-alpine
+    volumes: ["./entry.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    environment: { CLOUD: "${CLOUD:-87}", CALLED: "${COMPOSE_PROJECT_NAME}" }
+    ports: ["127.0.0.1:${CLOUD:-87}87:8787", "127.0.0.1:${CLOUD:-87}86:8786"]
+    extra_hosts: ["own.localhost:host-gateway"]
+    depends_on: { publish: { condition: service_completed_successfully } }
+    healthcheck: { test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8787/_lb"], interval: 10s, start_period: 60s, start_interval: 300ms }
+    networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.41.4" } }
+  # The distances between all of these, and lines that can be lost.
+  lines:
+    build: .
+    image: appd-lines
+    volumes: ["./lines.sh:/usr/local/bin/lines:ro"]
+    environment: { CLOUD: "${CLOUD:-87}" }
+    network_mode: none
+    pid: host
+    privileged: true
+
+  # ---------------------------------------------------------------- what an operator does once, when a cloud is new
+  # The buckets; and who the followers are, which each of them knows by its disk. Where it is to be at home, whenever somebody says so.
+  setup:
+    image: ${APPD_IMAGE:-appd}
+    user: "0"
+    volumes: ["cell:/cell", "./setup.sh:/setup.sh:ro"]
+    entrypoint: [sh, /setup.sh]
+    environment: { CLOUD: "${CLOUD:-87}" }
+    networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.31.5" } }
+  # What is there from the start, as it was built last, and the operator's secrets.
+  publish:
+    image: node:26-alpine
+    working_dir: /src
+    volumes: ["../..:/src:ro"]
+    environment: { APPD_URL: "http://10.${CLOUD:-87}.11.10:8787", WITH: "${WITH:-framework/defaults examples/*/components examples/*/web acceptance/test-components acceptance/test-web}" }
+    command: [sh, -fc, "node acceptance/cloud/publish.mjs $$WITH"]
+    depends_on: { balancer-east-a: { condition: service_started }, appd-east-a: { condition: service_healthy }, appd-east-b: { condition: service_healthy } }
+    networks: { cloud: { ipv4_address: "10.${CLOUD:-87}.31.6" } }
+
+networks: { cloud: { labels: { appd.cloud: "${CLOUD:-87}" }, ipam: { config: [{ subnet: "10.${CLOUD:-87}.0.0/16" }] } } }
+volumes: { cell: {}, appd-east-a: {}, appd-east-b: {}, appd-east-a-2: {}, appd-east-b-2: {}, appd-east-a-3: {}, appd-east-b-3: {}, follower-east: {}, appd-west-a: {}, appd-west-b: {}, follower-west: {}, follower-hub: {} }

@@ -1,0 +1,20 @@
+# Keys for the acceptance scenarios
+
+Test-only Ed25519 key pairs, made with `appd keygen`, for `features/appd/offline/trust.feature` and
+others, and a certificate for `features/appd/embeds/devices.feature`.
+They sign nothing but test data on a host that axx starts and throws away. Never use them
+anywhere else: their private halves are in this repository.
+
+- `operator.json`: the operator of the scenarios' applications; signs their trust documents.
+- `fashion.json`: a team those applications trust; signs `catalog`.
+- `stranger.json`: a team nobody trusts; signs the test component `slow`, and what scenarios send as
+  a node of their own.
+- `secrets.json`: what the host is given of the operator's secrets before a run: the key the
+  stand-in payment provider knows the scenarios' stores by, the one it knows the film's by,
+  whose payments are counted, those of the stand-in carrier and language model, and the one that appd
+  signs assistants' tokens with.
+- `authority.pem`: a certificate authority made for the tests and trusted by nothing else. Its
+  private half was thrown away, so it signs nothing more.
+- `origin.pem`, `origin.key.pem`: the certificate and key of the origin over HTTPS
+  (`acceptance/https.cfg`), for `localhost` and `origin.localhost` only, signed by that authority.
+- `rival.json`: someone who is not the operator and tries to speak for an application.

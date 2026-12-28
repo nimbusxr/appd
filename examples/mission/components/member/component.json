@@ -1,0 +1,6 @@
+{
+  "name": "member",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "provides": { "$name": { "version": "1.0.0", "entrypoint": "Member" } }
+}

@@ -1,0 +1,24 @@
+---
+// Three machines, one bucket, and the records each looks after. One of them can be lost.
+const machines = [14, 152, 290], N = 54;
+---
+<figure class="stage" id="machines">
+	<svg viewBox="0 0 640 418" role="img" aria-label="Three machines run an instance of appd each and look after some of the records. All of them write to one bucket. When a machine is lost, the others take over its records from the bucket.">
+		<rect class="card" x="14" y="14" width="206" height="390" /><text x="117" y="42" text-anchor="middle">Your own bucket</text>
+		{Array.from({ length: N * 3 }, (_, i) => <rect class={i % 3 ? 'release' : 'kept'} x={34 + (i % 12) * 14.1} y={60 + Math.floor(i / 12) * 21} width="10" height="10" />)}
+		<text class="q" x="117" y="370" text-anchor="middle">every record, and</text><text class="q" x="117" y="388" text-anchor="middle">every release</text>
+		{machines.map((y, m) => <g data-machine={m}><path class="way" d={`M220 ${y + 57}H300`} /><rect class="card" x="300" y={y} width="326" height="114" /><text x="320" y={y + 28}>An instance of appd</text></g>)}
+		<g data-records>{Array.from({ length: N }, (_, i) => <rect class={`record ${['of-ink', 'of-blue', 'of-stone'][(i + Math.floor(i / 3)) % 3]}`} width="16" height="16" style={`transform:translate(${320 + (Math.floor(i / 3) % 14) * 21}px,${machines[i % 3] + 44 + Math.floor(i / 42) * 21}px)`} />)}</g>
+	</svg>
+</figure>
+<script define:vars={{ machines }} is:inline>
+document.addEventListener('DOMContentLoaded', () => {
+	const root = document.getElementById('machines'), records = [...root.querySelectorAll('[data-records] rect')], middle = root.querySelector('[data-machine="1"]'), button = document.getElementById('lose'), still = matchMedia('(prefers-reduced-motion: reduce)').matches; let lost = false;
+	const lay = () => { const has = [0, 0, 0]; records.forEach((r, i) => { const m = lost && i % 3 === 1 ? (i % 2 ? 0 : 2) : i % 3, k = has[m]++; r.style.transform = `translate(${320 + (k % 14) * 21}px,${machines[m] + 44 + Math.floor(k / 14) * 21}px)`; r.style.opacity = 1; }); };
+	button.onclick = () => {
+		lost = !lost; button.setAttribute('aria-pressed', lost); button.textContent = lost ? 'Bring it back' : 'Lose a machine';
+		middle.classList.toggle('lost', lost); middle.querySelector('text').textContent = lost ? 'This machine is gone' : 'An instance of appd';
+		if (lost) records.forEach((r, i) => { if (i % 3 === 1) r.style.opacity = 0.15; }); setTimeout(lay, lost && !still ? 900 : 0);
+	};
+});
+</script>

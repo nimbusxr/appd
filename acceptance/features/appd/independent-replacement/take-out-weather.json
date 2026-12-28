@@ -1,0 +1,4 @@
+{
+  "method": "DELETE",
+  "path": "/_admin/apps/replacement-pinned/scopes/main/components/weather"
+}

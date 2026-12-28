@@ -1,0 +1,8 @@
+{
+  "name": "scheduler",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "cluster": "^1.0.0" },
+  "activate": "Begin",
+  "entities": { "due-pods": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] }, "after": "Reconcile" } }
+}

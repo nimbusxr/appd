@@ -1,0 +1,11 @@
+{
+  "name": "wishlist",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": { "catalog": "^1.0.0" },
+  "entities": { "wishlist": { "copy": "subject", "schema": 1 } },
+  "routes": [
+    { "method": "GET", "path": "/wishlists/:id", "entrypoint": "GetWishlist" },
+    { "method": "POST", "path": "/wishlists/:id/items", "entrypoint": "AddItem" }
+  ]
+}

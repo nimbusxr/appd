@@ -1,0 +1,105 @@
+---
+title: Security
+description: What appd takes care of, what is left to whoever builds or runs an application, and what nobody takes care of yet.
+---
+
+This page is in three parts: what appd takes care of, what is left to you, and what nobody takes care of yet. The third part is as important as the first. appd is in beta, and nobody outside the project has reviewed any of this.
+
+The numbers are requirements of [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en), a public list of what a secure application has to do. For each one here there is at least one test, tagged with its number. OWASP certifies nobody, and this page is no certificate either.
+
+## What appd takes care of
+
+### Requests and answers
+
+- **An address is read once, before anything is decided about it**, and in the same way at the origin and on a device. One that cannot be read is refused. (1.1.1)
+- **What a component says of a page stays text.** Its title and description are written so that none of it can become a tag or a script. (1.2.1)
+- **A browser runs nothing of what a component answers.** It is told so with every answer, and not to guess what an answer is. Only the files of a web app may run scripts. (3.2.1, 3.4.4)
+- **A browser is told to keep no answer of a component**, unless the component says for how long it may. (14.3.2)
+- **No other site can show the application inside a page of its own.** (3.4.6)
+- **A page of another site can do nothing in somebody's name.** Who is asking is said in a header, which such a page cannot send. A cookie counts for nothing. (3.5.1)
+
+### Who may do what
+
+- **A component with a condition runs only for those it holds for.** Your application answers the condition; no answer is a no. (8.2.1)
+- **The origin decides, whatever a device says.** It asks every condition again before something that was done without a connection counts. (8.3.1)
+- **What somebody may no longer do ends soon**: within three seconds at the origin, and on a device when it next connects. What was done there meanwhile does not count. (8.3.2)
+- **A component of another application sees only what it was let see**, and not that there is more. (8.2.2)
+
+### Releasing and managing
+
+- **Every request to the management port is signed**: its method, address and content. One that was changed, sent twice, or signed more than a minute ago is not carried out. (4.1.5)
+- **There is no password that never changes.** Operators, teams and other applications sign with a key; what cannot sign gets a token for an hour at most, checked every time. An instance that was told of no key is managed by nobody. (9.1.1, 9.2.1, 13.2.1)
+- **A team can release its own components and nothing else.** It gives them no secret, no outside system and no more of the machine than an operator did. (13.2.2)
+- **What was changed, by whose key, and what came of it is written down**, and so is whatever was refused. No configuration and no secret is in it. `appd asked` shows it. (16.2.1, 16.2.5, 16.3.2)
+
+### Devices
+
+- **A device speaks HTTPS and checks the certificate first.** Plain HTTP goes to its own machine only, unless it was started for development. (12.2.1, 12.3.2)
+- **What a device asks another one in the building is sealed for that one**, and both prove who they are. (12.3.3, 12.3.5)
+- **Somebody can agree to one request on their own device, for another one to do.** They are asked in a sentence, which is signed with the request, and the other device shows it. A request that differs, a second use and one that is too old are refused, all of it without a connection. (4.1.5)
+- **Whoever signs out on a device of their own leaves nothing of theirs there.** What they did without a connection is sent first. (14.3.1)
+
+### Assistants
+
+These are programs that somebody lets in to act for them, over MCP.
+
+- **A person is sent back only to an address the assistant has named before.** (10.4.1)
+- **A code or a token for renewal is good once.** If one comes a second time, somebody has copied it, and the assistant is cut off. A code is worthless to somebody who only caught it. (10.4.2, 10.4.5, 10.4.6)
+- **It ends after a year at the latest, and whoever let it in can end it at any time.** Its next request is refused. (10.4.8, 10.4.9)
+
+### Too much of something
+
+- **A component that computes without end or asks for ever more memory is stopped**, and its request with it. A request that is too large is refused while it is still arriving. The others go on. (15.2.2)
+- **On a server, the process that runs components has only the files and system calls it needs.** It starts no other program and cannot take back any of these limits. That is how the image does it that is installed there; `appd serve` on your own machine does not. (15.2.5)
+
+## What is left to you
+
+### If you build an application
+
+- **Signing in.** appd has no accounts. You write the component that says who somebody is, or take one from an example. An application without one believes the header `x-subject`, whoever sends it. Nothing slows down whoever tries one password after another.
+- **Who may use what.** Put a condition (`when`) on each component that is not for everybody. appd checks what you say, and does not notice what you forgot.
+- **Nothing changes on a `GET` or a `QUERY`.** appd does not check that yours keep to it.
+- **Secrets are named, not written down.** Set them with `appd secret` and name them in the configuration. A component that needs one stays at the origin.
+- **What a device may hold.** Whoever has the device can read the components on it and its copies of records, which appd does not encrypt. A phone keeps them encrypted until somebody unlocks it for the first time after it was switched on, and not after that. So allow a copy (`embed`, `copy`) only of what may be lost with the device. One that you enrolled keeps its copies when somebody signs out, because whoever comes next may have no connection.
+- **A web app's scripts.** They run at your application's address, and can do what the person at the page can. Read a release of one as closely as any other code.
+- **Who pressed the button, in another application.** If you let a component of another application steer yours, appd knows which component asks, and not which person used it. That is for the other application to check.
+- **A short PIN protects little.** There are only 10,000 of four digits, and whoever has the files of a device can try them all in minutes.
+
+### If you run appd
+
+- **The certificate.** appd listens on plain HTTP. What stands in front of it needs a certificate, and should tell browsers never to come without.
+- **The network between machines.** What they say to each other is not encrypted. Give them a network of their own. The same is true for the servers in a building, and their disks should be encrypted.
+- **Too many requests.** How much each may take is limited. How many come is not, nor how many connections stay open: that is for what stands in front.
+- **A name for each application.** All applications of one instance share an address, and a script of one web app can read what the browser keeps for another. Give each a name of its own.
+- **Your keys.** The one that `appd dev` and `appd serve` make is in the folder `.appd`, which Git leaves alone. Use another one for each installation, because neither a signature nor a token says which it was meant for. Whoever has an operator's key can do everything, from any machine.
+- **Whom you trust.** What a trusted team signs is run. The limits are there for mistakes: a component that is slow on purpose can still hold up its process for most of a minute.
+- **The log.** It goes to the output of the process. Collect it somewhere else.
+
+## What nobody takes care of yet
+
+- **Code by people you don't trust.** Components are kept apart from each other, but inside one process.
+- **Whether a device is what it says.** appd knows a device by its key. Whether somebody changed the app on it, it cannot tell. That is why the origin decides everything again.
+- **Everything else on the machine.** Where a device is a program with a port of its own, as in a building, any other program on that machine can talk to it, and cut it off. Inside an app, only the app can.
+- **A building's server that somebody has taken over.** It can tell the people there anything. To the origin it is a device like any other, so the damage ends with what its scopes were given.
+- **Devices that exchange records with each other directly.** That goes over plain HTTP. What they do is signed, but shared counts can be read on the way.
+- **What stays in memory.** An answer may stay in the memory of the process until nobody has asked for it for five minutes. It is given only to those who would have been given the same. An app on a phone keeps answers in its memory for one person, and they go as soon as that person signs out or somebody else uses it. Other devices keep none. How fast it comes can still tell somebody that another person looked at the same thing.
+- **What a browser writes down by itself.** After somebody has signed out, the titles and addresses of the pages they were on are still in its history, and on its disk there is some of what they had there for working without a connection, until the browser tidies up. On a computer that people share each needs an account of their own.
+
+## When a device is lost
+
+Remove it with [`appd unenrol`](/references/cli/#appd-unenrol). From then on it is given nothing. When it next connects, it hands in what was waiting, which is kept for a person to look at, and deletes everything it had. If it never connects, it stops answering after seven days, or as long as `appd enrol --offline-for` said. It does not delete anything then.
+
+Do two more things, because `unenrol` does neither: end the sessions of whoever used it, and change what they signed in with.
+
+## Where a device keeps its key
+
+- **On an iPhone or iPad** in the Keychain, for this app only and never in a backup.
+- **On Android** in a file of the app, sealed with a key from the Android Keystore, and never in a backup.
+- **On a computer** in a file that only the user who runs the device can read.
+- **On the servers of a building** in the storage they share. Whoever has their disks can be that device until it is removed.
+
+If the Keychain or the Keystore does not answer, the app starts no device and works with a connection only.
+
+A phone's backup has neither who is signed in nor what the device copied. On a phone that it is restored to, nobody is signed in.
+
+An app on a phone also keeps what it compiled from the components, so that it starts faster the next time. It runs that only if a seal made with this key says that the app wrote it, for this very component, and nobody changed it since. Otherwise it compiles the component again. On a computer and on the servers of a building nothing compiled is kept, because the key is in a file there.

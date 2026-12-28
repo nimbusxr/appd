@@ -1,0 +1,17 @@
+{
+  "name": "stock",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "provides": { "stock": { "version": "1.0.0", "entrypoint": "Stock", "operations": { "when-low": {}, "when-doubted": {} } } },
+  "entities": {
+    "holder": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] }, "merge": { "at": "last", "what": "fields", "*": "counter" } },
+    "item": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] }, "merge": { "in": "fields" } },
+    "promises": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] } }
+  },
+  "routes": [
+    { "method": "GET", "path": "/stock", "entrypoint": "All" },
+    { "method": "GET", "path": "/stock/:sku", "entrypoint": "Where" },
+    { "method": "GET", "path": "/pallets/:id", "entrypoint": "Holder" }
+  ],
+  "warm": ["/stock"]
+}

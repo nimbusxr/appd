@@ -1,0 +1,9 @@
+{
+  "name": "picking",
+  "version": "1.0.0",
+  "counts": { "picks": "Picks", "found": "Picks where everything was on the shelf" },
+  "embed": { "when": ["company-device"] },
+  "requires": { "stock": "^1.0.0", "work": "^1.0.0", "shipments": "^1.0.0" },
+  "activate": "Register",
+  "claims": { "work": { "kind": ["pick"] } }
+}

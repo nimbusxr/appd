@@ -1,0 +1,3772 @@
+diff --git a/src/workerd/server/cluster/capture.rs b/src/workerd/server/cluster/capture.rs
+index fca311d..2a2cc69 100644
+--- a/src/workerd/server/cluster/capture.rs
++++ b/src/workerd/server/cluster/capture.rs
+@@ -193,6 +193,7 @@ impl Capture {
+         for n in 0..self.cursor.lanes.len() {
+             if self.cursor.lanes[n].as_deref().is_some_and(&doomed) {
+                 push(entry, &mut self.cursor, n as u32, Body::DeleteLane);
++                self.cursor.gone = self.cursor.sequence;
+             }
+         }
+     }
+@@ -299,6 +300,11 @@ impl Capture {
+         self.cursor.clone()
+     }
+ 
++    /// Up to where something was deleted (`Cursor::gone`).
++    pub fn gone(&self) -> Sequence {
++        self.cursor.gone
++    }
++
+     /// The frames from `from` up to `to`, both after a commit.
+     pub fn batch(&self, from: Sequence, to: Sequence) -> Result<Vec<u8>> {
+         let mut entries = self.entries.range(from + 1..=to).peekable();
+@@ -308,6 +314,11 @@ impl Capture {
+         Ok(entries.flat_map(|(_, e)| e.iter().copied()).collect())
+     }
+ 
++    /// How much the bucket lacks.
++    pub fn bytes(&self) -> usize {
++        self.entries.values().map(Vec::len).sum()
++    }
++
+     /// The bucket holds everything up to `to`.
+     pub fn forget(&mut self, to: Sequence) {
+         self.entries.retain(|&end, _| end > to);
+diff --git a/src/workerd/server/cluster/cluster.rs b/src/workerd/server/cluster/cluster.rs
+index 5e1e436..436551f 100644
+--- a/src/workerd/server/cluster/cluster.rs
++++ b/src/workerd/server/cluster/cluster.rs
+@@ -13,6 +13,7 @@ use std::cell::RefCell;
+ use std::collections::HashMap;
+ use std::path::Path;
+ use std::rc::Rc;
++use std::sync::Arc;
+ use std::time::Duration;
+ use std::time::SystemTime;
+ use std::time::UNIX_EPOCH;
+@@ -32,6 +33,8 @@ use crate::Version;
+ use crate::alarms::Adopted;
+ use crate::alarms::Index;
+ use crate::azure::AzureBlob;
++use crate::followers::Followers;
++use crate::followers::SharedFollowers;
+ use crate::gcs::Gcs;
+ use crate::hmac_sha256;
+ use crate::http::Repeat;
+@@ -112,6 +115,10 @@ pub struct SharedCluster {
+     peers: SharedPeers,
+     limits: LeaderLimits,
+     watch: Option<WatchHandle>,
++    followers: Arc<SharedFollowers>,
++    /// `held`, for what followers say (`Leaders`); none in a test whose
++    /// time is not the clock's.
++    lease: Option<Held>,
+ }
+ 
+ impl SharedCluster {
+@@ -125,14 +132,21 @@ impl SharedCluster {
+ 
+     /// Builds a worker-local [`Cluster`] from this shared handle.
+     ///
+-    /// Shares the node identity, lease expiry, peer table, and tier/evict concurrency limits while
+-    /// keeping a per-thread bucket client, leadership cache, and WAL capture.
++    /// Shares the node identity, lease expiry, peer table, what is known of the followers, and
++    /// tier/evict concurrency limits while keeping a per-thread bucket client, connections to the
++    /// followers, leadership cache, and WAL capture.
+     pub fn open_worker(&self) -> Result<Rc<Cluster>> {
+         let bucket = open_bucket(&self.url, &self.options)?;
+-        Ok(self.open_worker_with_bucket(bucket))
++        let followers = Followers::open(Arc::clone(&self.followers))?;
++        Ok(self.open_worker_with(bucket, followers))
+     }
+ 
++    #[cfg(test)]
+     fn open_worker_with_bucket(&self, bucket: Bucket) -> Rc<Cluster> {
++        self.open_worker_with(bucket, Followers::none())
++    }
++
++    pub(crate) fn open_worker_with(&self, bucket: Bucket, followers: Followers) -> Rc<Cluster> {
+         let registry = Registry::from_shared(
+             bucket.clone(),
+             &self.node,
+@@ -142,6 +156,8 @@ impl SharedCluster {
+         )
+         .contended_pause(ms(self.timing.contended_pause_ms));
+         let registry = Rc::new(registry);
++        let leadership = Leadership::new(bucket.clone(), registry.clone());
++        leadership.epochs.set(followers.epochs());
+         Rc::new(Cluster {
+             alarms: Index::new(
+                 bucket.clone(),
+@@ -149,8 +165,13 @@ impl SharedCluster {
+                 2 * self.timing.lease_ms,
+                 ORPHANS_EVERY_MS,
+             ),
+-            leaders: Leaders::with_limits(bucket.clone(), self.limits.clone()),
+-            leadership: Leadership::new(bucket.clone(), registry.clone()),
++            leaders: Leaders::over(
++                bucket.clone(),
++                self.limits.clone(),
++                followers,
++                self.lease.clone(),
++            ),
++            leadership,
+             lessee: Lessee::Shared(self.held.clone()),
+             bucket,
+             registry,
+@@ -218,15 +239,23 @@ impl Cluster {
+             fence,
+             within,
+         )?);
+-        Ok(Self::with(bucket, setup, |_| lessee))
++        let followers = SharedFollowers::from_env(&|name| std::env::var(name).ok())?;
++        let followers = Followers::open(Arc::new(followers))?;
++        Ok(Self::with(bucket, setup, followers, |_| lessee))
+     }
+ 
+     /// Over `bucket`, not the one `setup` names, its lease kept by whoever
+     /// calls `renew`.
+     #[cfg(test)]
+     pub(crate) fn over(bucket: Bucket, setup: Setup) -> Rc<Self> {
++        Self::over_with(bucket, setup, Followers::none())
++    }
++
++    /// `over`, its objects followed by `followers`.
++    #[cfg(test)]
++    pub(crate) fn over_with(bucket: Bucket, setup: Setup, followers: Followers) -> Rc<Self> {
+         let timing = setup.timing;
+-        Self::with(bucket.clone(), setup, |registry| {
++        Self::with(bucket.clone(), setup, followers, |registry| {
+             Lessee::Here(Box::new(Keeper::new(bucket, Rc::clone(registry), timing)))
+         })
+     }
+@@ -234,6 +263,7 @@ impl Cluster {
+     fn with(
+         bucket: Bucket,
+         setup: Setup,
++        followers: Followers,
+         lessee: impl FnOnce(&Rc<Registry>) -> Lessee,
+     ) -> Rc<Self> {
+         let registry = Registry::new(
+@@ -243,6 +273,15 @@ impl Cluster {
+             setup.timing.lease_ms,
+         );
+         let registry = Rc::new(registry.contended_pause(ms(setup.timing.contended_pause_ms)));
++        let lessee = lessee(&registry);
++        let lease = match &lessee {
++            Lessee::Thread(thread) => Some(thread.held().clone()),
++            Lessee::Shared(held) => Some(held.clone()),
++            #[cfg(test)]
++            Lessee::Here(_) => None,
++        };
++        let leadership = Leadership::new(bucket.clone(), registry.clone());
++        leadership.epochs.set(followers.epochs());
+         Rc::new(Self {
+             alarms: Index::new(
+                 bucket.clone(),
+@@ -250,9 +289,9 @@ impl Cluster {
+                 2 * setup.timing.lease_ms,
+                 ORPHANS_EVERY_MS,
+             ),
+-            leaders: Leaders::new(bucket.clone()),
+-            leadership: Leadership::new(bucket.clone(), registry.clone()),
+-            lessee: lessee(&registry),
++            leaders: Leaders::followed(bucket.clone(), followers, lease),
++            leadership,
++            lessee,
+             bucket,
+             registry,
+             claims: RefCell::new(HashMap::new()),
+@@ -278,6 +317,8 @@ impl Cluster {
+             peers: self.registry.shared(),
+             limits: self.leaders.limits(),
+             watch: self.lessee.watch_handle(),
++            followers: self.leaders.followers().shared(),
++            lease: self.leaders.lease(),
+         }
+     }
+ 
+@@ -292,6 +333,12 @@ impl Cluster {
+         self.registry.node()
+     }
+ 
++    /// Whether an object idle here is known to be, the bucket having it all.
++    #[cfg(test)]
++    pub(crate) fn dormant(&self, ns: &str, actor: &str) -> bool {
++        self.leaders.dormant(ns, actor).is_some()
++    }
++
+     /// Renews this node's record as of `now_ms`, on this thread.
+     #[cfg(test)]
+     pub(crate) async fn renew(&self, now_ms: u64) -> Result<u64> {
+@@ -317,8 +364,32 @@ impl Cluster {
+             .then(|| self.registry.address(node))?
+     }
+ 
++    /// Whether this node has followers, and has never heard of the object.
++    fn may_be_new(&self, ns: &str, actor: &str) -> bool {
++        self.leaders.followers().any()
++            && !self.is_draining()
++            && !self.leaders.busy(ns, actor)
++            && self.leaders.dormant(ns, actor).is_none()
++            && !self.leadership.knows(ns, actor)
++    }
++
+     pub async fn acquire_or_route(&self, ns: &str, actor: &str, now_ms: u64) -> Result<Route> {
+-        let mut claim = self.leadership.acquire_or_route(ns, actor, now_ms).await?;
++        let claiming = self.leadership.acquire_or_route(ns, actor, now_ms);
++        let mut claim = if self.may_be_new(ns, actor) {
++            // Whose it is, and that it is this node's if nobody's, in one
++            // turn: a new object waits for nothing else of the bucket, with
++            // followers.
++            let creating = self.leaders.create(&self.leadership, ns, actor);
++            match futures::join!(claiming, creating) {
++                (_, Ok(Some(led))) => {
++                    self.leadership.created(ns, actor);
++                    Claim::Led(led)
++                }
++                (claim, _) => claim?,
++            }
++        } else {
++            claiming.await?
++        };
+         // Named open here, but not open here. Evicted here with the bucket
+         // holding the epoch: resume it (`take_over`); a stale leader that
+         // writes on cannot acknowledge, since every acknowledgement rereads
+@@ -393,7 +464,12 @@ impl Cluster {
+         while self.leaders.busy(ns, actor) {
+             tokio::time::sleep(BUSY_POLL).await;
+         }
+-        let released = self.leadership.release(ns, actor, epoch).await?;
++        // Nothing is dormant that the bucket lacks any of.
++        let whole = self.leaders.dormant(ns, actor) == Some(epoch);
++        let released = self
++            .leadership
++            .release_with(ns, actor, epoch, whole)
++            .await?;
+         if released {
+             self.leaders.forget(ns, actor);
+             tracing::info!("cluster: {ns}/{actor} epoch {epoch} handed off");
+@@ -485,6 +561,7 @@ impl Cluster {
+     /// Compact the logs of objects led here in the bucket.
+     pub async fn tier(&self) {
+         self.leaders.tier().await;
++        self.leaders.refollow(&self.leadership).await;
+     }
+ 
+     /// Keep an object workerd evicted, uploading what the bucket lacks.
+@@ -494,9 +571,10 @@ impl Cluster {
+         }
+     }
+ 
+-    /// Whether an object has captured records not yet uploaded to the bucket.
++    /// Whether an object has captured records not yet uploaded to the bucket,
++    /// or left something somewhere that was deleted.
+     pub fn has_pending_actor(&self, ns: &str, actor: &str) -> bool {
+-        self.leaders.has_pending(ns, actor)
++        self.leaders.has_pending(ns, actor) || self.leaders.left_unclean(ns, actor)
+     }
+ 
+     /// Upload pending captured records for an object (such as a
+@@ -515,6 +593,8 @@ impl Cluster {
+         name: Option<&[u8]>,
+         at_ms: Option<u64>,
+     ) -> Result<()> {
++        let object = crate::object_prefix(ns, actor);
++        self.leaders.followers().set_alarm(object, name, at_ms);
+         self.alarms
+             .arm(&namespace_hash(ns), actor, name, at_ms)
+             .await
+@@ -529,6 +609,11 @@ impl Cluster {
+         name: Option<&[u8]>,
+         at_ms: u64,
+     ) -> Result<()> {
++        // As there, only ever earlier: what is known here may be what the
++        // object set since, or from when it was here last.
++        let (followers, object) = (self.leaders.followers(), crate::object_prefix(ns, actor));
++        let known = followers.alarm(&object).and_then(|a| a.at_ms);
++        followers.set_alarm(object, name, Some(known.map_or(at_ms, |k| k.min(at_ms))));
+         self.alarms
+             .opened(&namespace_hash(ns), actor, name, at_ms)
+             .await
+@@ -611,11 +696,23 @@ impl Cluster {
+         }
+     }
+ 
+-    /// Compacts the logs of objects led here. Never returns.
++    /// Compacts the logs of objects led here, and keeps their followers up
++    /// to date. Never returns.
+     pub async fn tier_loop(&self) {
+-        loop {
+-            tokio::time::sleep(TIER_INTERVAL).await;
+-            self.tier().await;
++        let tier = async {
++            loop {
++                tokio::time::sleep(TIER_INTERVAL).await;
++                self.tier().await;
++            }
++        };
++        futures::join!(tier, self.leaders.follow(), self.meet_loop());
++    }
++
++    /// Asks the followers who they are, again and again: one of the node's
++    /// threads does, for all of them. Never returns there.
++    async fn meet_loop(&self) {
++        if !matches!(self.lessee, Lessee::Shared(_)) {
++            self.leaders.followers().meet_loop().await;
+         }
+     }
+ 
+@@ -626,6 +723,29 @@ impl Cluster {
+         self.lessee.publish_namespaces(namespaces);
+     }
+ 
++    /// Asks the followers who they are, once.
++    pub async fn meet(&self) {
++        self.leaders.followers().meet().await;
++    }
++
++    /// As when another thread of this node finds that its `i`th follower
++    /// does not answer.
++    #[cfg(test)]
++    pub(crate) fn unheard(&self, i: usize) {
++        self.leaders.followers().unheard(i);
++    }
++
++    /// Whether `release_actor` would wait.
++    #[cfg(test)]
++    pub(crate) fn busy(&self, ns: &str, actor: &str) -> bool {
++        self.leaders.busy(ns, actor)
++    }
++
++    #[cfg(test)]
++    pub(crate) async fn follow(&self) {
++        self.leaders.follow().await;
++    }
++
+     /// Stops claiming before the claim reaches the bucket. The lease is
+     /// still renewed, so that the objects this instance leads stay where
+     /// they are until it hands them off; then `deregister`.
+@@ -680,6 +800,7 @@ impl Cluster {
+     pub async fn join(&self) -> Result<()> {
+         let probe = format!("nodes/{}.probe", self.node());
+         check_conditional_writes(&self.bucket, &probe, ms(self.timing.contended_pause_ms)).await?;
++        self.meet().await;
+         self.lessee.take_lease().await?;
+         self.registered.set(Some(now_ms()));
+         self.keep_lease();
+diff --git a/src/workerd/server/cluster/dst.rs b/src/workerd/server/cluster/dst.rs
+index ce2c658..d19d71c 100644
+--- a/src/workerd/server/cluster/dst.rs
++++ b/src/workerd/server/cluster/dst.rs
+@@ -10,6 +10,7 @@
+ //! failing seed replays exactly. Crashing a node drops its tasks wherever
+ //! they wait. The test brings the world it models and the invariant.
+ 
++use std::cell::Cell;
+ use std::cell::RefCell;
+ use std::rc::Rc;
+ 
+@@ -53,7 +54,7 @@ impl Rng {
+     }
+ }
+ 
+-enum Verdict {
++pub enum Verdict {
+     Apply,
+     FailBefore,
+     FailAfter,
+@@ -72,15 +73,23 @@ struct Call {
+     verdict: oneshot::Sender<Verdict>,
+ }
+ 
++/// A write on its way.
++type Sent = std::pin::Pin<Box<dyn Future<Output = ()>>>;
++
+ /// The memory store, each call held until the harness decides it.
+ #[derive(Default)]
+ pub struct Store {
+     inner: Memory,
+     calls: RefCell<Vec<Call>>,
++    /// Writes that were just sent (`Harness::run`).
++    sent: RefCell<Vec<Sent>>,
++    /// What a node had sent when it crashed may still arrive, at any time;
++    /// else it does not.
++    pub late: Cell<bool>,
+ }
+ 
+ impl Store {
+-    async fn decide(&self, what: String) -> Verdict {
++    pub async fn decide(&self, what: String) -> Verdict {
+         self.decide_write(what, false).await
+     }
+ 
+@@ -113,13 +122,34 @@ impl Store {
+     }
+ }
+ 
+-fn failed() -> Error {
++pub fn failed() -> Error {
+     Error::Http("503 (simulated)".into())
+ }
+ 
+-/// The harness's handle on the store, shared by every bucket.
++/// The harness's handle on the store, shared by every bucket, and which of
++/// its keys whoever has it can reach now.
+ #[derive(Clone)]
+-struct Shared(Rc<Store>);
++struct Shared(Rc<Store>, Rc<dyn Fn(&str) -> bool>);
++
++impl Shared {
++    /// Sends a write, which is on its way whatever becomes of the sender.
++    async fn send<T: 'static, F: Future<Output = Result<T>>>(
++        &self,
++        what: String,
++        conditional: bool,
++        arrives: impl FnOnce(Self, Verdict) -> F + 'static,
++    ) -> Result<T> {
++        let (told, answer) = oneshot::channel();
++        let there = self.clone();
++        self.0.sent.borrow_mut().push(Box::pin(async move {
++            let verdict = there.0.decide_write(what, conditional).await;
++            if there.0.late.get() || !told.is_canceled() {
++                let _ = told.send(arrives(there, verdict).await);
++            }
++        }));
++        answer.await.unwrap_or_else(|_| Err(failed()))
++    }
++}
+ 
+ #[async_trait::async_trait(?Send)]
+ impl crate::Store for Shared {
+@@ -129,7 +159,7 @@ impl crate::Store for Shared {
+         to: Option<&std::path::Path>,
+     ) -> Result<Option<(Vec<u8>, Version)>> {
+         match self.0.decide(format!("get {key}")).await {
+-            Verdict::Apply => self.0.inner.get(key, to).await,
++            Verdict::Apply if self.1(key) => self.0.inner.get(key, to).await,
+             _ => Err(failed()),
+         }
+     }
+@@ -141,36 +171,52 @@ impl crate::Store for Shared {
+         guard: Option<Guard>,
+         metadata: &[(&str, String)],
+     ) -> Result<Option<Version>> {
+-        let what = format!("put {key}");
+-        let verdict = self.0.decide_write(what, guard.is_some()).await;
+-        if matches!(verdict, Verdict::FailBefore) {
+-            return Err(failed());
+-        }
+-        let put = self.0.inner.put(key, body, guard, metadata).await;
+-        match verdict {
+-            Verdict::Unknown => Err(Error::OutcomeUnknown(format!("PUT {key}: 412 (simulated)"))),
+-            Verdict::FailAfter => Err(failed()),
+-            Verdict::Apply | Verdict::FailBefore => put,
+-        }
++        let (what, conditional) = (format!("put {key}"), guard.is_some());
++        let key = key.to_owned();
++        let metadata: Vec<_> = metadata
++            .iter()
++            .map(|(name, value)| ((*name).to_owned(), value.clone()))
++            .collect();
++        let arrives = |there: Self, verdict| async move {
++            if matches!(verdict, Verdict::FailBefore) || !there.1(&key) {
++                return Err(failed());
++            }
++            let metadata: Vec<_> = metadata
++                .iter()
++                .map(|(name, value)| (name.as_str(), value.clone()))
++                .collect();
++            let put = there.0.inner.put(&key, body, guard, &metadata).await;
++            match verdict {
++                Verdict::Unknown => {
++                    Err(Error::OutcomeUnknown(format!("PUT {key}: 412 (simulated)")))
++                }
++                Verdict::FailAfter => Err(failed()),
++                Verdict::Apply | Verdict::FailBefore => put,
++            }
++        };
++        self.send(what, conditional, arrives).await
+     }
+ 
+     async fn list(&self, prefix: &str) -> Result<Vec<Entry>> {
+         match self.0.decide(format!("list {prefix}")).await {
+-            Verdict::Apply => self.0.inner.list(prefix).await,
++            Verdict::Apply if self.1(prefix) => self.0.inner.list(prefix).await,
+             _ => Err(failed()),
+         }
+     }
+ 
+     async fn delete(&self, key: &str) -> Result<()> {
+-        let verdict = self.0.decide(format!("delete {key}")).await;
+-        if matches!(verdict, Verdict::FailBefore) {
+-            return Err(failed());
+-        }
+-        self.0.inner.delete(key).await?;
+-        if matches!(verdict, Verdict::FailAfter) {
+-            return Err(failed());
+-        }
+-        Ok(())
++        let (what, key) = (format!("delete {key}"), key.to_owned());
++        let arrives = |there: Self, verdict| async move {
++            if matches!(verdict, Verdict::FailBefore) || !there.1(&key) {
++                return Err(failed());
++            }
++            there.0.inner.delete(&key).await?;
++            if matches!(verdict, Verdict::FailAfter) {
++                return Err(failed());
++            }
++            Ok(())
++        };
++        self.send(what, false, arrives).await
+     }
+ }
+ 
+@@ -189,13 +235,23 @@ impl Harness {
+         let store = Rc::new(Store::default());
+         Self {
+             rng: Rng::new(seed),
+-            bucket: Bucket::new(Shared(Rc::clone(&store)), ""),
++            bucket: Bucket::new(Shared(Rc::clone(&store), Rc::new(|_| true)), ""),
+             store,
+             aborts: Vec::new(),
+             pool: LocalPool::new(),
+         }
+     }
+ 
++    /// The store, as whoever reaches only the keys that `reach` says.
++    pub fn reaching(&self, reach: impl Fn(&str) -> bool + 'static) -> Bucket {
++        Bucket::new(Shared(Rc::clone(&self.store), Rc::new(reach)), "")
++    }
++
++    /// A task of no node's.
++    pub fn spawn_apart(&self, task: impl Future<Output = ()> + 'static) {
++        self.pool.spawner().spawn_local(task).unwrap();
++    }
++
+     /// A node to spawn tasks on; answers its number.
+     pub fn node(&mut self) -> usize {
+         self.aborts.push(Vec::new());
+@@ -219,6 +275,12 @@ impl Harness {
+     /// Run every task until each waits on a verdict or has finished.
+     pub fn run(&mut self) {
+         self.pool.run_until_stalled();
++        while !self.store.sent.borrow().is_empty() {
++            for write in std::mem::take(&mut *self.store.sent.borrow_mut()) {
++                self.pool.spawner().spawn_local(write).unwrap();
++            }
++            self.pool.run_until_stalled();
++        }
+         let mut calls = self.store.calls.borrow_mut();
+         calls.retain(|c| !c.verdict.is_canceled());
+     }
+diff --git a/src/workerd/server/cluster/leader-test.rs b/src/workerd/server/cluster/leader-test.rs
+index 8c00080..53ab7f9 100644
+--- a/src/workerd/server/cluster/leader-test.rs
++++ b/src/workerd/server/cluster/leader-test.rs
+@@ -11,17 +11,49 @@
+ //!
+ //! - an epoch inherits every lane as of one point of the epoch it
+ //!   recovers, at or past that epoch's last acknowledged commit;
+-//! - no commit is acknowledged once leader.json names a later epoch;
+-//! - once faults stop, the object is taken over again.
++//! - no commit is acknowledged once leader.json names a later epoch, or,
++//!   with followers, that a later epoch went on without;
++//! - once faults stop, the object is taken over again;
++//! - and once everything in it is deleted, and deleted again a while later,
++//!   which an alarm does in life, nothing of it is in any bucket. (After the
++//!   first time some may be: the process may crash, the bucket fail as the
++//!   object is put away, or a follower that was cut off bring its last.)
++//!
++//! With followers there are three, two of which acknowledge a commit. Every
++//! call to one may fail as the bucket's may, now and then one loses its disk,
++//! and they upload what they hold when they like. Nodes drain, and hand the
++//! object off.
++//!
++//! With two regions each has a bucket, a follower and, while the cluster is
++//! at home there, the nodes; the third follower is elsewhere. A region is
++//! lost, or cut off and runs on alone, and the cluster moves to the other: so
++//! many followers as one must stop listening to it do, and bring the bucket
++//! there what they hold. Then it moves again. An epoch that went on without
++//! one before it, which a commit was acknowledged of, is a violation too.
++//!
++//! In half of the seeds a node has two threads: one keeps its lease and asks
++//! the followers who they are, the other has the object, and what a third
++//! asks a follower in vain, both hear of.
++//!
++//! A node that crashed is signed out, half of the time, by whoever saw it
++//! end: others take the object over without waiting for its lease. In half
++//! of the seeds what it had sent the bucket may still arrive then, at any
++//! time. Now and then one that still runs is signed out: nothing that was
++//! acknowledged may be lost by that either. (What it shows to whoever only
++//! reads would be old: that is why nobody is to do it.)
+ //!
+ //! The WAL frames are written by hand, as `capture-test.rs` writes them;
+ //! `log_tests.rs` checks those write patterns against SQLite itself.
+ 
++use std::cell::Cell;
+ use std::cell::RefCell;
+ use std::collections::BTreeMap;
++use std::collections::HashSet;
++use std::io::Read;
+ use std::path::PathBuf;
+ use std::rc::Rc;
+ 
++use bytes::Bytes;
+ use cluster_logic::lease::Timing;
+ 
+ use crate::Cluster;
+@@ -32,6 +64,20 @@ use crate::cluster::Setup;
+ use crate::dst::Harness;
+ use crate::dst::Rng;
+ use crate::dst::Store;
++use crate::dst::Verdict;
++use crate::dst::failed;
++use crate::follower_copy;
++use crate::follower_gone;
++use crate::follower_rules;
++use crate::follower_rules::Place;
++use crate::follower_rules::Rules;
++use crate::followers::Answer;
++use crate::followers::Begin;
++use crate::followers::Follower;
++use crate::followers::Followers;
++use crate::followers::Home;
++use crate::followers::Part;
++use crate::followers::SharedFollowers;
+ use crate::log::DB;
+ use crate::log::facet_prefix;
+ 
+@@ -136,8 +182,17 @@ impl Db {
+     }
+ }
+ 
++thread_local! {
++    /// What was written so far in this simulation, by what each page is full
++    /// of.
++    static WRITTEN: RefCell<HashSet<u64>> = RefCell::default();
++}
++
++/// A page like no other.
+ fn page(rng: &mut Rng) -> Vec<u8> {
+-    vec![rng.next() as u8; PAGE]
++    let mark = rng.next();
++    WRITTEN.with_borrow_mut(|written| written.insert(mark));
++    mark.to_ne_bytes().repeat(PAGE / 8)
+ }
+ 
+ /// A node's files: each lane's database numbered as first placed, as the
+@@ -194,6 +249,195 @@ struct Container {
+     syncing: usize,
+ }
+ 
++/// A follower's disk: the one who answers for what is on it.
++struct Disk {
++    who: String,
++    rules: RefCell<Rules<Bytes>>,
++    /// Nobody reaches it for now.
++    away: Cell<bool>,
++}
++
++type Disks = Rc<RefCell<Vec<Rc<Disk>>>>;
++
++/// Of follower `n`, which is at the place of its number.
++fn disk(who: String, n: usize, regions: usize) -> Rc<Disk> {
++    let mut rules = Rules::new(regions);
++    rules.region = Some(n).filter(|&n| n < regions);
++    Rc::new(Disk {
++        who,
++        rules: RefCell::new(rules),
++        away: Cell::new(false),
++    })
++}
++
++/// The lines between places: the regions, 0 and 1, and elsewhere, 2. A
++/// follower is at the place of its number.
++#[derive(Default)]
++struct Lines {
++    lost: Cell<Option<usize>>,
++    cut: Cell<Option<usize>>,
++}
++
++impl Lines {
++    fn reach(&self, a: usize, b: usize) -> bool {
++        let lost = |p| self.lost.get() == Some(p);
++        let cut = |p| self.cut.get() == Some(p);
++        !lost(a) && !lost(b) && (cut(a) == cut(b))
++    }
++}
++
++/// Where a region's bucket is in the store.
++fn region_key(region: usize) -> String {
++    format!("r{region}/")
++}
++
++/// A region's bucket, as a follower has it.
++struct Kept(crate::Bucket);
++
++impl follower_copy::Bucket for Kept {
++    type Error = crate::Error;
++    type Version = crate::Version;
++    async fn get(&self, key: &str) -> crate::Result<Option<(Vec<u8>, crate::Version)>> {
++        self.0.get(key).await
++    }
++    async fn create(&self, key: &str, body: Vec<u8>) -> crate::Result<()> {
++        let put = self.0.put_if(key, body, crate::Guard::Absent).await;
++        put.map(drop)
++    }
++    async fn swap(
++        &self,
++        key: &str,
++        body: Vec<u8>,
++        was: Option<crate::Version>,
++    ) -> crate::Result<bool> {
++        let guard = was.map_or(crate::Guard::Absent, crate::Guard::Match);
++        match self.0.put_if(key, body, guard).await {
++            Err(crate::Error::OutcomeUnknown(_)) => Ok(false),
++            put => Ok(put?.is_some()),
++        }
++    }
++    async fn list(&self, prefix: &str) -> crate::Result<Vec<String>> {
++        let listed = self.0.list(prefix).await?;
++        Ok(listed.into_iter().map(|e| e.key).collect())
++    }
++    async fn delete(&self, key: &str) -> crate::Result<()> {
++        self.0.delete(key).await
++    }
++}
++
++/// The way to follower `n`, whose every call waits for a verdict.
++struct Fake {
++    n: usize,
++    store: Rc<Store>,
++    disks: Disks,
++    lines: Rc<Lines>,
++    /// With two regions, the one it is asked from, and the term there.
++    from: Option<(usize, u64)>,
++    clock: Rc<Cell<u64>>,
++}
++
++impl Fake {
++    /// The verdict on a call; whoever is there once it arrives.
++    async fn call(&self, what: String) -> (Verdict, Rc<Disk>) {
++        let verdict = self.store.decide(format!("f{} {what}", self.n)).await;
++        let disk = Rc::clone(&self.disks.borrow()[self.n]);
++        let reached = (self.from).is_none_or(|(region, _)| self.lines.reach(region, self.n));
++        if disk.away.get() || !reached {
++            return (Verdict::FailBefore, disk);
++        }
++        (verdict, disk)
++    }
++
++    /// Whether the cluster is still at home where this is asked from.
++    fn heard(&self, disk: &Disk) -> bool {
++        (self.from)
++            .is_none_or(|(region, term)| disk.rules.borrow_mut().hear(term, region, 0))
++    }
++}
++
++#[async_trait::async_trait(?Send)]
++impl Follower for Fake {
++    async fn who(&self) -> crate::Result<String> {
++        match self.call("who".into()).await {
++            (Verdict::Apply, disk) if self.heard(&disk) => Ok(disk.who.clone()),
++            _ => Err(failed()),
++        }
++    }
++
++    async fn take(
++        &self,
++        who: &str,
++        place: &crate::followers::Place,
++        begin: Option<Begin>,
++        part: Part,
++    ) -> crate::Result<Answer> {
++        let (object, session, stored) = (&place.object, place.session, place.stored);
++        let Part { from, to, bytes } = part;
++        let whole = if begin.is_some() { "begin" } else { "take" };
++        let what = format!("{whole} {session} {from}..{to} stored {stored}");
++        let (verdict, disk) = self.call(what).await;
++        if matches!(verdict, Verdict::FailBefore) {
++            return Err(failed());
++        }
++        if disk.who != who {
++            return Ok(Answer::Other);
++        }
++        if !self.heard(&disk) {
++            return Ok(Answer::Sealed);
++        }
++        let place = Place {
++            object,
++            session,
++            stored,
++        };
++        let mut rules = disk.rules.borrow_mut();
++        let now = self.clock.get();
++        let begun = begin.map_or(follower_rules::Answer::Got, |b| {
++            rules.begin(place, (b.frame, b.gone), now, || b.bytes)
++        });
++        let took = if begun == follower_rules::Answer::Got {
++            rules.take(place, (from, to), now, || bytes)
++        } else {
++            begun
++        };
++        // One may ask for a new start whenever it likes.
++        let asks = self.from.is_some() && (now + u64::from(to) + self.n as u64).is_multiple_of(3);
++        match verdict {
++            Verdict::Apply => Ok(match took {
++                follower_rules::Answer::Got if asks => Answer::Long,
++                follower_rules::Answer::Got => Answer::Got,
++                follower_rules::Answer::Long => Answer::Long,
++                follower_rules::Answer::Sealed => Answer::Sealed,
++                follower_rules::Answer::Gap => Answer::Gap,
++            }),
++            _ => Err(failed()),
++        }
++    }
++
++    async fn seal(
++        &self,
++        who: &str,
++        object: &str,
++        before: u64,
++        session: u64,
++    ) -> crate::Result<Vec<Part>> {
++        let (verdict, disk) = self.call(format!("seal {before}")).await;
++        if matches!(verdict, Verdict::FailBefore) || disk.who != who || !self.heard(&disk) {
++            return Err(failed());
++        }
++        let held = disk.rules.borrow_mut().seal(object, before, session, 0);
++        let part = |p: follower_rules::Part<Bytes>| Part {
++            from: p.from,
++            to: p.to,
++            bytes: p.body,
++        };
++        match verdict {
++            Verdict::Apply => Ok(held.into_iter().map(part).collect()),
++            _ => Err(failed()),
++        }
++    }
++}
++
+ #[expect(clippy::struct_excessive_bools)]
+ struct Node {
+     up: bool,
+@@ -201,6 +445,13 @@ struct Node {
+     lease_until: u64,
+     leasing: bool,
+     tiering: bool,
++    /// It hands the object off, and claims nothing more.
++    draining: bool,
++    /// One that broke here is uploaded and cleaned up: it claims the object
++    /// again after that.
++    flushing: bool,
++    /// With two regions, the one it is in, and the term it started in.
++    place: Option<(usize, u64)>,
+     container: Option<Container>,
+ }
+ 
+@@ -212,18 +463,29 @@ struct World {
+     hist: BTreeMap<u64, Vec<Lanes>>,
+     /// The last acknowledged state of each epoch, an index into `hist`.
+     acked: BTreeMap<u64, usize>,
++    /// What each epoch that opened went on from: an epoch, and its state.
++    inherited: BTreeMap<u64, (u64, usize)>,
+     containers: u64,
+     /// Leaderships dropped, whose evictions `run` spawns.
+     evictions: Vec<(usize, u64)>,
++    /// The same of those that broke with something to upload or clean up.
++    flushes: Vec<(usize, u64)>,
++    /// Takeovers a crash cut short: on which node, the epoch, what it goes
++    /// on from, and the files. What had been sent may open it yet.
++    cut: Vec<(usize, u64, u64, Lanes)>,
+     /// Takeovers that opened a new epoch.
+     opened: usize,
+     trace: Vec<String>,
+     violations: Vec<String>,
+ }
+ 
+-/// leader.json: the leader's epoch, and the last epoch that opened.
+-fn leader_record(store: &Store) -> Option<(u64, u64)> {
+-    let body = store.peek(&format!("{}/leader.json", crate::object_prefix(NS, ACTOR)))?;
++/// leader.json in the bucket at `at`: the leader's epoch, and the last epoch
++/// that opened.
++fn leader_record(store: &Store, at: &str) -> Option<(u64, u64)> {
++    let body = store.peek(&format!(
++        "{at}{}/leader.json",
++        crate::object_prefix(NS, ACTOR)
++    ))?;
+     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+     Some((v["epoch"].as_u64().unwrap(), v["from"].as_u64().unwrap()))
+ }
+@@ -234,6 +496,18 @@ impl World {
+         self.trace.push(format!("t{now} {line}"));
+     }
+ 
++    /// Where node `n`'s bucket is in the store.
++    fn at(&self, n: usize) -> String {
++        let place = self.nodes[n].place;
++        place.map_or_else(String::new, |(region, _)| region_key(region))
++    }
++
++    /// Whether some epoch went on without state `idx` of epoch `epoch`.
++    fn left_behind(&self, epoch: u64, idx: usize) -> bool {
++        let later = self.inherited.range(epoch + 1..);
++        idx > 0 && later.into_iter().any(|(_, &(from, s))| from < epoch || (from == epoch && idx > s))
++    }
++
+     fn container(&mut self, n: usize, id: u64) -> Option<&mut Container> {
+         self.nodes[n].container.as_mut().filter(|c| c.id == id)
+     }
+@@ -253,13 +527,21 @@ impl World {
+     }
+ 
+     /// Drops node `n`'s container `id` after a failure: leadership is
+-    /// discarded without evicting into dormancy.
++    /// discarded without evicting into dormancy, as the server does it
++    /// (`ActorNamespace::discard_led`).
+     fn discard(&mut self, n: usize, id: u64, cluster: &Cluster) {
+         let Some(c) = self.nodes[n].container.take_if(|c| c.id == id) else {
+             return;
+         };
+-        cluster.discard_actor(NS, ACTOR);
+-        self.trace(&format!("discard n{n} epoch {}", c.epoch));
++        let flush = cluster.has_pending_actor(NS, ACTOR);
++        if flush {
++            cluster.close_actor(NS, ACTOR);
++            self.nodes[n].flushing = true;
++            self.flushes.push((n, c.epoch));
++        } else {
++            cluster.discard_actor(NS, ACTOR);
++        }
++        self.trace(&format!("discard n{n} epoch {}, to flush: {flush}", c.epoch));
+     }
+ 
+     /// Epoch `epoch`, claimed recovering `from`, took the object over on
+@@ -277,12 +559,17 @@ impl World {
+         if let Some(states) = self.hist.get(&epoch) {
+             // Resumed where it was evicted, or failed to.
+             if ok && from == epoch && lanes != *states.last().unwrap() {
+-                let v = format!("n{n} resumed epoch {epoch} not as it left it");
++                let sizes = |l: &Lanes| l.iter().map(|(l, d)| (l.clone(), d.len())).collect::<Vec<_>>();
++                let left: Vec<_> = states.iter().map(sizes).collect();
++                let v = format!(
++                    "n{n} resumed epoch {epoch} not as it left it: {:?}, left {left:?}",
++                    sizes(&lanes)
++                );
+                 self.violations.push(v);
+             }
+             return;
+         }
+-        if !leader_record(store).is_some_and(|(e, f)| e == epoch && f == epoch) {
++        if !leader_record(store, &self.at(n)).is_some_and(|(e, f)| e == epoch && f == epoch) {
+             return;
+         }
+         // A new object, opened at its claim, recovers nothing.
+@@ -299,6 +586,16 @@ impl World {
+                 lanes.iter().map(|(l, d)| (l, d.len())).collect::<Vec<_>>()
+             ));
+         }
++        if let Some(s) = states.iter().rposition(|s| *s == lanes) {
++            self.inherited.insert(epoch, (source, s));
++        }
++        for (&passed, &acked) in self.acked.range(source + 1..epoch) {
++            if acked > 0 {
++                self.violations.push(format!(
++                    "epoch {epoch} on n{n} goes on from {source}, and {passed} acknowledged {acked}"
++                ));
++            }
++        }
+         self.trace(&format!("open epoch {epoch} on n{n} from {source}"));
+         self.hist.insert(epoch, vec![lanes]);
+         self.opened += 1;
+@@ -308,25 +605,77 @@ impl World {
+ struct Sim {
+     dst: Harness,
+     world: Rc<RefCell<World>>,
++    /// Each node's thread that has the object.
+     clusters: Vec<Rc<Cluster>>,
++    /// The one that keeps its lease and asks the followers who they are: the
++    /// same, or another (`threads`).
++    mains: Vec<Rc<Cluster>>,
++    threads: bool,
+     files: Vec<Rc<Files>>,
+     root: PathBuf,
+     faults: bool,
++    /// The followers' disks; none without followers.
++    disks: Disks,
++    lost: usize,
++    /// The followers said to be gone for good.
++    gone: Vec<String>,
++    /// How much of what happens happens to followers, in percent.
++    churn: usize,
++    /// How many of the calls fail, in percent.
++    failing: u64,
++    /// How long the bucket may be behind the followers.
++    upload_after: std::time::Duration,
++    lines: Rc<Lines>,
++    /// With two regions, where the cluster is at home, and since which term.
++    home: Option<(usize, u64)>,
++    /// Where it moves to.
++    moving: Option<(usize, u64)>,
++    moves: usize,
++    /// When followers get what they get: what they have from before the last
++    /// tick is late.
++    clock: Rc<Cell<u64>>,
+ }
+ 
+ impl Sim {
+-    fn new(seed: u64) -> Self {
++    fn new(seed: u64, followers: usize, regions: usize) -> Self {
+         let tmp = std::env::var_os("TEST_TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+-        let root = tmp.join(format!("leaders-{seed}-{}", std::process::id()));
++        let root = tmp.join(format!("leaders-{followers}-{regions}-{seed}-{}", std::process::id()));
+         let _ = std::fs::remove_dir_all(&root);
+         let mut sim = Self {
+             dst: Harness::new(seed),
+             world: Rc::default(),
+             clusters: Vec::new(),
++            mains: Vec::new(),
++            threads: false,
+             files: Vec::new(),
+             root,
+             faults: true,
++            disks: Disks::default(),
++            lost: 0,
++            gone: Vec::new(),
++            churn: 0,
++            failing: 50,
++            upload_after: std::time::Duration::ZERO,
++            lines: Rc::default(),
++            home: (regions == 2).then_some((0, 1)),
++            moving: None,
++            moves: 0,
++            clock: Rc::default(),
+         };
++        for n in 0..followers {
++            let disk = disk(format!("f{n}"), n, regions);
++            disk.rules.borrow_mut().claim(1, 0, 0);
++            sim.disks.borrow_mut().push(disk);
++        }
++        if followers > 0 {
++            sim.churn = 5 + sim.dst.rng.below(30);
++            // What takes many calls in a row is seldom done if half fail.
++            sim.failing = [2, 10, 50][sim.dst.rng.below(3)];
++            // At once, or not before something else needs it there.
++            sim.upload_after = std::time::Duration::from_hours([0, 1][sim.dst.rng.below(2)]);
++        }
++        sim.threads = sim.dst.rng.chance(50);
++        sim.dst.store.late.set(sim.dst.rng.chance(50));
+         sim.world.borrow_mut().hist.insert(0, vec![Lanes::new()]);
+         for _ in 0..3 {
+             sim.start();
+@@ -334,11 +683,22 @@ impl Sim {
+         sim
+     }
+ 
++    /// The bucket in `region`, as whoever is at `place` has it.
++    fn bucket(&self, region: usize, place: usize) -> crate::Bucket {
++        let lines = Rc::clone(&self.lines);
++        let bucket = self.dst.reaching(move |_| lines.reach(place, region));
++        bucket.at(&region_key(region))
++    }
++
+     fn trace(&self, line: &str) {
+         self.world.borrow_mut().trace(line);
+     }
+ 
+     fn start(&mut self) {
++        self.start_at(self.home);
++    }
++
++    fn start_at(&mut self, place: Option<(usize, u64)>) {
+         let n = self.dst.node();
+         let node = format!("n{n}");
+         let dir = self.root.join(&node);
+@@ -354,8 +714,48 @@ impl Sim {
+             },
+             key: Vec::new(),
+         };
+-        self.clusters
+-            .push(Cluster::over(self.dst.bucket.clone(), setup));
++        let named = |(n, disk): (usize, &Rc<Disk>)| match place {
++            Some(_) => format!("{}@{n}", disk.who),
++            None => n.to_string(),
++        };
++        let urls: Vec<_> = self.disks.borrow().iter().enumerate().map(named).collect();
++        let (store, disks) = (Rc::clone(&self.dst.store), Rc::clone(&self.disks));
++        let (lines, clock) = (Rc::clone(&self.lines), Rc::clone(&self.clock));
++        let dial = move |url: &str| {
++            Rc::new(Fake {
++                n: url.parse().unwrap(),
++                store: Rc::clone(&store),
++                disks: Rc::clone(&disks),
++                lines: Rc::clone(&lines),
++                from: place,
++                clock: Rc::clone(&clock),
++            }) as Rc<dyn Follower>
++        };
++        let mut followers = SharedFollowers::new(&urls, 2);
++        followers.upload_after = self.upload_after;
++        followers.settle = std::time::Duration::ZERO;
++        followers.gone.clone_from(&self.gone);
++        followers.home = place.map(|(region, term)| Home {
++            term,
++            region: region.to_string(),
++        });
++        let followers = std::sync::Arc::new(followers);
++        let reached = || Followers::over(std::sync::Arc::clone(&followers), Box::new(dial.clone()));
++        let bucket = match place {
++            Some((region, _)) => self.bucket(region, region),
++            None => self.dst.bucket.clone(),
++        };
++        let main = Cluster::over_with(bucket.clone(), setup, reached());
++        let mut cluster = Rc::clone(&main);
++        if self.threads {
++            cluster = main.shared().open_worker_with(bucket, reached());
++            let main = Rc::clone(&main);
++            self.dst.spawn(n, async move { main.follow().await });
++        }
++        self.mains.push(main);
++        self.clusters.push(Rc::clone(&cluster));
++        self.dst.spawn(n, async move { cluster.follow().await });
++        self.meet(n);
+         let placed = RefCell::default();
+         self.files.push(Rc::new(Files { dir, placed }));
+         self.world.borrow_mut().nodes.push(Node {
+@@ -364,9 +764,13 @@ impl Sim {
+             lease_until: 0,
+             leasing: false,
+             tiering: false,
++            draining: false,
++            flushing: false,
++            place,
+             container: None,
+         });
+-        self.trace(&format!("start n{n}"));
++        let threads = if self.threads { ", two threads" } else { "" };
++        self.trace(&format!("start n{n}{threads}"));
+     }
+ 
+     fn crash(&mut self, n: usize) {
+@@ -378,9 +782,35 @@ impl Sim {
+         let c = world.nodes[n].container.take();
+         if let Some(c) = c.filter(|c| c.epoch != 0 && c.dbs.is_none()) {
+             let lanes = self.files[n].lanes();
++            world.cut.push((n, c.epoch, c.from, lanes.clone()));
+             world.took_over(n, c.epoch, c.from, lanes, true, &self.dst.store);
+         }
+         world.trace(&format!("crash n{n}"));
++        let place = world.nodes[n].place;
++        drop(world);
++        // Not where the power is gone: nobody there saw it.
++        let seen = place.is_none_or(|(region, _)| self.lines.lost.get() != Some(region));
++        if seen && self.dst.rng.chance(50) {
++            self.sign_out(n);
++        }
++    }
++
++    /// As whoever keeps a process running where `n` ran does, once it ended.
++    fn sign_out(&self, n: usize) {
++        let place = self.world.borrow().nodes[n].place;
++        let bucket = Kept(match place {
++            Some((region, _)) => self.bucket(region, region),
++            None => self.dst.bucket.clone(),
++        });
++        let world = Rc::clone(&self.world);
++        self.dst.spawn_apart(async move {
++            let said = follower_gone::gone(&bucket, &format!("n{n}:1")).await;
++            if said.is_ok_and(|nodes| !nodes.is_empty()) {
++                let mut world = world.borrow_mut();
++                let runs = if world.nodes[n].up { ", and runs" } else { "" };
++                world.trace(&format!("n{n} is signed out{runs}"));
++            }
++        });
+     }
+ 
+     fn up(&self) -> Vec<usize> {
+@@ -401,13 +831,267 @@ impl Sim {
+             if lapsed {
+                 self.trace(&format!("lapse n{n}"));
+                 self.crash(n);
+-                self.start();
++                // One where the cluster was before starts there again, as
++                // long as nobody there has heard that it moved.
++                let place = self.world.borrow().nodes[n].place;
++                if place == self.home || self.dst.rng.chance(50) {
++                    self.start_at(place);
++                }
++            }
++        }
++    }
++
++    /// `n` stops for good, once it handed the object off; another starts.
++    fn drain(&mut self, n: usize) {
++        if self.world.borrow().nodes[n].draining {
++            self.crash(n);
++            return self.start();
++        }
++        self.trace(&format!("drain n{n}"));
++        self.world.borrow_mut().nodes[n].draining = true;
++        self.mains[n].start_draining();
++        self.evict(n);
++    }
++
++    fn meet(&mut self, n: usize) {
++        let cluster = Rc::clone(&self.mains[n]);
++        self.dst.spawn(n, async move { cluster.meet().await });
++    }
++
++    /// A follower uploads what it holds, as it does with what nobody told
++    /// it is in the bucket. It stops when `n` does.
++    fn overdue(&mut self, n: usize) {
++        let f = self.dst.rng.below(self.disks.borrow().len());
++        let disk = Rc::clone(&self.disks.borrow()[f]);
++        let (bucket, clock) = (self.dst.bucket.clone(), self.clock.get());
++        let late = self.dst.rng.chance(50);
++        self.dst.spawn(n, async move {
++            let due = if disk.away.get() {
++                Vec::new()
++            } else {
++                disk.rules.borrow().due(0, u64::MAX)
++            };
++            let bucket = Kept(bucket);
++            for job in due {
++                let placed = |to, files| {
++                    let object = (job.object.as_str(), job.session);
++                    let mut rules = disk.rules.borrow_mut();
++                    rules.placed(object, 0, (job.began, to), files);
++                };
++                let read = |p: &follower_rules::Part<Bytes>| Some(p.body.to_vec());
++                let late = late || job.since().is_some_and(|at| at < clock);
++                let _ = follower_copy::copy(&bucket, &disk.who, &job, late, read, placed).await;
++            }
++        });
++    }
++
++    /// Follower `f` puts in `region`'s bucket what that lacks, and tells the
++    /// others.
++    fn fill(&mut self, f: usize, region: usize) {
++        let disks = Rc::clone(&self.disks);
++        let disk = Rc::clone(&disks.borrow()[f]);
++        if disk.away.get() {
++            return;
++        }
++        let (store, lines) = (Rc::clone(&self.dst.store), Rc::clone(&self.lines));
++        let (bucket, clock) = (Kept(self.bucket(region, f)), self.clock.get());
++        let late = self.dst.rng.chance(50);
++        self.dst.spawn_apart(async move {
++            let due = disk.rules.borrow().due(region, u64::MAX);
++            for job in due {
++                let object = (job.object.as_str(), job.session);
++                let said = Cell::new(None);
++                let placed = |to, files| {
++                    let span = (job.began, to);
++                    disk.rules.borrow_mut().placed(object, region, span, files);
++                    said.set(Some((span, files)));
++                };
++                let read = |p: &follower_rules::Part<Bytes>| Some(p.body.to_vec());
++                let late = late || job.since().is_some_and(|at| at < clock);
++                let copied =
++                    follower_copy::copy(&bucket, &disk.who, &job, late, read, placed).await;
++                if let Ok(Some(done)) = copied {
++                    disk.rules.borrow_mut().swept(&job, region, clock, done);
++                }
++                let Some((span, files)) = said.get() else {
++                    continue;
++                };
++                for other in (0..3).filter(|&o| o != f) {
++                    let verdict = store.decide(format!("f{other} placed {region} {span:?}")).await;
++                    let there = Rc::clone(&disks.borrow()[other]);
++                    if matches!(verdict, Verdict::Apply) && lines.reach(f, other) {
++                        there.rules.borrow_mut().placed(object, region, span, files);
++                    }
++                }
++            }
++        });
++    }
++
++    /// Ask the followers to have the cluster at home in `region`, where
++    /// nodes start once enough of them do and have brought its bucket what
++    /// they hold (`started`).
++    fn claim_home(&mut self, region: usize, term: u64) {
++        self.moving = Some((region, term));
++        self.trace(&format!("move to region {region}, term {term}"));
++        for f in 0..3 {
++            let (store, lines) = (Rc::clone(&self.dst.store), Rc::clone(&self.lines));
++            let disk = Rc::clone(&self.disks.borrow()[f]);
++            self.dst.spawn_apart(async move {
++                let verdict = store.decide(format!("f{f} claim {term}")).await;
++                let there = !disk.away.get() && lines.reach(region, f);
++                if there && !matches!(verdict, Verdict::FailBefore) {
++                    disk.rules.borrow_mut().claim(term, region, 0);
++                }
++            });
++        }
++    }
++
++    /// The nodes start where the cluster moves to, if they can.
++    fn started(&mut self) -> bool {
++        let Some((region, term)) = self.moving else {
++            return false;
++        };
++        let ready = |f: &usize| {
++            let disk = Rc::clone(&self.disks.borrow()[*f]);
++            let rules = disk.rules.borrow();
++            !disk.away.get()
++                && self.lines.reach(region, *f)
++                && (rules.home.term, rules.home.region) == (term, region)
++                && rules.unsettled() == 0
++        };
++        if (0..3).filter(ready).count() < 2 {
++            return false;
++        }
++        (self.home, self.moving) = (self.moving, None);
++        self.moves += 1;
++        self.trace(&format!("at home in region {region}, term {term}"));
++        for _ in 0..3 {
++            self.start();
++        }
++        true
++    }
++
++    /// The newest term any follower heard of.
++    fn term(&self) -> u64 {
++        let disks = self.disks.borrow();
++        disks.iter().map(|d| d.rules.borrow().home.term).max().unwrap()
++    }
++
++    /// What happens to regions, and to where the cluster is.
++    fn region(&mut self) {
++        let (home, _) = self.home.unwrap();
++        let what = self.dst.rng.below(100);
++        match what {
++            0..70 => {
++                let f = self.dst.rng.below(3);
++                let region = match self.moving {
++                    Some((region, _)) if self.dst.rng.chance(80) => region,
++                    _ => self.dst.rng.below(2),
++                };
++                self.fill(f, region);
++            }
++            70..74 if self.lines.lost.get().is_none() && self.lines.cut.get().is_none() => {
++                let region = if self.dst.rng.chance(70) { home } else { 1 - home };
++                if self.dst.rng.chance(50) {
++                    self.trace(&format!("region {region} is lost"));
++                    self.lines.lost.set(Some(region));
++                    for n in self.up() {
++                        let place = self.world.borrow().nodes[n].place;
++                        if place.is_some_and(|(r, _)| r == region) {
++                            self.crash(n);
++                        }
++                    }
++                } else {
++                    self.trace(&format!("region {region} is cut off"));
++                    self.lines.cut.set(Some(region));
++                }
++            }
++            74..78 => {
++                self.trace("the regions are back");
++                self.lines.lost.set(None);
++                self.lines.cut.set(None);
++                if self.moving.is_none() && self.up().is_empty() {
++                    (0..3).for_each(|_| self.start());
++                }
++            }
++            // Nobody is there, or somebody wants it elsewhere.
++            78..88 => {
++                let away = |r| self.lines.lost.get() == Some(r) || self.lines.cut.get() == Some(r);
++                let to = if away(home) { 1 - home } else { self.dst.rng.below(2) };
++                if away(home) || self.dst.rng.chance(20) {
++                    let term = match self.moving {
++                        Some((region, term)) if region == to => term,
++                        _ => self.term() + 1,
++                    };
++                    self.claim_home(to, term);
++                }
++            }
++            // Those where it was before hear of it, and end.
++            88..94 => {
++                for n in self.up() {
++                    if self.world.borrow().nodes[n].place != self.home {
++                        self.crash(n);
++                    }
++                }
++            }
++            _ => drop(self.started()),
++        }
++    }
++
++    /// A follower goes out of reach, or comes back.
++    fn away(&mut self) {
++        let n = self.dst.rng.below(self.disks.borrow().len());
++        let disk = Rc::clone(&self.disks.borrow()[n]);
++        disk.away.set(!disk.away.get());
++        self.trace(&format!("follower f{n} away: {}", disk.away.get()));
++    }
++
++    /// What only followers do, or is done to them.
++    fn follower(&mut self, any: usize) {
++        match self.dst.rng.below(21) {
++            0..7 => self.meet(any),
++            7..12 => self.tier(any),
++            12..16 if self.home.is_none() => self.overdue(any),
++            16..18 => self.away(),
++            // Another thread asked it something for an object of its own.
++            20 if self.threads => {
++                let n = self.dst.rng.below(self.disks.borrow().len());
++                self.trace(&format!("follower f{n} does not answer another thread of n{any}"));
++                self.mains[any].unheard(n);
+             }
++            _ if self.home.is_none() && self.may_lose() => {
++                self.lost += 1;
++                let n = self.dst.rng.below(self.disks.borrow().len());
++                self.trace(&format!("follower f{n} loses its disk"));
++                self.disks.borrow_mut()[n] = disk(format!("f{n}x{}", self.lost), n, 1);
++            }
++            _ => {}
+         }
+     }
+ 
++    /// The followers leader.json names, and whether they are still there.
++    fn followed(&self) -> Vec<(String, bool)> {
++        let key = format!("{}/leader.json", crate::object_prefix(NS, ACTOR));
++        let body = self.dst.store.peek(&key).unwrap_or(b"{}".to_vec());
++        let record: serde_json::Value = serde_json::from_slice(&body).unwrap();
++        let by = record["followed"]["by"].as_array().cloned();
++        let named = |name: serde_json::Value| {
++            let (who, n) = name.as_str().unwrap().split_once('@').unwrap();
++            let there = self.disks.borrow()[n.parse::<usize>().unwrap()].who == who;
++            (who.to_owned(), there)
++        };
++        by.unwrap_or_default().into_iter().map(named).collect()
++    }
++
++    /// One may lose its disk if the object goes by all that are there: once
++    /// it got over the last that did.
++    fn may_lose(&self) -> bool {
++        let followed = self.followed();
++        followed.len() == self.disks.borrow().len() && followed.iter().all(|f| f.1)
++    }
++
+     fn lease(&mut self, n: usize) {
+-        let cluster = Rc::clone(&self.clusters[n]);
++        let cluster = Rc::clone(&self.mains[n]);
+         let world = Rc::clone(&self.world);
+         let now = {
+             let mut world = world.borrow_mut();
+@@ -448,7 +1132,7 @@ impl Sim {
+             c.map(|c| c.dbs.is_some())
+         };
+         match ready {
+-            Some(true) => self.write(n),
++            Some(true) => self.write(n, op),
+             Some(false) => {}
+             None => self.claim(n),
+         }
+@@ -467,6 +1151,9 @@ impl Sim {
+             if now >= world.nodes[n].lease_until {
+                 return;
+             }
++            if world.nodes[n].flushing {
++                return;
++            }
+             world.containers += 1;
+             let id = world.containers;
+             world.nodes[n].container = Some(Container {
+@@ -493,7 +1180,19 @@ impl Sim {
+                     return;
+                 }
+             };
+-            let (claimed, from) = leader_record(&store).unwrap();
++            let at = world.borrow().at(n);
++            let (claimed, from) = leader_record(&store, &at).unwrap();
++            if claimed > epoch {
++                // Signed out while it asked, it hears late: the next has it.
++                let opened = cluster.restore_actor(NS, ACTOR, epoch, &*files).await;
++                let mut world = world.borrow_mut();
++                let said = format!("n{n} hears of epoch {epoch} after {claimed}: {opened:?}");
++                world.trace(&said);
++                if opened.is_ok() {
++                    world.violations.push(said);
++                }
++                return world.release(n, id, &cluster);
++            }
+             assert_eq!(claimed, epoch);
+             if let Some(c) = world.borrow_mut().container(n, id) {
+                 (c.epoch, c.from) = (epoch, from);
+@@ -519,7 +1218,7 @@ impl Sim {
+     }
+ 
+     /// One request on `n`'s open container: its writes, then its commit.
+-    fn write(&mut self, n: usize) {
++    fn write(&mut self, n: usize, op: Op) {
+         let cluster = Rc::clone(&self.clusters[n]);
+         let files = Rc::clone(&self.files[n]);
+         let (id, epoch, mut dbs) = {
+@@ -546,6 +1245,7 @@ impl Sim {
+         };
+         let world = Rc::clone(&self.world);
+         let store = Rc::clone(&self.dst.store);
++        let followed = !self.disks.borrow().is_empty();
+         self.dst.spawn(n, async move {
+             let synced = cluster.sync_actor(NS, ACTOR).await;
+             let mut world = world.borrow_mut();
+@@ -554,11 +1254,20 @@ impl Sim {
+             }
+             match synced {
+                 Ok(()) => {
++                    let left_behind = world.left_behind(epoch, idx);
+                     let acked = world.acked.entry(epoch).or_default();
+                     let more = idx > *acked;
+                     *acked = idx.max(*acked);
+-                    let named = leader_record(&store).map(|o| o.0);
+-                    if more && named != Some(epoch) {
++                    let named = leader_record(&store, &world.at(n)).map(|o| o.0);
++                    // What followers had before they stopped listening may
++                    // be acknowledged after the next epoch opened, which
++                    // has it.
++                    let late = if followed {
++                        left_behind
++                    } else {
++                        named != Some(epoch)
++                    };
++                    if more && late {
+                         world.violations.push(format!(
+                             "epoch {epoch} acknowledged {idx} on n{n} with leader.json at {named:?}"
+                         ));
+@@ -583,36 +1292,131 @@ impl Sim {
+         }
+     }
+ 
++    /// `n`'s object breaks, whatever it is at.
++    fn fail(&self, n: usize) {
++        let mut world = self.world.borrow_mut();
++        let c = world.nodes[n].container.as_ref();
++        if let Some(id) = c.filter(|c| c.dbs.is_some()).map(|c| c.id) {
++            world.discard(n, id, &self.clusters[n]);
++        }
++    }
++
+     /// Drive every task until each waits on the store, evictions included.
+     fn run(&mut self) {
+         self.dst.run();
+         let evictions = std::mem::take(&mut self.world.borrow_mut().evictions);
+         for (n, epoch) in evictions {
+             let cluster = Rc::clone(&self.clusters[n]);
++            let draining = self.world.borrow().nodes[n].draining;
+             self.dst.spawn(n, async move {
+                 cluster.evict_actor(NS, ACTOR, epoch).await;
++                if draining && !cluster.busy(NS, ACTOR) {
++                    let _ = cluster.release_actor(NS, ACTOR, epoch).await;
++                }
++            });
++        }
++        let flushes = std::mem::take(&mut self.world.borrow_mut().flushes);
++        for (n, epoch) in flushes {
++            let (cluster, world) = (Rc::clone(&self.clusters[n]), Rc::clone(&self.world));
++            self.dst.spawn(n, async move {
++                cluster.flush_and_discard_actor(NS, ACTOR, epoch).await;
++                world.borrow_mut().nodes[n].flushing = false;
+             });
+         }
+         self.dst.run();
+     }
+ 
++    /// An epoch is open once leader.json says so, whether or not whoever
++    /// opened it hears of it before the next is claimed.
++    fn note_opened(&self) {
++        let mut world = self.world.borrow_mut();
++        for (n, epoch, from, lanes) in world.cut.clone() {
++            if from != epoch && !world.hist.contains_key(&epoch) {
++                world.took_over(n, epoch, from, lanes, true, &self.dst.store);
++            }
++        }
++        drop(world);
++        for n in self.up() {
++            let mut world = self.world.borrow_mut();
++            let c = world.nodes[n].container.as_ref();
++            if let Some(c) = c.filter(|c| c.epoch != 0 && c.dbs.is_none()) {
++                let (epoch, from) = (c.epoch, c.from);
++                if from != epoch && !world.hist.contains_key(&epoch) {
++                    let lanes = self.files[n].lanes();
++                    world.took_over(n, epoch, from, lanes, true, &self.dst.store);
++                }
++            }
++        }
++    }
++
++    /// What becomes of one of the calls that wait.
++    fn decide(&mut self) {
++        let faults = self.faults && self.dst.rng.chance(self.failing);
++        let decided = self.dst.decide(faults);
++        self.trace(&decided);
++        if decided.contains("leader.json") {
++            self.note_opened();
++        }
++        // The moment at which the most is at stake: who leads, or who
++        // follows, is written down, and nothing has come of it yet.
++        let written = decided.contains(" put ") && decided.contains("leader.json");
++        if written && !self.disks.borrow().is_empty() && self.dst.rng.chance(20) {
++            let open = |&n: &usize| self.world.borrow().nodes[n].container.is_some();
++            if let Some(n) = self.up().into_iter().find(open) {
++                self.crash(n);
++                self.start();
++                // Its lease is over, and somebody else asks.
++                self.world.borrow_mut().now += 20;
++            }
++        }
++    }
++
+     fn step(&mut self) {
+         self.run();
++        if self.home.is_some() {
++            if self.dst.rng.chance(12) {
++                return self.region();
++            }
++            if self.up().is_empty() {
++                // A region was lost, and nobody is in the other yet.
++                let idle = self.dst.pending() == 0;
++                if self.dst.rng.chance(5) {
++                    return self.away();
++                }
++                return if idle { self.region() } else { self.decide() };
++            }
++        }
+         let up = self.up();
+         let any = up[self.dst.rng.below(up.len())];
+-        // Most requests reach the leader, as routing sends them there.
+-        let open = {
++        // Most requests reach the leader, as routing sends them there. With
++        // two regions each may have one that thinks it is.
++        let open: Vec<_> = {
+             let world = self.world.borrow();
+-            let open = |&&n: &&usize| world.nodes[n].container.is_some();
+-            up.iter().find(open).copied()
++            let open = |n: &usize| world.nodes[*n].container.is_some();
++            up.iter().copied().filter(open).collect()
++        };
++        let open = match self.home {
++            Some(_) if open.len() > 1 => Some(open[self.dst.rng.below(open.len())]),
++            _ => open.first().copied(),
+         };
+         let to = open.filter(|_| self.dst.rng.chance(80)).unwrap_or(any);
+-        match self.dst.rng.below(100) {
+-            0..40 if self.dst.pending() > 0 => {
+-                let faults = self.faults && self.dst.rng.chance(50);
+-                let decided = self.dst.decide(faults);
+-                self.trace(&decided);
++        if self.dst.rng.below(300) == 0 {
++            self.sign_out(to);
++        }
++        if !self.disks.borrow().is_empty() {
++            let what = self.dst.rng.below(100);
++            if what < self.churn {
++                return self.follower(to);
++            } else if what == self.churn {
++                return self.drain(to);
+             }
++            // Three followers are three times the calls.
++            if self.dst.pending() > 0 && self.dst.rng.chance(60) {
++                return self.decide();
++            }
++        }
++        match self.dst.rng.below(100) {
++            0..40 if self.dst.pending() > 0 => self.decide(),
+             40..65 => self.request(to),
+             65..68 => self.evict(to),
+             68..73 => self.tier(to),
+@@ -622,29 +1426,72 @@ impl Sim {
+                 self.start();
+             }
+             84..85 => self.lapse(),
++            85..87 => self.fail(to),
+             _ => self.world.borrow_mut().now += 1,
+         }
+     }
+ 
++    /// Every call that waits is answered, and those that come of it.
++    fn answer_all(&mut self) {
++        self.answer(0);
++    }
++
++    /// The same, but so many percent of them may fail.
++    fn answer(&mut self, failing: u64) {
++        loop {
++            self.run();
++            if self.dst.pending() == 0 {
++                return;
++            }
++            let faults = failing > 0 && self.dst.rng.chance(failing);
++            let decided = self.dst.decide(faults);
++            self.trace(&decided);
++            self.note_opened();
++        }
++    }
++
+     /// Stop faults, restart every node, and run until the object is taken
+     /// over again and commits.
+     fn settle(&mut self) -> bool {
+         self.faults = false;
+         self.trace("faults stop");
++        // A leader that had not heard of it yet may name one that is gone
++        // to the next, and a second goes: nobody takes over until somebody
++        // says that they will not be back. Nothing they alone had was
++        // acknowledged.
++        self.disks.borrow().iter().for_each(|d| d.away.set(false));
++        let gone: Vec<_> = self.followed().into_iter().filter(|f| !f.1).collect();
++        if gone.len() > 1 {
++            self.gone = gone.into_iter().map(|f| f.0).collect();
++            self.trace(&format!("gone for good: {:?}", self.gone));
++        }
+         for n in self.up() {
+             self.crash(n);
+-            self.start();
++            if self.home.is_none() {
++                self.start();
++            }
+         }
+-        let opened = self.world.borrow().opened;
+-        for _ in 0..200 {
+-            loop {
+-                self.run();
+-                if self.dst.pending() == 0 {
++        if self.home.is_some() {
++            self.lines.lost.set(None);
++            self.lines.cut.set(None);
++            // Whoever else asked for a term has been answered by then.
++            self.answer_all();
++            let (region, term) = (self.dst.rng.below(2), self.term() + 1);
++            self.claim_home(region, term);
++            for _ in 0..20 {
++                (0..3).for_each(|f| self.fill(f, region));
++                self.answer_all();
++                if self.started() {
+                     break;
+                 }
+-                let decided = self.dst.decide(false);
+-                self.trace(&decided);
+             }
++            if self.moving.is_some() {
++                return false;
++            }
++        }
++        let opened = self.world.borrow().opened;
++        for _ in 0..200 {
++            self.answer_all();
+             if self.world.borrow().opened > opened {
+                 return true;
+             }
+@@ -660,6 +1507,148 @@ impl Sim {
+         }
+         false
+     }
++
++    /// The node the object is open on, once it is.
++    fn open(&mut self) -> Option<usize> {
++        for _ in 0..200 {
++            self.answer_all();
++            let open = |&n: &usize| {
++                let world = self.world.borrow();
++                let c = world.nodes[n].container.as_ref();
++                c.is_some_and(|c| c.dbs.is_some())
++            };
++            let up = self.up();
++            if let Some(n) = up.iter().copied().find(open) {
++                return Some(n);
++            }
++            self.lapse();
++            for n in self.up() {
++                self.lease(n);
++            }
++            self.run();
++            let up = self.up();
++            let n = up[self.dst.rng.below(up.len())];
++            self.request(n);
++            self.world.borrow_mut().now += 2;
++        }
++        None
++    }
++
++    /// After `settle`: everything the object has is deleted, whatever became
++    /// of it, and deleted again. What of that is in a bucket once it had time
++    /// to go, or why it could not be deleted.
++    fn left(&mut self) -> Result<(), String> {
++        let mut before = HashSet::new();
++        // One follower may hear of it late, or never.
++        let cut_off = self.home.is_some() && self.dst.rng.chance(40);
++        let (f, until) = (self.dst.rng.below(3), self.dst.rng.below(2));
++        let disk = cut_off.then(|| Rc::clone(&self.disks.borrow()[f]));
++        for again in 0..10 {
++            self.clock.set(self.clock.get() + 1);
++            let mut n = self.open().ok_or("not opened to be deleted")?;
++            for _ in 0..if again == 0 { self.dst.rng.below(4) } else { 0 } {
++                self.write(n, op);
++                self.answer_all();
++                n = self.open().ok_or("not opened to be deleted")?;
++            }
++            if again == 0 {
++                disk.iter().for_each(|disk| disk.away.set(true));
++                before = WRITTEN.take();
++            }
++            self.write(n, delete_all);
++            self.answer_all();
++            // The bucket may fail while it is told to delete, too.
++            let failing = again < 6 && self.dst.rng.chance(50);
++            let failing = if failing { 60 } else { 0 };
++            // It is idle soon, or breaks. Or its process ends, and another
++            // opens it when it is to be deleted again.
++            let crashed = again < 4 && self.dst.rng.chance(40);
++            let broke = !crashed && self.dst.rng.chance(20);
++            // What breaks may do so before anything was put away.
++            if !broke || self.dst.rng.chance(50) {
++                self.tier(n);
++                self.answer(failing);
++            }
++            if crashed {
++                self.crash(n);
++                self.start();
++            } else if broke {
++                self.fail(n);
++                self.answer(failing);
++            } else if self.dst.rng.chance(50) {
++                self.evict(n);
++                self.answer(failing);
++            }
++            for round in 0..8 {
++                if again >= until && round == 4 {
++                    disk.iter().for_each(|disk| disk.away.set(false));
++                }
++                for n in self.up() {
++                    self.lease(n);
++                    self.meet(n);
++                    self.tier(n);
++                }
++                let followers = self.disks.borrow().len();
++                for f in 0..followers {
++                    if self.home.is_some() {
++                        (0..2).for_each(|region| self.fill(f, region));
++                    } else {
++                        let n = self.up()[0];
++                        self.overdue(n);
++                    }
++                }
++                self.answer_all();
++            }
++            let there = |n: usize| {
++                let open = self.world.borrow().nodes[n].container.is_some();
++                open || self.clusters[n].dormant(NS, ACTOR)
++            };
++            // Of one that broke this node knows nothing any more, to try again.
++            let done = there(n) || (broke && failing == 0 && !cut_off);
++            if again == 0 || crashed || !done {
++                continue;
++            }
++            for key in self.dst.store.keys("") {
++                if !key.contains("/log/") && !key.contains("/snapshot/") {
++                    continue;
++                }
++                let (body, mut file) = (self.dst.store.peek(&key).unwrap(), Vec::new());
++                flate2::read::GzDecoder::new(&body[..]).read_to_end(&mut file).unwrap();
++                let words = file.as_chunks::<8>().0.iter();
++                let found = words.filter(|word| before.contains(&u64::from_ne_bytes(**word)));
++                match found.count() {
++                    0 => {}
++                    n => return Err(format!("{key} still has {n} words of what was deleted")),
++                }
++            }
++            return Ok(());
++        }
++        Err("never put away".into())
++    }
++}
++
++/// A request's writes to an object's databases: what it did, and whether it
++/// wrote.
++type Op = fn(&mut Rng, &Cluster, &Files, &mut BTreeMap<String, Db>) -> (String, bool);
++
++/// Everything the object has is deleted, and something new is written, as an
++/// alarm is.
++fn delete_all(
++    rng: &mut Rng,
++    cluster: &Cluster,
++    files: &Files,
++    dbs: &mut BTreeMap<String, Db>,
++) -> (String, bool) {
++    let path = files.place(DB).unwrap();
++    if dbs.contains_key(DB) {
++        cluster.database_reset(NS, &path.display().to_string());
++    }
++    for db in std::mem::take(dbs).into_values() {
++        let _ = std::fs::remove_file(&db.path);
++    }
++    let db = Db::new(path, rng);
++    dbs.entry(DB.into()).or_insert(db).commit(cluster, rng);
++    ("delete everything".into(), true)
+ }
+ 
+ /// One request's writes to `dbs`: a commit, or a facet created, deleted,
+@@ -762,8 +1751,9 @@ fn op(
+     }
+ }
+ 
+-fn run(seed: u64, steps: usize) -> Result<(), String> {
+-    let mut sim = Sim::new(seed);
++fn run(seed: u64, steps: usize, followers: usize, regions: usize) -> Result<(), String> {
++    WRITTEN.take();
++    let mut sim = Sim::new(seed, followers, regions);
+     for _ in 0..steps {
+         sim.step();
+         if !sim.world.borrow().violations.is_empty() {
+@@ -771,12 +1761,16 @@ fn run(seed: u64, steps: usize) -> Result<(), String> {
+         }
+     }
+     let settled = sim.world.borrow().violations.is_empty() && sim.settle();
++    if settled && let Err(left) = sim.left() {
++        sim.world.borrow_mut().violations.push(left);
++    }
+     let world = sim.world.borrow();
+     let _ = std::fs::remove_dir_all(&sim.root);
+     if settled && world.violations.is_empty() {
+         return Ok(());
+     }
+-    let tail = world.trace.len().saturating_sub(80);
++    let lines = std::env::var("DST_TRACE").map_or(80, |n| n.parse().unwrap());
++    let tail = world.trace.len().saturating_sub(lines);
+     Err(format!(
+         "{}\n{}",
+         if world.violations.is_empty() {
+@@ -790,7 +1784,149 @@ fn run(seed: u64, steps: usize) -> Result<(), String> {
+ 
+ #[test]
+ fn every_takeover_inherits_what_was_acknowledged() {
+-    crate::dst::seeds(6, |seed| run(seed, 1500));
++    crate::dst::seeds(6, |seed| run(seed, 1500, 0, 1));
++}
++
++#[test]
++fn every_takeover_inherits_what_followers_acknowledged() {
++    crate::dst::seeds(6, |seed| run(seed, 1500, 3, 1));
++}
++
++#[test]
++fn whatever_was_acknowledged_is_there_in_the_other_region() {
++    crate::dst::seeds(6, |seed| run(seed, 3000, 3, 2));
++}
++
++/// A follower that finds a log long until it was given a new start. That is
++/// on its way until `sent`, and may not arrive.
++struct Far {
++    who: String,
++    sent: Rc<tokio::sync::Semaphore>,
++    arrives: Rc<Cell<bool>>,
++    /// Those that were given one.
++    began: Rc<RefCell<Vec<String>>>,
++}
++
++#[async_trait::async_trait(?Send)]
++impl Follower for Far {
++    async fn who(&self) -> crate::Result<String> {
++        Ok(self.who.clone())
++    }
++
++    async fn take(
++        &self,
++        _: &str,
++        _: &crate::followers::Place,
++        begin: Option<Begin>,
++        part: Part,
++    ) -> crate::Result<Answer> {
++        if begin.is_some_and(|b| b.frame > 0) {
++            self.sent.acquire().await.unwrap().forget();
++            if !self.arrives.get() {
++                return Err(failed());
++            }
++            assert_eq!(part.from, part.to, "what came since goes beside it");
++            self.began.borrow_mut().push(self.who.clone());
++        }
++        let short = self.began.borrow().contains(&self.who);
++        Ok(if short { Answer::Got } else { Answer::Long })
++    }
++
++    async fn seal(&self, _: &str, _: &str, _: u64, _: u64) -> crate::Result<Vec<Part>> {
++        Err(failed())
++    }
++}
++
++/// With two regions, a follower that asks for a new start is sent all of
++/// the object, over what may be a long line. No commit waits for that, and
++/// one that does not arrive says nothing of the follower.
++#[test]
++fn no_commit_waits_for_a_new_start() {
++    use crate::followers::Followed;
++    use crate::followers::Following;
++    let named: Vec<String> = (0..3).map(|n| format!("f{n}@u{n}")).collect();
++    let mut shared = SharedFollowers::new(&named, 2);
++    let region = "east".to_owned();
++    shared.home = Some(Home { term: 1, region });
++    let sent = Rc::new(tokio::sync::Semaphore::new(0));
++    let arrives = Rc::new(Cell::new(false));
++    let began = Rc::new(RefCell::new(Vec::new()));
++    let far = (Rc::clone(&sent), Rc::clone(&arrives), Rc::clone(&began));
++    let dial = move |url: &str| {
++        let (sent, arrives, began) = far.clone();
++        let who = url.replace('u', "f");
++        Rc::new(Far {
++            who,
++            sent,
++            arrives,
++            began,
++        }) as Rc<dyn Follower>
++    };
++    let followers = Followers::over(std::sync::Arc::new(shared), Box::new(dial));
++    let followed = Followed { need: 2, by: named };
++    let following = Following::new(&followers, &followed, "do/n/o".into(), 1, false);
++    let part = |from, to| Part {
++        from,
++        to,
++        bytes: Bytes::new(),
++    };
++    let start = |frame| {
++        Some(Begin {
++            frame,
++            gone: 0,
++            bytes: None,
++        })
++    };
++    // One more goes to all of them, and what goes beside it is left to run.
++    let commit = async || {
++        let last = following.acked().unwrap_or(0) + 1;
++        let errands = following.errands(&followers, last, last - 1, 0, 0);
++        let (beside, with): (Vec<_>, Vec<_>) = errands.into_iter().partition(|e| e.beside);
++        assert_eq!(with.len(), 3, "commit {last} goes to every follower");
++        for errand in with {
++            assert_eq!(errand.begin, last == 1, "only the first begins");
++            let begin = errand.begin.then(|| start(0)).flatten();
++            let part = part(errand.from.unwrap(), last);
++            following.run(&followers, errand, last - 1, begin, part).await;
++        }
++        assert_eq!(following.acked(), Some(last), "commit {last} waits");
++        beside
++    };
++    // Whoever is given a new start now, if anybody is: others go on beside it.
++    let sending = async |arrive: bool| {
++        let mut beside = commit().await;
++        let Some(errand) = beside.pop() else {
++            return false;
++        };
++        assert!(beside.is_empty(), "one new start at a time");
++        let last = following.acked().unwrap();
++        let mut run = std::pin::pin!(following.run(&followers, errand, last, start(1), part(1, 1)));
++        assert!(futures::poll!(&mut run).is_pending());
++        assert!(following.busy());
++        assert!(commit().await.is_empty(), "one new start at a time");
++        arrives.set(arrive);
++        sent.add_permits(1);
++        run.await;
++        assert!(following.usable(&followers), "every follower is there");
++        true
++    };
++    run_local(async {
++        followers.meet().await;
++        assert!(followers.came_back());
++        assert!(commit().await.is_empty());
++        // All of them ask. The first is not reached, and the next has its turn.
++        assert!(sending(false).await);
++        assert!(sending(true).await);
++        assert!(sending(true).await);
++        assert!(!sending(true).await, "not again before they were asked");
++        followers.meet().await;
++        assert!(followers.came_back());
++        following.unstick();
++        assert!(sending(true).await);
++        assert!(!sending(true).await, "nobody asks any more");
++        assert_eq!(*began.borrow(), ["f1", "f2", "f0"]);
++        assert!(!following.busy());
++    });
+ }
+ 
+ struct GateState {
+@@ -1157,10 +2293,15 @@ fn retire_at(leaders: &super::Leaders, epoch: crate::Epoch) -> Rc<super::Slot> {
+         databases: Vec::new(),
+         files: Vec::new(),
+         prune: false,
++        followed: None,
++        unsure: false,
++        had: Vec::new(),
+     };
+     let slot = super::Slot::opened(
+         object,
+         super::Capture::resume(super::Cursor::default(), &[]),
++        &leaders.followers,
++        false,
+     );
+     let key = super::object_key("ns", "a");
+     leaders.retiring.borrow_mut().insert(key, Rc::clone(&slot));
+diff --git a/src/workerd/server/cluster/leader.rs b/src/workerd/server/cluster/leader.rs
+index a02a3c3..29fdfaa 100644
+--- a/src/workerd/server/cluster/leader.rs
++++ b/src/workerd/server/cluster/leader.rs
+@@ -6,9 +6,11 @@
+ //! keeping its log in the bucket compact.
+ //!
+ //! A commit is acknowledged once the bucket holds it and leader.json still
+-//! names the epoch after the upload. Each epoch writes its own session of
+-//! the object's log, starting with a snapshot of the state it inherited; a
+-//! takeover restores the last opened epoch's session.
++//! names the epoch after the upload; or, with followers (`followers.rs`),
++//! once enough of them hold it, the bucket getting it later. Each epoch
++//! writes its own session of the object's log, starting with a snapshot of
++//! the state it inherited; a takeover restores the last opened epoch's
++//! session.
+ 
+ use std::cell::Cell;
+ use std::cell::RefCell;
+@@ -19,9 +21,13 @@ use std::path::Path;
+ use std::path::PathBuf;
+ use std::rc::Rc;
+ use std::sync::Arc;
++use std::time::Instant;
+ 
++use bytes::Bytes;
+ use futures::StreamExt;
++use futures::future::Either;
+ use futures::stream;
++use futures::stream::FuturesUnordered;
+ 
+ use crate::Bucket;
+ use crate::Epoch;
+@@ -30,6 +36,14 @@ use crate::Leadership;
+ use crate::Result;
+ use crate::Sequence;
+ use crate::capture::Capture;
++use crate::followers;
++use crate::followers::Begin;
++use crate::followers::Errand;
++use crate::followers::Followed;
++use crate::followers::Followers;
++use crate::followers::Following;
++use crate::followers::Part;
++use crate::keeper::Held;
+ use crate::leadership::Led;
+ use crate::log::Cursor;
+ use crate::log::DB;
+@@ -70,13 +84,40 @@ struct Slot {
+     acked: tokio::sync::watch::Sender<(Epoch, Sequence)>,
+     /// Whether a commit is uploading on behalf of the others.
+     pushing: Cell<bool>,
++    /// The followers the epoch writes to, if it has any, and leader.json
++    /// names them.
++    following: RefCell<Option<Rc<Following>>>,
++    /// How far the bucket is (`Object::tiered`), outside the lock.
++    stored: Cell<Sequence>,
++    /// Since when the followers have something the bucket lacks.
++    waiting: Cell<Option<Instant>>,
++    /// Whether `Leaders::due` has it.
++    due: Cell<bool>,
++    /// The last batch made for a follower: they mostly lack the same.
++    batch: RefCell<Option<(Sequence, Sequence, Bytes)>>,
++    /// What followers begin from: the object as of some upload.
++    whole: tokio::sync::Mutex<Option<Begin>>,
++    /// The capture has what is after this.
++    floor: Cell<Sequence>,
+ }
+ 
+ impl Slot {
+-    fn opened(object: Object, capture: Capture) -> Rc<Self> {
++    /// `fresh`: the epoch recovered another just now.
++    fn opened(object: Object, capture: Capture, followers: &Followers, fresh: bool) -> Rc<Self> {
+         let acked = (object.epoch, object.tiered);
++        let following = object.following(followers, fresh).map(Rc::new);
++        if let Some(following) = &following {
++            following.again(&object.had);
++        }
+         Rc::new(Self {
++            whole: tokio::sync::Mutex::new(None),
++            floor: Cell::new(object.tiered),
+             epoch: object.epoch,
++            following: RefCell::new(following),
++            stored: Cell::new(object.tiered),
++            waiting: Cell::new(None),
++            due: Cell::new(false),
++            batch: RefCell::new(None),
+             object: tokio::sync::Mutex::new(object),
+             capture: RefCell::new(capture),
+             acked: tokio::sync::watch::Sender::new(acked),
+@@ -85,10 +126,67 @@ impl Slot {
+     }
+ 
+     /// The bucket holds everything up to `through`.
+-    fn tiered(&self, object: &mut Object, through: Sequence, file: Option<File>) {
++    fn tiered(
++        &self,
++        followers: &Followers,
++        object: &mut Object,
++        through: Sequence,
++        file: Option<File>,
++    ) {
+         object.tiered = object.tiered.max(through);
++        // One that took longer than a snapshot of what it has.
++        object.prune |= file.is_some_and(|f| !f.snapshot && f.frame <= object.snapshot());
+         object.files.extend(file);
+-        self.capture.borrow_mut().forget(through);
++        self.stored.set(object.tiered);
++        self.forget(followers);
++        self.batch.take();
++        let more = self.capture.borrow().last().is_ok_and(|last| last > object.tiered);
++        self.waiting.set(more.then(Instant::now));
++    }
++
++    /// Forget what the bucket has; with two regions, once the followers that
++    /// answer have it too: only they bring it to the other.
++    fn forget(&self, followers: &Followers) {
++        let mut to = self.stored.get();
++        if followers.home.is_some()
++            && let Some(following) = &*self.following.borrow()
++        {
++            to = to.min(following.everyone(followers));
++        }
++        if to > self.floor.get() {
++            self.capture.borrow_mut().forget(to);
++            self.floor.set(to);
++        }
++    }
++
++    /// The frames after `from` up to `to`, for a follower.
++    fn part(&self, from: Sequence, to: Sequence) -> Result<Part> {
++        let made = self.batch.borrow().clone();
++        let made = made.filter(|(f, t, _)| (*f, *t) == (from, to));
++        let bytes = match made {
++            Some((_, _, bytes)) => bytes,
++            None => stage(&self.capture.borrow(), from, to)?
++                .unwrap_or_default()
++                .into(),
++        };
++        *self.batch.borrow_mut() = Some((from, to, bytes.clone()));
++        Ok(Part { from, to, bytes })
++    }
++
++    fn following(&self) -> Option<Rc<Following>> {
++        self.following.borrow().clone()
++    }
++
++    /// Up to where something was deleted, once the bucket was told: what
++    /// followers begin from is from no earlier.
++    fn gone(&self) -> Sequence {
++        let gone = self.capture.borrow().gone();
++        if gone <= self.stored.get() { gone } else { 0 }
++    }
++
++    /// Wakes the commits that wait, to look again at what they wait for.
++    fn wake(&self) {
++        self.acked.send_modify(|_| {});
+     }
+ 
+     fn ack(&self, epoch: Epoch, through: Sequence) {
+@@ -107,7 +205,7 @@ struct Pushing<'a>(&'a Slot);
+ impl Drop for Pushing<'_> {
+     fn drop(&mut self) {
+         self.0.pushing.set(false);
+-        self.0.acked.send_modify(|_| {});
++        self.0.wake();
+     }
+ }
+ 
+@@ -126,9 +224,42 @@ struct Object {
+     /// The files of this epoch's session. Only this leader writes it, so
+     /// compaction deletes from here rather than listing it.
+     files: Vec<File>,
+-    /// Whether earlier sessions may remain in the bucket, which no restore
+-    /// reads once this epoch opened.
++    /// Whether the bucket may have files that no restore reads: earlier
++    /// sessions, once this epoch opened, or what a snapshot covers.
+     prune: bool,
++    /// The followers the epoch writes to, as leader.json names them.
++    followed: Option<Followed>,
++    /// leader.json may name others: the bucket acknowledges until it is
++    /// known not to.
++    unsure: bool,
++    /// What each follower had of it at eviction.
++    had: Vec<followers::Had>,
++}
++
++impl Object {
++    /// Where its session's newest snapshot is, 0 if it has none.
++    fn snapshot(&self) -> Sequence {
++        let snapshots = self.files.iter().filter(|f| f.snapshot);
++        snapshots.map(|f| f.frame).max().unwrap_or(0)
++    }
++
++    /// Whether, idle here, something of it is left that was deleted: in the
++    /// bucket, or in what too many followers began from.
++    fn unclean(&self, followers: &Followers) -> bool {
++        let gone = self.cursor.gone;
++        let followed = self.followed.as_ref().filter(|_| !self.unsure);
++        self.prune
++            || gone > self.snapshot()
++            || followed.is_some_and(|f| !followers.begun(f, &self.had, gone))
++    }
++
++    fn following(&self, followers: &Followers, recovered: bool) -> Option<Following> {
++        let followed = self.followed.as_ref().filter(|_| !self.unsure)?;
++        let name = crate::object_prefix(&self.ns, &self.actor);
++        Some(Following::new(
++            followers, followed, name, self.epoch, recovered,
++        ))
++    }
+ }
+ 
+ /// Process-wide concurrency limits shared across all threads' [`Leaders`] instances.
+@@ -169,10 +300,17 @@ impl Default for LeaderLimits {
+ 
+ pub struct Leaders {
+     bucket: Bucket,
++    followers: Followers,
++    /// This node's lease: what followers say counts while it holds, so that
++    /// a process that stood still for longer than they remember who took an
++    /// object over does not believe them.
++    lease: Option<Held>,
++    /// Objects whose followers lack something.
++    due: RefCell<Vec<Rc<Slot>>>,
+     objects: RefCell<BTreeMap<String, Rc<Slot>>>,
+     /// New objects' first epochs, opened at the claim, until their databases
+     /// open.
+-    opened: RefCell<HashMap<String, Epoch>>,
++    opened: RefCell<HashMap<String, Option<Followed>>>,
+     /// Objects workerd closed, until their eviction.
+     retiring: RefCell<HashMap<String, Rc<Slot>>>,
+     /// Compactions and evictions in flight across the process. Objects written
+@@ -274,13 +412,31 @@ fn object_key(ns: &str, actor: &str) -> String {
+ }
+ 
+ impl Leaders {
++    #[cfg(test)]
+     pub fn new(bucket: Bucket) -> Self {
+         Self::with_limits(bucket, LeaderLimits::default())
+     }
+ 
++    #[cfg(test)]
+     pub fn with_limits(bucket: Bucket, limits: LeaderLimits) -> Self {
++        Self::over(bucket, limits, Followers::none(), None)
++    }
++
++    pub fn followed(bucket: Bucket, followers: Followers, lease: Option<Held>) -> Self {
++        Self::over(bucket, LeaderLimits::default(), followers, lease)
++    }
++
++    pub fn over(
++        bucket: Bucket,
++        limits: LeaderLimits,
++        followers: Followers,
++        lease: Option<Held>,
++    ) -> Self {
+         Self {
+             bucket,
++            followers,
++            lease,
++            due: RefCell::new(Vec::new()),
+             objects: RefCell::new(BTreeMap::new()),
+             opened: RefCell::new(HashMap::new()),
+             retiring: RefCell::new(HashMap::new()),
+@@ -295,6 +451,11 @@ impl Leaders {
+         self.limits.clone()
+     }
+ 
++    /// What `lease` is, for another thread of this node.
++    pub fn lease(&self) -> Option<Held> {
++        self.lease.clone()
++    }
++
+     fn client(&self, ns: &str, actor: &str) -> Log {
+         let path = format!(
+             "{}{}",
+@@ -350,7 +511,7 @@ impl Leaders {
+             );
+             self.objects
+                 .borrow_mut()
+-                .insert(key, Slot::opened(object, capture));
++                .insert(key, Slot::opened(object, capture, &self.followers, false));
+             return Ok(());
+         }
+         // Advancing epochs always discards dormant local files and restores
+@@ -359,11 +520,19 @@ impl Leaders {
+         // eviction still running must not leave the files it no longer
+         // describes dormant.
+         self.retiring.borrow_mut().remove(&key);
+-        self.dormant.borrow_mut().remove(&key);
++        let evicted = self.dormant.borrow_mut().remove(&key).map(|o| o.epoch);
+         hold.blocking(layout.clear()?).await?;
+         let mut databases = vec![(DB.to_owned(), path.clone())];
+         if let Some(recover) = led.recover.filter(|&from| from != 0) {
+-            // Nothing in the bucket: an object that committed nothing.
++            // First the followers, then the bucket: what they forgot it has,
++            // and all of an epoch that this node evicted. Nothing in either:
++            // an object that committed nothing.
++            let held = if evicted == Some(recover) {
++                Vec::new()
++            } else {
++                self.recall(leadership, ns, actor, led.epoch, recover)
++                    .await?
++            };
+             let log = self.client(ns, actor);
+             let spools = restore_root(path);
+             let spool = {
+@@ -372,7 +541,8 @@ impl Leaders {
+                 hold.blocking(move || Ok(open_spool(&spools, restore)?))
+                     .await?
+             };
+-            let restored = crate::log::restore(&log, recover as u32, &spool, &hold.share()).await;
++            let restored =
++                crate::log::restore_over(&log, recover as u32, &spool, &hold.share(), held).await;
+             let placed = match restored {
+                 Ok((end, lanes)) => place(layout, lanes, hold).await.map(|placed| {
+                     databases = placed;
+@@ -390,7 +560,7 @@ impl Leaders {
+             .await?;
+             let end = placed?;
+             tracing::info!(
+-                "cluster: {ns}/{actor} epoch {} recovers {recover}: bucket up to {end}, \
++                "cluster: {ns}/{actor} epoch {} recovers {recover} up to {end}, \
+                  {} databases",
+                 led.epoch,
+                 databases.len()
+@@ -422,12 +592,40 @@ impl Leaders {
+             .open_epoch(leadership, ns, actor, led, cache, snapshot)
+             .await?;
+         self.dormant.borrow_mut().remove(&key);
+-        self.objects
+-            .borrow_mut()
+-            .insert(key, Slot::opened(object, capture));
++        let fresh = object.prune;
++        let slot = Slot::opened(object, capture, &self.followers, fresh);
++        self.objects.borrow_mut().insert(key, Rc::clone(&slot));
++        if fresh {
++            // The bucket has all of the epochs before.
++            self.follow_up(&slot);
++        }
+         Ok(())
+     }
+ 
++    /// What the followers of epoch `session`, which epoch `before` takes the
++    /// object over from, hold of it. They stop listening to its leader.
++    async fn recall(
++        &self,
++        leadership: &Leadership,
++        ns: &str,
++        actor: &str,
++        before: Epoch,
++        session: Epoch,
++    ) -> Result<Vec<Part>> {
++        if session < self.followers.epochs().0 {
++            // The cluster moved here since: the bucket had all they held of
++            // it before anybody started.
++            return Ok(Vec::new());
++        }
++        let Some(followed) = leadership.followed(ns, actor).await? else {
++            return Ok(Vec::new());
++        };
++        let object = crate::object_prefix(ns, actor);
++        self.followers
++            .recall(&followed, &object, before, session)
++            .await
++    }
++
+     /// Open a new object's first epoch at its claim, before a request
+     /// reaches it: create leader.json, open, in one conditional write. A
+     /// claimant that loses the write answers `false` and routes to the
+@@ -440,16 +638,39 @@ impl Leaders {
+         actor: &str,
+         led: &Led,
+     ) -> Result<bool> {
+-        if !leadership.open(ns, actor, led.epoch).await? {
++        let followed = self.followers.now();
++        if !leadership
++            .open_with(ns, actor, led.epoch, followed.as_ref())
++            .await?
++        {
+             return Ok(false);
+         }
+         tracing::info!("cluster: {ns}/{actor} epoch {} opens new", led.epoch);
+         self.opened
+             .borrow_mut()
+-            .insert(object_key(ns, actor), led.epoch);
++            .insert(object_key(ns, actor), followed);
+         Ok(true)
+     }
+ 
++    /// `open_fresh` for an object nobody here has heard of, without asking
++    /// first whether it has a record. `None` if it has.
++    pub async fn create(
++        &self,
++        leadership: &Leadership,
++        ns: &str,
++        actor: &str,
++    ) -> Result<Option<Led>> {
++        let followed = self.followers.now();
++        let led = leadership.create(ns, actor, followed.as_ref()).await?;
++        if let Some(led) = &led {
++            tracing::info!("cluster: {ns}/{actor} epoch {} opens new", led.epoch);
++            self.opened
++                .borrow_mut()
++                .insert(object_key(ns, actor), followed);
++        }
++        Ok(led)
++    }
++
+     /// Open a claimed epoch over the recovered state. Its session starts
+     /// with the state's snapshot (none for an empty database), which the
+     /// bucket holds before the epoch opens.
+@@ -476,20 +697,24 @@ impl Leaders {
+             databases: Vec::new(),
+             files: Vec::new(),
+             prune: false,
++            followed: None,
++            unsure: false,
++            had: Vec::new(),
+         };
+-        if self
+-            .opened
+-            .borrow_mut()
+-            .remove(&object_key(ns, actor))
+-            .is_some()
+-        {
++        let opened = self.opened.borrow_mut().remove(&object_key(ns, actor));
++        if let Some(followed) = opened {
+             // A new object, opened at its claim.
++            object.followed = followed;
+             return Ok(object);
+         }
+         if let Some(snapshot) = snapshot {
+             object.files.push(upload(&object.replica, snapshot).await?);
+         }
+-        if !leadership.open(ns, actor, led.epoch).await? {
++        object.followed = self.followers.now();
++        if !leadership
++            .open_with(ns, actor, led.epoch, object.followed.as_ref())
++            .await?
++        {
+             return Err(Error::Replica(format!(
+                 "{ns}/{actor}: epoch {} was superseded before it opened",
+                 led.epoch
+@@ -500,8 +725,8 @@ impl Leaders {
+         Ok(object)
+     }
+ 
+-    /// Capture every commit since the last call and make it durable in the
+-    /// bucket.
++    /// Capture every commit since the last call and make it durable: at
++    /// enough followers, or, without those, in the bucket.
+     ///
+     /// Commits upload as a group. Each captures its own transactions, then
+     /// one at a time uploads everything captured so far on behalf of all,
+@@ -518,6 +743,30 @@ impl Leaders {
+             if *acked.borrow_and_update() >= target {
+                 return Ok(());
+             }
++            if slot
++                .following()
++                .is_some_and(|f| f.usable(&self.followers))
++            {
++                if slot.waiting.get().is_none() {
++                    slot.waiting.set(Some(Instant::now()));
++                }
++                self.follow_up(&slot);
++                let _ = acked.changed().await;
++                continue;
++            }
++            if self.followers.home.is_some() {
++                // The bucket here is not where the cluster would go on if
++                // this region were lost. `follow` goes on once enough
++                // followers are back.
++                if slot.following().is_none_or(|f| f.superseded()) {
++                    let (epoch, _) = target;
++                    return Err(Error::Replica(format!(
++                        "{ns}/{actor}: epoch {epoch} was superseded"
++                    )));
++                }
++                let _ = acked.changed().await;
++                continue;
++            }
+             if slot.pushing.replace(true) {
+                 let _ = acked.changed().await;
+                 continue;
+@@ -527,6 +776,184 @@ impl Leaders {
+         }
+     }
+ 
++    /// Have `follow` bring `slot`'s followers up to date.
++    fn follow_up(&self, slot: &Rc<Slot>) {
++        if slot.following.borrow().is_some() && !slot.due.replace(true) {
++            self.due.borrow_mut().push(Rc::clone(slot));
++            self.followers.wake.notify_one();
++        }
++    }
++
++    /// Sends followers what they lack, for every object led here, and
++    /// acknowledges the commits enough of them have. Never returns.
++    pub async fn follow(&self) {
++        let mut running = FuturesUnordered::new();
++        loop {
++            if self.followers.came_back() && self.followers.home.is_some() {
++                let slots: Vec<_> = self.objects.borrow().values().cloned().collect();
++                for slot in slots {
++                    if let Some(following) = slot.following() {
++                        following.unstick();
++                    }
++                    self.follow_up(&slot);
++                }
++            }
++            for slot in std::mem::take(&mut *self.due.borrow_mut()) {
++                slot.due.set(false);
++                let Some(following) = slot.following() else {
++                    continue;
++                };
++                for (errand, stored, part) in self.errands(&slot, &following) {
++                    let (slot, following) = (Rc::clone(&slot), Rc::clone(&following));
++                    running.push(self.run(slot, following, errand, stored, part));
++                }
++                if !following.usable(&self.followers) {
++                    // Nobody may be left whose answer would wake them.
++                    slot.wake();
++                }
++            }
++            let woken = std::pin::pin!(self.followers.woken());
++            if running.is_empty() {
++                woken.await;
++                continue;
++            }
++            let ran = futures::future::select(running.next(), woken).await;
++            if let Either::Left((Some(slot), _)) = ran {
++                // It may lack what was captured meanwhile.
++                self.follow_up(&slot);
++            }
++        }
++    }
++
++    /// What to send `slot`'s followers now.
++    fn errands(
++        &self,
++        slot: &Slot,
++        following: &Following,
++    ) -> Vec<(Errand, Sequence, Option<Part>)> {
++        let Ok(last) = slot.capture.borrow().last() else {
++            // Its commits fail, whoever would acknowledge them.
++            return Vec::new();
++        };
++        let stored = slot.stored.get();
++        let mut errands = Vec::new();
++        let (floor, gone) = (slot.floor.get(), slot.gone());
++        for errand in following.errands(&self.followers, last, stored, floor, gone) {
++            if errand.begin {
++                errands.push((errand, stored, None));
++                continue;
++            }
++            let part = match errand.from {
++                Some(from) => slot.part(from, last),
++                None => Ok(Part {
++                    from: stored,
++                    to: stored,
++                    bytes: Bytes::new(),
++                }),
++            };
++            match part {
++                Ok(part) => errands.push((errand, stored, Some(part))),
++                Err(e) => {
++                    tracing::warn!("cluster: {}: {e}", following.object());
++                    following.refuse();
++                    slot.wake();
++                }
++            }
++        }
++        errands
++    }
++
++    async fn run(
++        &self,
++        slot: Rc<Slot>,
++        following: Rc<Following>,
++        mut errand: Errand,
++        stored: Sequence,
++        part: Option<Part>,
++    ) -> Rc<Slot> {
++        let (begin, part) = match part {
++            Some(part) => (None, part),
++            None => match self.whole(&slot, errand.beside).await {
++                Ok((begin, part)) => {
++                    if !errand.beside {
++                        errand.alarm = self.followers.alarm(following.object());
++                    }
++                    (Some(begin), part)
++                }
++                Err(e) => {
++                    tracing::warn!("cluster: {}: {e}", following.object());
++                    following.put_off(&self.followers, &errand);
++                    return slot;
++                }
++            },
++        };
++        following
++            .run(&self.followers, errand, stored, begin, part)
++            .await;
++        slot.forget(&self.followers);
++        // True of followers `refollow` replaced meanwhile too: what they were
++        // sent, the bucket had before leader.json named others.
++        let lease = self.lease.as_ref();
++        if !lease.is_none_or(|lease| lease.holds(crate::now_ms())) {
++            following.refuse();
++        } else if let Some(through) = following.acked() {
++            slot.ack(slot.epoch, through);
++        }
++        // Those that wait for followers that fail wait for the bucket.
++        slot.wake();
++        slot
++    }
++
++    /// All of an object, for a follower that has nothing of it: as the bucket
++    /// has it, and what came after that, unless that goes `beside` it.
++    async fn whole(&self, slot: &Slot, beside: bool) -> Result<(Begin, Part)> {
++        let mut whole = slot.whole.lock().await;
++        // The bucket may have got more, and the capture have forgotten it,
++        // while what it had was read.
++        let begin = loop {
++            let from = slot.floor.get().max(slot.gone());
++            if let Some(begin) = whole.take_if(|b| b.frame >= from) {
++                break begin;
++            }
++            let (replica, plan) = {
++                let guard = slot.object.lock().await;
++                (guard.replica.clone(), plan(&guard.files))
++            };
++            *whole = Some(match plan.last() {
++                None => Begin {
++                    frame: 0,
++                    gone: 0,
++                    bytes: None,
++                },
++                Some(last) => Begin {
++                    frame: last.frame,
++                    gone: 0,
++                    bytes: Some(image(&replica, &plan).await?.into()),
++                },
++            });
++        };
++        *whole = Some(begin.clone());
++        let begin = Begin {
++            gone: slot.gone(),
++            ..begin
++        };
++        let last = slot.capture.borrow().last()?;
++        let part = if last > begin.frame && !beside {
++            slot.part(begin.frame, last)?
++        } else {
++            Part {
++                from: begin.frame,
++                to: begin.frame,
++                bytes: Bytes::new(),
++            }
++        };
++        Ok((begin, part))
++    }
++
++    pub fn followers(&self) -> &Followers {
++        &self.followers
++    }
++
+     /// Upload everything captured, and acknowledge it if leader.json still
+     /// names the epoch after the upload.
+     async fn push(&self, leadership: &Leadership, slot: &Slot) -> Result<()> {
+@@ -546,7 +973,7 @@ impl Leaders {
+         {
+             let mut guard = slot.object.lock().await;
+             if guard.epoch == epoch {
+-                slot.tiered(&mut guard, round, file);
++                slot.tiered(&self.followers, &mut guard, round, file);
+             }
+         }
+         slot.ack(epoch, round);
+@@ -554,8 +981,8 @@ impl Leaders {
+     }
+ 
+     /// Delete the sessions before each newly opened epoch's, and snapshot
+-    /// every object led here whose log outgrew its database. Runs off the
+-    /// commit path.
++    /// every object led here whose log outgrew its database, or something
++    /// of which was deleted. Runs off the commit path.
+     pub async fn tier(&self) {
+         let objects: Vec<_> = self.objects.borrow().clone().into_iter().collect();
+         stream::iter(objects)
+@@ -569,7 +996,10 @@ impl Leaders {
+                 };
+                 let needed = {
+                     let guard = object.object.lock().await;
+-                    self.serves(&key, &object) && (guard.prune || snapshot_due(&guard.files))
++                    self.serves(&key, &object)
++                        && (snapshot_due(&guard.files)
++                            || self.upload_due(&object)
++                            || self.unclean(&object, &guard))
+                 };
+                 drop(compacting);
+                 if !needed {
+@@ -584,25 +1014,221 @@ impl Leaders {
+                 let Some(_compacting) = self.start_compacting(&key, &object) else {
+                     return;
+                 };
+-                let (due, prune) = {
+-                    let mut guard = object.object.lock().await;
++                let (due, gone) = {
++                    let guard = object.object.lock().await;
+                     if !self.serves(&key, &object) {
+                         return;
+                     }
+-                    let prune = std::mem::take(&mut guard.prune);
+-                    (
+-                        snapshot_due(&guard.files),
+-                        prune.then(|| guard.replica.clone()),
+-                    )
++                    let gone = object.capture.borrow().gone() > guard.snapshot();
++                    (snapshot_due(&guard.files), gone)
+                 };
+-                if let Some(replica) = prune {
+-                    prune_older(&replica).await;
++                if gone || self.upload_due(&object) {
++                    self.tier_one(&object).await;
++                    self.follow_up(&object);
+                 }
+-                if due && self.serves(&key, &object) {
+-                    self.compact(&key, &object).await;
++                if (gone || due) && self.serves(&key, &object) {
++                    let serves = || self.serves(&key, &object);
++                    self.compact(&key, &object, serves).await;
+                 }
++                self.prune(&object).await;
++                // Followers may have to begin again since.
++                self.follow_up(&object);
+             })
+             .await;
++        // Those idle here whose followers, or the bucket, did not answer
++        // when something of them was deleted: as if they had been woken,
++        // and closed again.
++        let unclean = |(key, o): (&String, &Object)| {
++            let unclean = o.unclean(&self.followers);
++            unclean.then(|| (key.clone(), o.ns.clone(), o.actor.clone(), o.epoch))
++        };
++        let idle: Vec<_> = self.dormant.borrow().iter().filter_map(unclean).collect();
++        stream::iter(idle)
++            .for_each_concurrent(TIER_CONCURRENCY, |(key, ns, actor, epoch)| async move {
++                let Some(object) = self.dormant.borrow_mut().remove(&key) else {
++                    return;
++                };
++                let capture = Capture::resume(object.cursor.clone(), &object.databases);
++                let slot = Slot::opened(object, capture, &self.followers, false);
++                self.retiring.borrow_mut().insert(key, slot);
++                self.evict(&ns, &actor, epoch).await;
++            })
++            .await;
++    }
++
++    /// Whether something that was deleted from an object may still be in the
++    /// bucket, or in what too many of its followers began from.
++    fn unclean(&self, slot: &Slot, object: &Object) -> bool {
++        let gone = slot.capture.borrow().gone();
++        object.prune
++            || gone > object.snapshot()
++            || slot.following().is_some_and(|f| !f.begun(gone))
++    }
++
++    /// Delete what the bucket has of an object that no restore reads, if it
++    /// may have any.
++    async fn prune(&self, slot: &Slot) {
++        let (replica, from) = {
++            let guard = slot.object.lock().await;
++            if !guard.prune {
++                return;
++            }
++            (guard.replica.clone(), guard.snapshot())
++        };
++        if prune_older(&replica, from).await {
++            slot.object.lock().await.prune = false;
++        }
++    }
++
++    /// Have nothing left of what was deleted from an object that is being
++    /// evicted: `tier` may not have come by since.
++    async fn clean(&self, key: &str, slot: &Rc<Slot>) {
++        let gone = slot.capture.borrow().gone();
++        // Else `tier` is at it, and comes by again.
++        if let Some(_compacting) = self.mark_compacting(key) {
++            if gone > slot.object.lock().await.snapshot() {
++                self.compact(key, slot, || self.retires(key, slot)).await;
++            }
++            self.prune(slot).await;
++        }
++        let Some(following) = slot.following() else {
++            return;
++        };
++        let mut ran = slot.acked.subscribe();
++        while !following.begun(gone) {
++            let errands = self.errands(slot, &following);
++            let none = errands.is_empty();
++            let run = |(errand, stored, part)| {
++                self.run(Rc::clone(slot), Rc::clone(&following), errand, stored, part)
++            };
++            futures::future::join_all(errands.into_iter().map(run)).await;
++            if none {
++                if !following.busy() {
++                    return;
++                }
++                let _ = ran.changed().await;
++            }
++        }
++    }
++
++    /// Have every object here go on with the followers that are there, if
++    /// leader.json names others for it. Runs off the commit path.
++    pub async fn refollow(&self, leadership: &Leadership) {
++        if self.followers.home.is_some() {
++            // Every epoch writes to all of them, here or not.
++            return;
++        }
++        let objects: Vec<_> = self.objects.borrow().clone().into_iter().collect();
++        stream::iter(objects)
++            .for_each_concurrent(TIER_CONCURRENCY, |(key, slot)| async move {
++                if let Some(_changing) = self.start_compacting(&key, &slot) {
++                    self.refollow_one(leadership, &key, &slot).await;
++                }
++            })
++            .await;
++        // Those idle here may stay so until their followers are all gone.
++        let stale = |o: &&Object| {
++            o.unsure || (o.followed.as_ref()).is_some_and(|f| self.followers.replaced(f))
++        };
++        let idle: Vec<_> = (self.dormant.borrow().values())
++            .filter(stale)
++            .cloned()
++            .collect();
++        stream::iter(idle)
++            .for_each_concurrent(TIER_CONCURRENCY, |object| async move {
++                self.refollow_idle(leadership, object).await;
++            })
++            .await;
++    }
++
++    async fn refollow_one(&self, leadership: &Leadership, key: &str, slot: &Rc<Slot>) {
++        let instead = {
++            let guard = slot.object.lock().await;
++            self.followers
++                .instead_of(guard.followed.as_ref(), guard.unsure)
++        };
++        let Some(followed) = instead else {
++            return;
++        };
++        // What the followers so far acknowledged, the bucket has before
++        // leader.json names others: most of it while they still do, the
++        // rest once they no longer.
++        if !self.tier_one(slot).await {
++            return;
++        }
++        let before = slot.following.take();
++        slot.wake();
++        let whole = self.tier_one(slot).await;
++        let (ns, actor) = {
++            let mut guard = slot.object.lock().await;
++            let acked = slot.acked.borrow().1;
++            // One retired meanwhile is dormant as it was: `evict` waits for
++            // the lock, and copies what it finds.
++            if !whole || guard.tiered < acked || !self.serves(key, slot) {
++                *slot.following.borrow_mut() = before;
++                return;
++            }
++            guard.unsure = true;
++            (guard.ns.clone(), guard.actor.clone())
++        };
++        match leadership
++            .follow(&ns, &actor, slot.epoch, followed.as_ref())
++            .await
++        {
++            Ok(true) => {}
++            Ok(false) => return,
++            Err(e) => return tracing::warn!("cluster: {key}: its followers stay: {e}"),
++        }
++        let mut guard = slot.object.lock().await;
++        guard.followed = followed;
++        guard.unsure = false;
++        *slot.following.borrow_mut() = guard.following(&self.followers, true).map(Rc::new);
++        drop(guard);
++        self.follow_up(slot);
++    }
++
++    /// `refollow_one` for an object idle here, all of which the bucket has.
++    async fn refollow_idle(&self, leadership: &Leadership, object: Object) {
++        let key = object_key(&object.ns, &object.actor);
++        let Some(followed) = (self.followers).instead_of(object.followed.as_ref(), object.unsure)
++        else {
++            return;
++        };
++        let Some(_changing) = self.mark_compacting(&key) else {
++            return;
++        };
++        // One that woke meanwhile knows that leader.json may change.
++        match self.dormant.borrow_mut().get_mut(&key) {
++            Some(idle) if idle.epoch == object.epoch => idle.unsure = true,
++            _ => return,
++        }
++        let Object { ns, actor, .. } = &object;
++        let named = leadership
++            .follow(ns, actor, object.epoch, followed.as_ref())
++            .await;
++        let mut dormant = self.dormant.borrow_mut();
++        let Some(idle) = dormant.get_mut(&key).filter(|o| o.epoch == object.epoch) else {
++            return;
++        };
++        match named {
++            Ok(true) => {
++                idle.followed = followed;
++                idle.unsure = false;
++            }
++            // Somebody else has it now.
++            Ok(false) => drop(dormant.remove(&key)),
++            Err(e) => tracing::warn!("cluster: {key}: its followers stay: {e}"),
++        }
++    }
++
++    /// Whether the bucket has been behind `slot`'s followers for long.
++    fn upload_due(&self, slot: &Slot) -> bool {
++        let waiting = slot.waiting.get();
++        let waiting = waiting.filter(|_| slot.following.borrow().is_some());
++        waiting.is_some_and(|since| {
++            let bytes = slot.capture.borrow().bytes();
++            followers::upload_due(&self.followers, since.elapsed(), bytes)
++        })
+     }
+ 
+     /// Whether `slot` is still the object `key` this node serves.
+@@ -616,40 +1242,51 @@ impl Leaders {
+     /// Marks object `key` as compacting, unless this node no longer serves
+     /// it as `slot` or another compaction of it is in flight.
+     fn start_compacting(&self, key: &str, slot: &Rc<Slot>) -> Option<Compacting<'_>> {
+-        if !self.serves(key, slot) || !self.compacting.borrow_mut().insert(key.to_owned()) {
+-            return None;
+-        }
+-        Some(Compacting {
++        self.serves(key, slot)
++            .then(|| self.mark_compacting(key))
++            .flatten()
++    }
++
++    fn mark_compacting(&self, key: &str) -> Option<Compacting<'_>> {
++        let marked = self.compacting.borrow_mut().insert(key.to_owned());
++        marked.then(|| Compacting {
+             leaders: self,
+             key: key.to_owned(),
+         })
+     }
+ 
+-    /// Upload what the bucket lacks for one object.
+-    async fn tier_one(&self, object: &Slot) {
++    /// Upload what the bucket lacks for one object. Answers whether it has
++    /// everything captured before.
++    async fn tier_one(&self, object: &Slot) -> bool {
+         let guard = object.object.lock().await;
+         let Ok(through) = object.capture.borrow().last() else {
+-            return;
++            return false;
+         };
+-        let staged = stage(&object.capture.borrow(), guard.tiered, through);
+-        let Ok(Some(staged)) = staged else {
+-            return;
++        let staged = match stage(&object.capture.borrow(), guard.tiered, through) {
++            Ok(Some(staged)) => staged,
++            Ok(None) => return true,
++            Err(_) => return false,
+         };
+         let replica = guard.replica.clone();
+         drop(guard);
+-        let Ok(file) = put(&replica, through, Some(staged)).await else {
+-            return;
++        let file = match put(&replica, through, Some(staged)).await {
++            Ok(file) => file,
++            Err(e) => {
++                tracing::warn!("cluster: the bucket is behind at {through}: {e}");
++                return false;
++            }
+         };
+         let mut guard = object.object.lock().await;
+-        object.tiered(&mut guard, through, file);
++        object.tiered(&self.followers, &mut guard, through, file);
++        true
+     }
+ 
+     /// Snapshot an epoch's session from its newest snapshot and the batches
+     /// past it, and delete what the new one covers, so a takeover's restore
+     /// reads one file, not one per upload. The snapshot replays the log,
+     /// never the live database, so it runs off the event loop. It stops once
+-    /// the object is no longer served here.
+-    async fn compact(&self, key: &str, slot: &Rc<Slot>) {
++    /// the object is not `here` any more.
++    async fn compact(&self, key: &str, slot: &Rc<Slot>, here: impl Fn() -> bool) {
+         let (replica, epoch, plan) = {
+             let guard = slot.object.lock().await;
+             (guard.replica.clone(), guard.epoch, plan(&guard.files))
+@@ -662,7 +1299,7 @@ impl Leaders {
+         if snapshot.frame <= from {
+             return tracing::warn!("cluster: {key} log has a gap after {from}");
+         }
+-        if !self.serves(key, slot) {
++        if !here() {
+             return;
+         }
+         let snapshot = match upload(&replica, snapshot).await {
+@@ -671,10 +1308,12 @@ impl Leaders {
+         };
+         let replaced: Vec<File> = {
+             let mut guard = slot.object.lock().await;
+-            if guard.epoch != epoch || !self.serves(key, slot) {
++            if guard.epoch != epoch || !here() {
+                 return;
+             }
+-            slot.tiered(&mut guard, snapshot.frame, Some(snapshot));
++            // What was deleted may be in files this node has lost sight of.
++            guard.prune |= slot.capture.borrow().gone() > guard.snapshot();
++            slot.tiered(&self.followers, &mut guard, snapshot.frame, Some(snapshot));
+             let (replaced, kept) = std::mem::take(&mut guard.files)
+                 .into_iter()
+                 .partition(|f| f.frame <= snapshot.frame && *f != snapshot);
+@@ -755,6 +1394,16 @@ impl Leaders {
+             .is_ok_and(|last| last > guard.tiered)
+     }
+ 
++    /// Whether something that was deleted from an object open here may be
++    /// left somewhere, which a flush cleans up (`flush_retiring`).
++    pub fn left_unclean(&self, ns: &str, actor: &str) -> bool {
++        let slot = self.objects.borrow().get(&object_key(ns, actor)).cloned();
++        slot.is_some_and(|slot| {
++            let guard = slot.object.try_lock();
++            guard.map_or(true, |guard| self.unclean(&slot, &guard))
++        })
++    }
++
+     /// Uploads what the bucket lacks for the retiring slot of `ns/actor` at
+     /// `epoch`, removes it from `retiring` if it was not superseded meanwhile,
+     /// and passes `(key, slot, guard)` to `finish` while holding the object
+@@ -777,7 +1426,12 @@ impl Leaders {
+         }
+         // Not held: an upload can take long, and a takeover here, at the next
+         // epoch, need not wait for it (`open_epoch_dir`).
+-        self.tier_one(&slot).await;
++        let whole = self.tier_one(&slot).await;
++        self.follow_up(&slot);
++        let unclean = self.unclean(&slot, &*slot.object.lock().await);
++        if whole && unclean {
++            self.clean(&key, &slot).await;
++        }
+         let guard = slot.object.lock().await;
+         // Still retiring: no takeover or close cleared its files while the
+         // upload or lock wait ran. Remove from `retiring` and run `finish`
+@@ -799,6 +1453,7 @@ impl Leaders {
+             let last = slot.capture.borrow().last();
+             guard.cursor = slot.capture.borrow().cursor();
+             guard.databases = slot.capture.borrow().databases();
++            guard.had = slot.following().map(|f| f.had()).unwrap_or_default();
+             let object = last
+                 .is_ok_and(|last| guard.tiered >= last)
+                 .then(|| guard.clone())?;
+@@ -807,7 +1462,7 @@ impl Leaders {
+             // Bounded: a forgotten entry costs its object a restore.
+             let mut map = self.dormant.borrow_mut();
+             if map.len() >= DORMANT_MAX {
+-                map.clear();
++                map.retain(|_, object| object.unclean(&self.followers));
+             }
+             map.insert(key.to_owned(), object);
+             Some(tiered)
+@@ -933,6 +1588,10 @@ fn stage(capture: &Capture, from: Sequence, to: Sequence) -> Result<Option<Vec<u
+ /// `plan`'s files replayed into this node's copy of a snapshot, on the
+ /// blocking pool. A missing copy is fetched from the bucket first.
+ async fn merged(replica: &Replica, plan: &[File]) -> Result<File> {
++    merged_in(replica, plan, &replica.cache).await
++}
++
++async fn merged_in(replica: &Replica, plan: &[File], dir: &Path) -> Result<File> {
+     let paths: Vec<_> = plan.iter().map(|f| replica.cache.join(f.name())).collect();
+     for (f, path) in plan.iter().zip(&paths) {
+         if !path.exists() {
+@@ -942,8 +1601,38 @@ async fn merged(replica: &Replica, plan: &[File]) -> Result<File> {
+         }
+     }
+     let files: Vec<_> = plan.iter().copied().zip(paths).collect();
+-    let cache = replica.cache.clone();
+-    blocking(move || crate::log::compact(&files, &cache)).await
++    let dir = dir.to_owned();
++    blocking(move || crate::log::compact(&files, &dir)).await
++}
++
++/// Within an epoch's copies, what a directory's name begins with in which
++/// `image` makes one.
++const WHOLE: &str = "whole";
++
++/// The object as `plan`'s files make it: a snapshot's bytes.
++async fn image(replica: &Replica, plan: &[File]) -> Result<Vec<u8>> {
++    if let [only] = plan
++        && only.snapshot
++    {
++        let path = replica.cache.join(only.name());
++        if !path.exists() {
++            let tmp = tmp_path(&path);
++            replica.client.get(only, &tmp).await?;
++            std::fs::rename(&tmp, &path)?;
++        }
++        return blocking(move || Ok(std::fs::read(path)?)).await;
++    }
++    // Beside the copies: a compaction may be making the same file there.
++    let dir = tmp_path(&replica.cache.join(WHOLE));
++    let created = dir.clone();
++    blocking(move || Ok(std::fs::create_dir_all(&created)?)).await?;
++    let made = merged_in(replica, plan, &dir).await;
++    blocking(move || {
++        let bytes = made.and_then(|file| Ok(std::fs::read(dir.join(file.name()))?));
++        remove_dir(&dir)?;
++        bytes
++    })
++    .await
+ }
+ 
+ /// Writes a copy whole and renames it into place, so a reader never sees
+@@ -1200,6 +1889,9 @@ fn is_log_epoch_dir(dir: &Path) -> std::io::Result<bool> {
+         if kind.is_dir() && entry.file_name() == crate::log::COMPACT_DIR {
+             return only_regular_files(&entry.path());
+         }
++        if kind.is_dir() && entry.file_name().to_string_lossy().starts_with(WHOLE) {
++            return is_log_epoch_dir(&entry.path());
++        }
+         Ok(false)
+     })
+ }
+@@ -1238,21 +1930,28 @@ fn snapshot_due(files: &[File]) -> bool {
+     log > 0 && log >= image
+ }
+ 
+-/// Uploads this node's copy of `file`.
+-/// Delete the sessions before `replica`'s. A superseded leader still
++/// Delete the sessions before `replica`'s, and what of its own a snapshot at
++/// `from` covers. Whether all of it is gone. A superseded leader still
+ /// uploading may leave files behind, which the next epoch deletes.
+-async fn prune_older(replica: &Replica) {
+-    let files = match replica.client.older(replica.session).await {
++async fn prune_older(replica: &Replica, from: Sequence) -> bool {
++    let files = match replica.client.over(replica.session, from).await {
+         Ok(files) => files,
+-        Err(e) => return tracing::warn!("cluster: pruning old sessions: {e}"),
++        Err(e) => {
++            tracing::warn!("cluster: pruning old sessions: {e}");
++            return false;
++        }
+     };
++    let all = Cell::new(true);
+     stream::iter(files)
+-        .for_each_concurrent(TIER_CONCURRENCY, |f| async move {
+-            let _ = replica.client.delete(&f).await;
++        .for_each_concurrent(TIER_CONCURRENCY, |f| {
++            let all = &all;
++            async move { all.set(replica.client.delete(&f).await.is_ok() && all.get()) }
+         })
+         .await;
++    all.get()
+ }
+ 
++/// Uploads this node's copy of `file`.
+ async fn upload(replica: &Replica, file: File) -> Result<File> {
+     let path = replica.cache.join(file.name());
+     replica.client.put(&file, &path).await?;
+diff --git a/src/workerd/server/cluster/leadership-test.rs b/src/workerd/server/cluster/leadership-test.rs
+index 0f5a8ce..6caded3 100644
+--- a/src/workerd/server/cluster/leadership-test.rs
++++ b/src/workerd/server/cluster/leadership-test.rs
+@@ -822,6 +822,8 @@ fn record(node: &str, epoch: u64, from: u64) -> LeaderRecord {
+         node: node.into(),
+         epoch,
+         from,
++        followed: None,
++        creation: None,
+     }
+ }
+ 
+@@ -1170,6 +1172,20 @@ fn a_record_write_held_past_its_settling_writes_answers_as_refused() {
+     });
+ }
+ 
++/// A creation whose outcome is unknown, of an object this node created
++/// before: what it reads back is not what it wrote.
++#[test]
++fn an_object_is_not_created_twice() {
++    tokio_block_on(async {
++        let (store, hold) = held();
++        let (a, a_lead) = hasty_node(&store, "a");
++        a.renew(0).await.unwrap();
++        assert!(a_lead.create("ns", "x", None).await.unwrap().is_some());
++        hold.borrow_mut().writes = 1;
++        assert_eq!(a_lead.create("ns", "x", None).await.unwrap(), None);
++    });
++}
++
+ #[test]
+ fn led_elsewhere_checks_without_claiming() {
+     block_on(async {
+diff --git a/src/workerd/server/cluster/leadership.rs b/src/workerd/server/cluster/leadership.rs
+index becbb4a..5fb07f1 100644
+--- a/src/workerd/server/cluster/leadership.rs
++++ b/src/workerd/server/cluster/leadership.rs
+@@ -17,6 +17,7 @@ use crate::Guard;
+ use crate::Registry;
+ use crate::Result;
+ use crate::Version;
++use crate::followers::Followed;
+ use crate::registry::NodeRecord;
+ 
+ /// One Durable Object's record in `do/<namespace>/<actor>/leader.json`, the only
+@@ -41,16 +42,27 @@ struct LeaderRecord {
+     /// to `epoch`. So an epoch is recovering while `from != epoch`, and
+     /// recovers `from`'s log (none when 0).
+     from: u64,
++    /// The followers epoch `from` writes to, which may have commits of it
++    /// that the bucket lacks (`followers.rs`). None: the bucket has all.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    followed: Option<Followed>,
++    /// Which of the leader's creations wrote it. `create` does not read
++    /// first: the record in its way may be one this instance wrote long
++    /// ago, which would else read back as the one it writes now.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    creation: Option<u64>,
+ }
+ 
+ impl LeaderRecord {
+-    /// `node`'s claim on the next epoch. A claimant that died mid-recovery
+-    /// leaves `from` unchanged.
+-    fn successor(&self, node: &str) -> Self {
++    /// `node`'s claim on the next epoch, `first` at least. A claimant that
++    /// died mid-recovery leaves `from` unchanged.
++    fn successor(&self, node: &str, first: u64) -> Self {
+         Self {
+             node: node.to_owned(),
+-            epoch: self.epoch + 1,
++            epoch: first.max(self.epoch + 1),
+             from: self.from,
++            followed: self.followed.clone(),
++            creation: None,
+         }
+     }
+ 
+@@ -93,6 +105,9 @@ pub struct Leadership {
+     registry: Rc<Registry>,
+     /// Whether this instance may claim objects: off once it drains.
+     pub may_claim: Cell<bool>,
++    /// The epochs it may open (`Followers::epochs`): from the first, and
++    /// before the second.
++    pub epochs: Cell<(u64, u64)>,
+     /// Where each routed object's leader was, and when that was read.
+     routes: RefCell<HashMap<String, Route>>,
+     /// The peer each object's last route led to, which answered that it
+@@ -108,6 +123,8 @@ pub struct Leadership {
+     /// Objects this draining instance leads but failed to release: like the
+     /// rest once it left, they go to whoever claims them.
+     abandoned: RefCell<HashSet<String>>,
++    /// How often this instance tried to create an object.
++    creations: Cell<u64>,
+ }
+ 
+ struct Route {
+@@ -142,10 +159,12 @@ impl Leadership {
+             bucket,
+             registry,
+             may_claim: Cell::new(true),
++            epochs: Cell::new((0, u64::MAX)),
+             routes: RefCell::new(HashMap::new()),
+             refused: RefCell::new(HashMap::new()),
+             claimed: RefCell::new(HashMap::new()),
+             abandoned: RefCell::new(HashSet::new()),
++            creations: Cell::new(0),
+         }
+     }
+ 
+@@ -265,7 +284,16 @@ impl Leadership {
+             if !self.can_claim() {
+                 return self.successor(&key, refused, now_ms).await;
+             }
+-            let record = previous.successor(me);
++            let (first, end) = self.epochs.get();
++            if previous.epoch + 1 >= end {
++                // An epoch of ours after this one would pass for one of where
++                // the cluster is by now.
++                return Err(Error::NotHere(format!(
++                    "{key}: epoch {} is of a later term",
++                    previous.epoch
++                )));
++            }
++            let record = previous.successor(me, first);
+             // A new object opens at its claim, where a loser still routes
+             // (`open_fresh`).
+             let fresh = matches!(guard, Guard::Absent);
+@@ -344,7 +372,14 @@ impl Leadership {
+     /// writes: the record keeps its epochs and names no leader, so the next
+     /// claim anywhere takes the object over, recovering this epoch's log
+     /// at the next. Answers whether the record still named this leader.
+-    pub async fn release(&self, namespace: &str, actor: &str, epoch: u64) -> Result<bool> {
++    /// `whole`: the bucket has all of the epoch, its followers nothing more.
++    pub async fn release_with(
++        &self,
++        namespace: &str,
++        actor: &str,
++        epoch: u64,
++        whole: bool,
++    ) -> Result<bool> {
+         let key = leader_key(namespace, actor);
+         self.claimed.borrow_mut().remove(&key);
+         let Some((body, version)) = self.bucket.get(&key).await? else {
+@@ -356,6 +391,7 @@ impl Leadership {
+         }
+         let released = LeaderRecord {
+             node: String::new(),
++            followed: record.followed.clone().filter(|_| !whole),
+             ..record
+         };
+         let written = self
+@@ -408,9 +444,97 @@ impl Leadership {
+         Ok(())
+     }
+ 
+-    /// Open the epoch this instance claimed and recovered. Answers whether
+-    /// the record still named this claim; if not, the epoch never opens.
++    /// `release_with` followers that may have more than the bucket.
++    #[cfg(test)]
++    pub async fn release(&self, namespace: &str, actor: &str, epoch: u64) -> Result<bool> {
++        self.release_with(namespace, actor, epoch, false).await
++    }
++
++    /// Have this instance's open epoch, all of which the bucket has, write
++    /// to `followed` from here on. Answers whether the record still named
++    /// the epoch; after an error, it names either these or those before.
++    pub async fn follow(
++        &self,
++        namespace: &str,
++        actor: &str,
++        epoch: u64,
++        followed: Option<&Followed>,
++    ) -> Result<bool> {
++        let key = leader_key(namespace, actor);
++        let Some((body, version)) = self.bucket.get(&key).await? else {
++            return Ok(false);
++        };
++        let mut record: LeaderRecord = serde_json::from_slice(&body)?;
++        if record.node != self.registry.node() || record.epoch != epoch || record.from != epoch {
++            return Ok(false);
++        }
++        record.followed = followed.cloned();
++        let written = self.write_record(&key, &record, Guard::Match(version));
++        Ok(written.await?.is_some())
++    }
++
++    /// The followers of the epoch that this instance's claim recovers.
++    pub async fn followed(&self, namespace: &str, actor: &str) -> Result<Option<Followed>> {
++        let key = leader_key(namespace, actor);
++        if let Some((record, _)) = self.claimed.borrow().get(&key) {
++            return Ok(record.followed.clone());
++        }
++        Ok(match self.bucket.get(&key).await? {
++            Some((body, _)) => serde_json::from_slice::<LeaderRecord>(&body)?.followed,
++            None => None,
++        })
++    }
++
++    /// Whether this instance heard of the object before: where it is led, or
++    /// that it claims it.
++    pub fn knows(&self, namespace: &str, actor: &str) -> bool {
++        let key = leader_key(namespace, actor);
++        self.routes.borrow().contains_key(&key)
++            || self.refused.borrow().contains_key(&key)
++            || self.claimed.borrow().contains_key(&key)
++    }
++
++    /// Create the object, if it has no record, with its first epoch open
++    /// here. Answers whether it had none.
++    pub async fn create(
++        &self,
++        namespace: &str,
++        actor: &str,
++        followed: Option<&Followed>,
++    ) -> Result<Option<Led>> {
++        let key = leader_key(namespace, actor);
++        let mut record = LeaderRecord::default().successor(self.registry.node(), self.epochs.get().0);
++        record.from = record.epoch;
++        record.followed = followed.cloned();
++        self.creations.set(self.creations.get() + 1);
++        record.creation = Some(self.creations.get());
++        let created = self.write_record(&key, &record, Guard::Absent).await?;
++        Ok(created.map(|_| record.led()))
++    }
++
++    /// The object was created here: what a claim beside that found is past.
++    pub fn created(&self, namespace: &str, actor: &str) {
++        self.claimed
++            .borrow_mut()
++            .remove(&leader_key(namespace, actor));
++    }
++
++    /// `open_with` no followers.
++    #[cfg(test)]
+     pub async fn open(&self, namespace: &str, actor: &str, epoch: u64) -> Result<bool> {
++        self.open_with(namespace, actor, epoch, None).await
++    }
++
++    /// Open the epoch this instance claimed and recovered, which writes to
++    /// `followed`. Answers whether the record still named this claim; if
++    /// not, the epoch never opens.
++    pub async fn open_with(
++        &self,
++        namespace: &str,
++        actor: &str,
++        epoch: u64,
++        followed: Option<&Followed>,
++    ) -> Result<bool> {
+         let key = leader_key(namespace, actor);
+         let claimed = self.claimed.borrow_mut().remove(&key);
+         let (mut record, guard) = if let Some(claimed) = claimed {
+@@ -425,6 +549,7 @@ impl Leadership {
+             return Ok(false);
+         }
+         record.from = epoch;
++        record.followed = followed.cloned();
+         Ok(self.write_record(&key, &record, guard).await?.is_some())
+     }
+ 
+@@ -443,7 +568,7 @@ impl Leadership {
+         {
+             return Ok(None);
+         }
+-        let record = previous.successor(&previous.node);
++        let record = previous.successor(&previous.node, self.epochs.get().0);
+         let Some(version) = self
+             .write_record(&key, &record, Guard::Match(version))
+             .await?
+diff --git a/src/workerd/server/cluster/lib.rs b/src/workerd/server/cluster/lib.rs
+index 8a2bbd5..2be4e36 100644
+--- a/src/workerd/server/cluster/lib.rs
++++ b/src/workerd/server/cluster/lib.rs
+@@ -60,6 +60,22 @@ pub mod deploy;
+ mod dst;
+ #[cfg(test)]
+ mod fake_http;
++#[cfg(test)]
++use follower_copy as copy;
++#[cfg(test)]
++use follower_rules as rules;
++mod followers;
++/// What a follower answers, how it fills a bucket, and how whoever saw a
++/// process die signs it out, as in production: their own source.
++#[cfg(test)]
++#[path = "follower-copy.rs"]
++mod follower_copy;
++#[cfg(test)]
++#[path = "follower-gone.rs"]
++mod follower_gone;
++#[cfg(test)]
++#[path = "follower-rules.rs"]
++mod follower_rules;
+ pub mod gcs;
+ mod google_auth;
+ mod http;
+diff --git a/src/workerd/server/cluster/log.rs b/src/workerd/server/cluster/log.rs
+index 2f8e2bb..3502251 100644
+--- a/src/workerd/server/cluster/log.rs
++++ b/src/workerd/server/cluster/log.rs
+@@ -45,6 +45,7 @@ use crate::Bucket;
+ use crate::Error;
+ use crate::Result;
+ use crate::Sequence;
++use crate::followers::Part;
+ use crate::leader::Share;
+ use crate::leader::blocking_sharing;
+ 
+@@ -66,6 +67,9 @@ pub struct Cursor {
+     pub sequence: Sequence,
+     /// Each lane's name by number, `None` for a number freed.
+     pub lanes: Vec<Option<String>>,
++    /// Up to where lanes were deleted in this session, 0 if none were: the
++    /// log before that still has what was in them.
++    pub gone: Sequence,
+ }
+ 
+ impl Cursor {
+@@ -638,7 +642,7 @@ impl File {
+         format!("{kind}-{:08x}-{:08x}", self.session, self.frame)
+     }
+ 
+-    fn key(&self) -> String {
++    pub(crate) fn key(&self) -> String {
+         let session = descending(self.session.into());
+         if self.snapshot {
+             format!("snapshot/{session}/{}", descending(self.frame.into()))
+@@ -721,10 +725,22 @@ impl Log {
+             .await
+     }
+ 
+-    /// The files of every session before `session`.
++    /// `over` for a session without a snapshot.
++    #[cfg(test)]
+     pub async fn older(&self, session: u32) -> Result<Vec<File>> {
+-        let files = self.list("/").await?;
+-        Ok(files.into_iter().filter(|f| f.session < session).collect())
++        self.over(session, 0).await
++    }
++
++    /// The files no restore reads any more, `session` being open, and its
++    /// newest snapshot at `from`, 0 if it has none: those of every session
++    /// before it, and what the snapshot covers.
++    pub async fn over(&self, session: u32, from: Sequence) -> Result<Vec<File>> {
++        let mut files = self.list("/").await?;
++        files.retain(|f| {
++            let covered = if f.snapshot { f.frame < from } else { f.frame <= from };
++            f.session < session || (f.session == session && covered)
++        });
++        Ok(files)
+     }
+ 
+     /// The files under `<kind><under>`, for both kinds.
+@@ -770,19 +786,32 @@ impl Log {
+     }
+ }
+ 
++/// `restore_over` with nothing held.
++#[cfg(test)]
++pub async fn restore(
++    log: &Log,
++    session: u32,
++    spool: &Path,
++    share: &Share,
++) -> Result<(Sequence, Vec<(String, PathBuf)>)> {
++    restore_over(log, session, spool, share, Vec::new()).await
++}
++
+ /// Restores `session` of the log into `spool`, created empty: the plan's
+-/// files downloaded, then replayed on the blocking pool. The frame the log
++/// files downloaded, then replayed on the blocking pool with the batches
++/// followers `held`, which the bucket may lack. The frame the log
+ /// continues from, 0 for an empty log, and each live lane's name and
+ /// database, under `spool`. Each task it starts on the blocking pool keeps
+ /// a clone of `share` until it ends, but for the downloads' writers.
+-pub async fn restore(
++pub async fn restore_over(
+     log: &Log,
+     session: u32,
+     spool: &Path,
+     share: &Share,
++    held: Vec<Part>,
+ ) -> Result<(Sequence, Vec<(String, PathBuf)>)> {
+     let plan = plan(&log.files(session).await?);
+-    if plan.is_empty() {
++    if plan.is_empty() && held.is_empty() {
+         return Ok((0, Vec::new()));
+     }
+     let downloads = spool.join(RESTORE_FILES_DIR);
+@@ -796,8 +825,9 @@ pub async fn restore(
+         .buffer_unordered(RESTORE_CONCURRENCY)
+         .try_collect::<()>()
+         .await?;
+-    let lanes = spool.join(RESTORE_LANES_DIR);
++    let (lanes, held_in) = (spool.join(RESTORE_LANES_DIR), downloads.clone());
+     let restored = blocking_sharing(share, move || {
++        let files = with_held(files, &held, session, &held_in)?;
+         let mut replay = Replay::new(&lanes)?;
+         for (f, path) in &files {
+             replay.apply(f, path)?;
+@@ -809,6 +839,37 @@ pub async fn restore(
+     restored
+ }
+ 
++/// `files`, a plan with local copies, and the batches `held` past its
++/// snapshot, written into `dir`, in the order a replay takes them. Batches
++/// overlap: a replay skips the frames it has, and one that does not reach
++/// back to them waits for one that does, which every batch a follower
++/// holds has before it, there or in the bucket.
++fn with_held(
++    mut files: Vec<(File, PathBuf)>,
++    held: &[Part],
++    session: u32,
++    dir: &Path,
++) -> Result<Vec<(File, PathBuf)>> {
++    let from = files.first().filter(|(f, _)| f.snapshot);
++    let from = from.map_or(0, |(f, _)| f.frame);
++    let snapshots = files.iter().filter(|(f, _)| f.snapshot).count();
++    for (i, part) in held.iter().enumerate().filter(|(_, p)| p.to > from) {
++        let path = dir.join(format!("held-{i}"));
++        std::fs::write(&path, &part.bytes)?;
++        let file = File {
++            snapshot: false,
++            session,
++            frame: part.to,
++            size: part.bytes.len() as u64,
++        };
++        files.push((file, path));
++    }
++    // Of those that end together, the one that reaches back furthest is not
++    // known here: the ones before them reach as far as any of them starts.
++    files[snapshots..].sort_by_key(|(f, _)| f.frame);
++    Ok(files)
++}
++
+ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+     let mut path = path.as_os_str().to_owned();
+     path.push(suffix);
+diff --git a/src/workerd/server/server/actor.rs b/src/workerd/server/server/actor.rs
+index ec85d9c..93082a5 100644
+--- a/src/workerd/server/server/actor.rs
++++ b/src/workerd/server/server/actor.rs
+@@ -1492,7 +1492,9 @@ impl ActorNamespaceHandle {
+             let Some((cluster, unique_key)) = target else {
+                 return Ok(());
+             };
+-            (index(cluster, unique_key).await).map_err(|e| kj::failed!("indexing an alarm: {e}"))
++            // (The bucket could not be reached: to ask again is right.)
++            (index(cluster, unique_key).await)
++                .map_err(|e| kj::disconnected!("indexing an alarm: {e}"))
+         })
+     }
+ 
+diff --git a/src/workerd/server/server/cluster.rs b/src/workerd/server/server/cluster.rs
+index f5354c3..a1b321d 100644
+--- a/src/workerd/server/server/cluster.rs
++++ b/src/workerd/server/server/cluster.rs
+@@ -1370,7 +1370,9 @@ impl Committer {
+             cluster
+                 .sync_actor(&namespace, &object)
+                 .await
+-                .map_err(|e| kj::failed!("{namespace}/{object}: commit failed: {e}"))
++                // Whoever asked does not know whether it was done, as when a connection
++                // is lost: to ask again is right, and where it is asked then, may work.
++                .map_err(|e| kj::disconnected!("{namespace}/{object}: commit failed: {e}"))
+         }))
+     }
+ }
+@@ -1504,7 +1506,21 @@ impl Led {
+                     cluster
+                         .restore_actor(&namespace, &actor, epoch, &*layout)
+                         .await
+-                        .map_err(|e| kj::failed!("{namespace}/{actor}: takeover failed: {e}"))
++                        // What is damaged stays so. Else too few could be reached to go on from
++                        // what was committed, which is over when they can: nothing ran here, and
++                        // to ask again is right.
++                        .map_err(|e| match e {
++                            cluster::Error::Log(_)
++                            | cluster::Error::Schema(_)
++                            | cluster::Error::Codec(_)
++                            | cluster::Error::Config(_) => {
++                                kj::failed!("{namespace}/{actor}: takeover failed: {e}")
++                            }
++                            e => {
++                                tracing::warn!("{namespace}/{actor}: takeover failed: {e}");
++                                kj::disconnected!("{namespace}/{actor}: takeover failed: {e}")
++                            }
++                        })
+                 }
+                 .boxed_local()
+                 .shared()

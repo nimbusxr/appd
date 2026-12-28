@@ -1,0 +1,15 @@
+{
+  "name": "kafka-failed",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "changes": "^1.0.0", "messages": "^1.0.0" },
+  "optional": { "groups": "^1.0.0" },
+  "provides": { "failed": { "version": "1.0.0", "entrypoint": "Failed" } },
+  "activate": "Failed",
+  "entities": { "dealt": { "schema": 1, "keep": "400d" } },
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/failed", "entrypoint": "list" },
+    { "method": "GET", "path": "/clusters/:cluster/failed/:topic", "entrypoint": "list" },
+    { "method": "POST", "path": "/clusters/:cluster/failed/:topic/:reason/send", "entrypoint": "send" },
+    { "method": "POST", "path": "/clusters/:cluster/failed/:topic/:reason/leave", "entrypoint": "leave" }
+  ]
+}

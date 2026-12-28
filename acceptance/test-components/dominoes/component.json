@@ -1,0 +1,12 @@
+{
+  "name": "dominoes",
+  "version": "1.0.0",
+  "embed": true,
+  "entities": { "domino": { "schema": 1, "copy": true, "begin": true, "after": "Fallen" } },
+  "routes": [
+    { "method": "POST", "path": "/rows/:row/tip", "entrypoint": "Tip" },
+    { "method": "POST", "path": "/rows/:row/clear", "entrypoint": "Clear" },
+    { "method": "GET", "path": "/rows/:row", "entrypoint": "Row", "open": true },
+    { "method": "GET", "path": "/rows/:row/falling", "entrypoint": "Falling" }
+  ]
+}

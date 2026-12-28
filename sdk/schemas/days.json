@@ -1,0 +1,20 @@
+{
+  "says": "How `\"format\": \"day\"` writes a time or a date: with its year only where that is not this year, which is the year where the reader is, when it is drawn. `now` is that moment, `zone` where the reader is and `offset` how many hours that is from UTC then; `is` is what an American reads. The tests of every SDK that draws go through them.",
+  "cases": [
+    { "name": "a time of this year", "zone": "Europe/Berlin", "offset": 1, "now": "2026-12-27T08:00:00Z", "time": "2026-03-04T10:00:00Z", "is": "Mar 4" },
+    { "name": "a time of last year", "zone": "Europe/Berlin", "offset": 1, "now": "2026-12-27T08:00:00Z", "time": "2025-12-28T10:00:00Z", "is": "Dec 28, 2025" },
+    { "name": "a time of next year", "zone": "Europe/Berlin", "offset": 1, "now": "2026-12-27T08:00:00Z", "time": "2027-01-07T10:00:00Z", "is": "Jan 7, 2027" },
+    { "name": "yesterday, on the first of January", "zone": "Europe/Berlin", "offset": 1, "now": "2027-01-01T08:00:00Z", "time": "2026-12-31T10:00:00Z", "is": "Dec 31, 2026" },
+    { "name": "tomorrow, on the last of December", "zone": "Europe/Berlin", "offset": 1, "now": "2026-12-31T08:00:00Z", "time": "2027-01-01T10:00:00Z", "is": "Jan 1, 2027" },
+    { "name": "two hours ago, where it is a new year since one", "zone": "Pacific/Auckland", "offset": 13, "now": "2026-12-31T12:00:00Z", "time": "2026-12-31T10:00:00Z", "is": "Dec 31, 2026" },
+    { "name": "half an hour ago, where it is a new year since one", "zone": "Pacific/Auckland", "offset": 13, "now": "2026-12-31T12:00:00Z", "time": "2026-12-31T11:30:00Z", "is": "Jan 1" },
+    { "name": "an hour ago, where the old year has two more", "zone": "America/New_York", "offset": -5, "now": "2027-01-01T03:00:00Z", "time": "2027-01-01T02:00:00Z", "is": "Dec 31" },
+    { "name": "in three hours, where the old year has two more", "zone": "America/New_York", "offset": -5, "now": "2027-01-01T03:00:00Z", "time": "2027-01-01T06:00:00Z", "is": "Jan 1, 2027" },
+    { "name": "a day of this year", "zone": "Europe/Berlin", "offset": 1, "now": "2026-12-27T08:00:00Z", "date": "2026-12-31", "is": "Dec 31" },
+    { "name": "a day of next year", "zone": "Europe/Berlin", "offset": 1, "now": "2026-12-27T08:00:00Z", "date": "2027-01-07", "is": "Jan 7, 2027" },
+    { "name": "the last day of the year, where that is over", "zone": "Pacific/Auckland", "offset": 13, "now": "2026-12-31T12:00:00Z", "date": "2026-12-31", "is": "Dec 31, 2026" },
+    { "name": "the first day of the year, where it has begun", "zone": "Pacific/Auckland", "offset": 13, "now": "2026-12-31T12:00:00Z", "date": "2027-01-01", "is": "Jan 1" },
+    { "name": "the last day of the year, where it is that day", "zone": "America/New_York", "offset": -5, "now": "2027-01-01T03:00:00Z", "date": "2026-12-31", "is": "Dec 31" },
+    { "name": "the first day of the year, where it has not begun", "zone": "America/New_York", "offset": -5, "now": "2027-01-01T03:00:00Z", "date": "2027-01-01", "is": "Jan 1, 2027" }
+  ]
+}

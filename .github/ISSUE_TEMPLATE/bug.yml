@@ -1,0 +1,27 @@
+name: Bug report
+description: Something in appd behaves incorrectly.
+labels: [bug, triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest manifest, composition and component that show it, and the commands you typed.
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release, or the commit you work with.
+    validations: {required: true}
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: "Which system, and what ran it: `appd serve`, a server, a phone, a browser."
+    validations: {required: true}

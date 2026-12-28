@@ -1,0 +1,7 @@
+{
+  "name": "letters",
+  "version": "1.0.0",
+  "provides": { "letters": { "version": "1.0.0", "entrypoint": "Letters", "operations": {} } },
+  "routes": [{ "method": "GET", "path": "/letters/:to", "entrypoint": "Look" }],
+  "entities": { "letter": { "schema": 1 } }
+}

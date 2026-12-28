@@ -1,0 +1,7 @@
+{
+  "name": "drawing",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": { "look.ui": "^1.0.0" },
+  "activate": "Drawing"
+}

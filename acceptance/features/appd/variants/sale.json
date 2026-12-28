@@ -1,0 +1,5 @@
+{
+  "artifact": "promotion@1.0.0",
+  "name": "sale",
+  "config": { "label": "Sale", "percentOff": 10 }
+}

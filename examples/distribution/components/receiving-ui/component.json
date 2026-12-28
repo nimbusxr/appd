@@ -1,0 +1,8 @@
+{
+  "name": "receiving-ui",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "receiving": "^1.0.0", "handheld.ui": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "handheld.ui": { "screen": ["dock"] } }
+}

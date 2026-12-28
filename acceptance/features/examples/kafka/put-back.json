@@ -1,0 +1,10 @@
+{
+  "moved": {
+    "method": "POST",
+    "path": "/level-put-back/main/clusters/direct/groups/moved-readers/offsets",
+    "body": { "topic": "put-back", "to": "latest" },
+    "keep": { "change": "\"id\":\"([^\"]+)\"" }
+  },
+  "back": { "method": "POST", "path": "/level-put-back/main/clusters/direct/groups/moved-readers/back", "body": { "change": "{change}" } },
+  "now": { "method": "GET", "path": "/level-put-back/main/clusters/direct/groups/moved-readers" }
+}

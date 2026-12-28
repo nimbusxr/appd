@@ -1,0 +1,234 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nimbusxr/axx/main/schemas/v0/axx.schema.json
+# axx configuration: https://axx.nimbusxr.us/references/config/
+version: 1
+# The axx version this project runs on, whichever is installed. `axx upgrade` moves it.
+axx: 0.8.23
+
+run:
+  paths: [features]
+  # What only a cloud can show (a zone lost, a region) runs with the profile that starts one.
+  tags: "not @cloud"
+  # Scenarios that take the whole host down run alone, after the others. (With the profile `cloud` none has
+  # to: there each has a cloud of its own, cloud/own.mjs.)
+  exclusive: ["@isolated"]
+
+# Properties back ${sys:name} in steps and here; override with -D name=value.
+properties:
+  # What a scenario asks the origin it asks as its operator does: what is for the management API is
+  # signed on the way (compose.yaml, operator.mjs). Devices, pages and apps are at host.url, as anybody's are.
+  operator.url: http://127.0.0.1:8785
+  host.url: http://127.0.0.1:8787
+  manage.url: http://127.0.0.1:8786
+  edge.url: http://127.0.0.1:8790
+  told.url: http://127.0.0.1:8781
+  untold.url: http://127.0.0.1:8782
+  # The same origin over HTTPS, with a certificate only the scenarios' devices are told to trust.
+  https.url: https://localhost:8443
+  provider.url: http://127.0.0.1:8789
+  models.url: http://127.0.0.1:8086
+  # The small Kafka that scenarios break (kafka/): past everything that goes wrong, and where a scenario says what does.
+  kafka.brokers: kafka.localhost:19292
+  kafka.ways: http://127.0.0.1:8475
+  # Kafka Connect beside it, with the connector that reads what happened in the cloud's bucket (only with the profile `cloud`).
+  connect.url: http://127.0.0.1:18085
+  # The key appd signs assistants' tokens with (keys/secrets.json, mcp/token-key): a scenario
+  # signs one as if a person had let an assistant in.
+  mcp.key: test_mcp_token_key_acceptance_9d41b7e2c05a
+  # Where the assistant that stands in for Claude says what it is (models/mappings/assistant.json).
+  assistant.client: http://assistant.localhost:8086/assistant/client.json
+
+# What says for which scenarios it is there (`active`) is started for those only.
+active:
+  enabled: true
+
+services:
+  appd:
+    # Builds the host and the components, runs workerd on a fresh data directory and publishes what appd
+    # comes with, the examples (not what they call extensions: those are published while it runs) and what
+    # is only there to be tested with. Nothing about the commerce application is installed: every
+    # scenario composes an application of its own.
+    dir: ..
+    command: framework/cli/appd serve --fresh --data .appd/acceptance --secrets acceptance/keys/secrets.json --authority acceptance/keys/authority.pem,examples/kafka/keys/authority.pem examples/*/components examples/*/web acceptance/test-components acceptance/test-web
+    # An assistant on this machine may be let in (ADR 62): the scenarios' stands in for Claude.
+    env:
+      APPD_DEV_CLIENTS: "1"
+    ready:
+      http:
+        url: ${sys:host.url}/_ready
+      timeout: 300s
+      interval: 1s
+  around:
+    # What stands around it, as other people's systems do in production (compose.yaml): HTTPS in front of it, lines that
+    # fail, a model, a payment provider, the bucket with the shop's photos, and the operator that scenarios ask it through,
+    # who is there once all the others are.
+    command: docker compose up
+    ready:
+      http:
+        url: ${sys:operator.url}/_operator
+      timeout: 180s
+    cleanup: docker compose down --volumes --timeout 1
+  edge:
+    # The edge host: what runs the components that are embedded on a device the operator enrolled, or
+    # on somebody's own. One process stands in for any number of them: a scenario enrols a
+    # node of its own (PUT /_edge/nodes/{node}) and talks to it at /@{node}/{app}/{scope}/...
+    command: mise exec -- cargo run --release --quiet -p appd-edge -- serve --port 8790
+    ready:
+      http:
+        url: ${sys:edge.url}/_health
+      timeout: 300s
+      interval: 1s
+
+  told:
+    # An edge server that was started with the authority the origin's certificate is from, which no system knows.
+    command: mise exec -- node ../framework/cli/edge.mjs serve --port 8781 --authority keys/authority.pem
+    active:
+      tags: ["@authority"]
+    ready:
+      http:
+        url: ${sys:told.url}/_health
+      timeout: 300s
+  untold:
+    # And one that was not.
+    command: mise exec -- node ../framework/cli/edge.mjs serve --port 8782
+    active:
+      tags: ["@authority"]
+    ready:
+      http:
+        url: ${sys:untold.url}/_health
+      timeout: 300s
+
+  kafka:
+    # Two brokers, and what they are reached through where a scenario slows them down or cuts them off (kafka/compose.yaml).
+    command: docker compose -f kafka/compose.yaml up --build
+    active:
+      tags: ["@kafka"]
+    ready:
+      http:
+        url: ${sys:kafka.ways}/version
+      timeout: 120s
+    cleanup: docker compose -f kafka/compose.yaml --profile "*" down --volumes --timeout 1
+
+  # What the scenarios on phones need made first: Hartwell's app and the plain ones for iOS (they need Xcode) and for Android (they
+  # need the Android SDK), a few seconds each when nothing changed and minutes in a new checkout, and
+  # a phone with Android. Each ends by itself once it is made, and says so. A run without such a scenario starts none of them.
+  # They come last, because services start one after the other: what else is built is built by then. What an earlier run
+  # built is not there any more (prepare.sh).
+  ios-app:
+    command: sh ../examples/omnichannel/ios/build.sh
+    active:
+      uses: [mobile-ios]
+    ready:
+      log: built examples/omnichannel/ios/build/Hartwell.app
+      timeout: 900s
+  plain-ios-app:
+    command: sh test-ios/build.sh
+    active:
+      uses: [mobile-ios]
+    ready:
+      log: built acceptance/test-ios/build/Plain.app
+      timeout: 900s
+  android-app:
+    command: sh ../examples/omnichannel/android/build.sh
+    active:
+      uses: [mobile-android]
+    ready:
+      log: built examples/omnichannel/android/build/outputs/apk/debug/hartwell-debug.apk
+      timeout: 900s
+  plain-android-app:
+    command: sh test-android/build.sh
+    active:
+      uses: [mobile-android]
+    ready:
+      log: built acceptance/test-android/build/outputs/apk/debug/starter-debug.apk
+      timeout: 900s
+  # The one that is made with Flutter, for both (`@flutter`; it needs Flutter as well, and whoever has none leaves that tag out).
+  flutter-android-app:
+    command: sh test-flutter/build.sh android
+    active:
+      tags: ["@flutter"]
+    ready:
+      log: built acceptance/test-flutter/build/app/outputs/flutter-apk/app-debug.apk
+      timeout: 900s
+  flutter-ios-app:
+    command: sh test-flutter/build.sh ios
+    active:
+      tags: ["@flutter"]
+    ready:
+      log: built acceptance/test-flutter/build/ios/iphonesimulator/Runner.app
+      timeout: 900s
+  # The library's app in React Native, for both (`@react-native`; it fetches React Native where that is not there yet, and whoever does not want
+  # that leaves the tag out).
+  react-native-android-app:
+    command: sh ../examples/library/react-native/build.sh android
+    active:
+      tags: ["@react-native"]
+    ready:
+      log: built examples/library/react-native/android/app/build/outputs/apk/debug/app-debug.apk
+      timeout: 900s
+  react-native-ios-app:
+    command: sh ../examples/library/react-native/build.sh ios
+    active:
+      tags: ["@react-native"]
+    ready:
+      log: built examples/library/react-native/ios/build/app/Build/Products/Release-iphonesimulator/Library.app
+      timeout: 900s
+  android-phone:
+    command: sh android-phone.sh
+    active:
+      uses: [mobile-android]
+    ready:
+      log: the Android phone is there
+      timeout: 300s
+
+# The retail store's composition is written out as the management API takes it, from the file people
+# read (examples/omnichannel/compositions/retail.yaml), for the scenarios that compose it, and so are the others'.
+hooks:
+  commands:
+    - before: run
+      command: sh prepare.sh
+    - before: demo
+      command: sh prepare.sh
+    # The bucket is filled when the services start, which here is before any run.
+    - before: up
+      command: mise exec -- node ../examples/omnichannel/media.mjs make
+
+packs:
+  # The simulators stay booted between runs, in Xcode's own set, where Device Hub lists them
+  # (named like "axx iPad mini (A20 Pro), iOS 27.2 (1)").
+  mobile-ios:
+    keep: true
+    # So many scenarios have an iPhone at a time, each to itself. Four at once took all of a machine
+    # with sixteen processors.
+    devices: 2
+  mobile-android:
+    devices: 2
+  demo:
+    # The map the demo plays on: `axx demo --profile cloud demos/appd.demo.feature`.
+    diagrams:
+      system: demos/system.mmd
+    # The store's floor, with the shopper's phone on it: [show floor]. Its plan is the one the
+    # run got from the store's own component (demos/floor.js says how).
+    # The lines of a file a step read that the film is talking about: [show source]
+    # (demos/source.js). What runs where, the cloud and the store's two devices, and which of
+    # them has a line to the cloud: [show where] (demos/where.js). The two regions, which of
+    # them the application is at home in and which has lost its power: [show cloud]
+    # (demos/cloud.js).
+    surfaces: [floor, source, where, cloud]
+    scenes: [demos/floor.js, demos/source.js, demos/where.js, demos/cloud.js]
+    styles: [demos/floor.css, demos/source.css, demos/where.css, demos/cloud.css]
+    # The voice sets the pace: every line's [voice] time is measured (demos/voice-timing.py,
+    # run again after changing a cue's words), so a subtitle need not hold for reading.
+    pace:
+      read: 0.3
+      word: 0.1
+      check: 1.0
+      screen: 1.0
+      # A long file is shown a page at a time, not scrolled: hartwell.yaml's pages take as long
+      # as the line said over them.
+      page: 1.8
+    # The voice: each subtitle said at its time by the voice service at DEMO_VOICE_URL, with say.txt
+    # for the words it would get wrong. DEMO_VOICE=movie axx demo ... picks another voice.
+    soundtrack:
+      command: sh demos/soundtrack.sh
+    # The finished video is 4K. 1280x720 is much quicker while a demo is being worked on.
+    size: 3840x2160

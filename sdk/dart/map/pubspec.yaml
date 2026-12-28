@@ -1,0 +1,15 @@
+name: appd_map
+description: Apple's map, with blocks on it, in a place that a component chose, for an appd app in Flutter.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+dependencies:
+  flutter: { sdk: flutter }
+  appd: { path: .. }
+  appd_blocks: { path: ../blocks }
+flutter:
+  plugin:
+    platforms:
+      ios: { pluginClass: AppdMapPlugin }

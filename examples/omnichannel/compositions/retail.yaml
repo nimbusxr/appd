@@ -1,0 +1,228 @@
+# Hartwell: a retailer with a shop online and a store on Mission Street.
+#
+# One application. Nobody owns it: each team owns its components, and the application is
+# whatever is installed. A team's component brings its own behaviour, its own durable state
+# and, where it has one, its own face: the panels it puts on the screens of the shells the
+# design system team provides. No team's code is in another team's component, and none of
+# them is in a page: the shop's page, the phone app and the store's tablets draw what the
+# installed components describe.
+#
+# Where a component runs is not here. Everything runs at the origin. A component whose team
+# says so (`embed`, in its manifest) is embedded as well: on a shopper's own phone, so the
+# shop goes on working with no reception; and, where its team says only on a device of the
+# company's, on those, so the store goes on trading when its link is down. `company-device` is
+# a name these teams agreed on, and the component installed under it says whether a device is
+# one. This file says a word only to hold a component back: `embed: false`, or a condition
+# more. A component whose configuration names a secret is never embedded, whatever anyone says.
+#
+# Two scopes. `ecommerce` is the shop. `store-001` is a store: it runs what is about being
+# that store, and imports, by name, what it shares with the shop. What it imports is the
+# same running component and the same state the shop uses: one catalog, one set of orders.
+application: hartwell
+
+compositions:
+  ecommerce:
+    components:
+      # What makes a device the company's: the operator registered it (`appd enrol`).
+      company-device: registered-device@1.0.0
+
+      # Design system team: the shop's shell. It owns how things look, and no business.
+      shop:
+        artifact: shell@1.0.0
+        web: hartwell-web@1.0.0
+        config:
+          brand: Hartwell
+          mark: &mark data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFoAAABaCAYAAAA4qEECAAADkUlEQVR4nOzcQUiTYRzH8d+zpQ6hpKAs56GESMVDXUq6BN4qyexSYAh1KKLoGBRBdupYHTrUJSQ61KGYGCWFhaeSoAJrS02CVuZFMKic5p7+b1p0MMd6n/0Yz/4feBjtcVv78vS+2+NaBIoiAkWhoUk0NImGJtHQJBqaREOTaGgSDU2ioUk0NImGJtHQJBqaZBlKxCTqqr6hos3C7DNAvVxVMz9jPlrYlIG9U4lMzyqMTaEADDw3gabqH8ieyQJHDExsqZ+V4NMS5GoZIheqMTQBh7wOnUZ9q0XkpgRekc/tJPgXOaZ2xvEmAUe8PEZbWUAf0NglT68n38iB4DZyH3fTaDhrHS1GL1e0RD4osW7AATl2H5aVfR0heRc6jcYWeVp9cHSilxU9G0F2dxzJhwiBcuiw1sZkXJYxIuO7jGEZF4Pr4ZiEOQmHr6ZkJZZlYY4jpIKvaIm5TS66ZWxaZDopo8MY8wIOBK8wZpEdl6fl+HlZWwEbX43kOP4TY0XvwuKRAw0y9sARidzuPnLAmAxMG0JghN6fY34nHJHDxgEUiLzR2YsQGO8M1+eYr4c7m1EwthkhMEJX5JivgjvOT66u7rtk9jocmEYIXr0zlLPgZxRI2Pv2KrScDF+iQOS+UwjBsxVtn6BAZEU/QAhehY5gLlSMpUSR1dC/1WA4Jf/E++CYbJsm1iH1HiF4t01avmHtKSyLzsERiZwxmDmBkPw6Gcq+ypqxR7dXXuuKwhHZbj1ai9E0QvJtRf/aV6k81I7l544hLFnN52vxuhsOMHbvbK6fkd07J38PeajgJdifDazpRD8mO0/LL6a+Ih/Br7IMsh21SPXCEW9WtESulIuNf18Xa2tB9VACsdYdyENvBJEml5EDvq3ofz7WzMBzZB4PYqrryn15sDq5Kr4w9Ulu9E4uB6Ow/TVIDqAASia068fKl35SiURDk2hoEg1NoqFJNDSJhibR0CQamkRDk2hoEg1NoqFJNDSJhibR0CQamkRDk2hoEg1NoqFJNDSJhibR0CQamoQR+m2O+WcoAYzQt3LM30MJYHz2rlwunsrYssj0KxlbjTEzcKCkP3u3EHG7jEsyRjD/HyNHF/7c7CpysfPqi1H006RKQ7NoaBINTaKhSTQ0iYYm8S100e6r+Ba6aPdVfHtnSNtXyZdf30BTxPsq3n9Rd7HQVx0kGppEQ5NoaBINTaKhSTQ0iYYm+QkAAP//EzTspwAAAAZJREFUAwA8DPUqt/UJPQAAAABJRU5ErkJggg==
+          tagline: Things made to be kept.
+          theme: &theme { danger: "#e4002b" }
+          media: http://127.0.0.1:4566/hartwell-media
+          place: true
+
+      # And how the things on its screens look: the other teams' components ask `look`, which hands
+      # what they say to the drawing. A new one can be given to some people first (`variants`).
+      look: { artifact: look@1.0.0 }
+      drawing: { artifact: drawing@1.0.0 }
+
+      # Login team: who people are. Sessions and accounts are theirs; everyone else is told
+      # who is asking by the host.
+      accounts:
+        artifact: accounts@1.0.0
+        embed: false
+        # A password is checked slowly on purpose, 600,000 times over: 12,100 million steps.
+        limits: { steps: 15000 }
+        # What is kept of a password, never the password (examples/omnichannel/hash.mjs makes it).
+        config:
+          people:
+            - { id: acct_7f3a9c2e41b8d605, login: ada@example.com, name: Ada Lovelace, salt: 0a253174-b77d-48a7-be5c-478c0112431c, hash: b87fa2fc128263137b0a19117ea2638cc45a3420757281657d7403b4abccde2d, keyHash: da428ab3ea8bb72c62883d1bf4cc310d86053ab75045126110208b79ab865684 }
+            - { id: acct_c41d0e97a2365bf8, login: bob@example.com, name: Bob Marsh, salt: 08ac22c0-1c41-4756-885e-ba3cdbc8701b, hash: 0dfbb74f92f4b5d1318d39bb27fef22ac472f414b0cd6144fbac42e6845f87cd, keyHash: 62b328074a7b40494acc11214f7d27c586977200c58792ad5e868867a9c3f82a }
+      accounts-ui:
+        artifact: accounts-ui@1.0.0
+        config:
+          hint: "This is a demonstration. Sign in as ada@example.com with the password lovelace-1843."
+          # Customers see here which assistants they let in, and disconnect them.
+          assistants: true
+
+      # Catalog team: what is for sale.
+      catalog: { artifact: catalog@1.0.0 }
+      catalog-ui: { artifact: catalog-ui@1.0.0 }
+
+      # Pricing and deals teams: what it costs today, and what the shop says about it.
+      pricing:
+        artifact: pricing@1.0.0
+        config: { taxBasisPoints: 875 }
+      deals-ui:
+        artifact: deals-ui@1.0.0
+        config:
+          standing: Free pickup at Hartwell Mission Street, usually ready within the hour.
+
+      # Inventory team: how many there are, everywhere.
+      inventory: { artifact: inventory@1.0.0 }
+      inventory-ui: { artifact: inventory-ui@1.0.0 }
+
+      # Cart team: the bag. In the shop a bag is its shopper's.
+      cart:
+        artifact: cart@1.0.0
+        config: { owner: subject }
+      cart-ui: { artifact: cart-ui@1.0.0 }
+
+      # Payments team.
+      # Cards are charged by a payment provider outside, through Stripe's API (provider.mjs
+      # stands in for Stripe). Where it is, how it is spoken to, and the name of the key it is
+      # asked with are said here and nowhere else: the origin keeps the key's value and does the
+      # asking, and the component is told neither.
+      payments:
+        artifact: payments@1.0.0
+        config:
+          outside:
+            provider:
+              url: "http://provider.localhost:8789/v1"
+              encoding: form
+              key: { $secret: payments/provider-key }
+      payments-ui: 1.0.0
+
+      # Checkout team. It knows no way of getting an order to anyone: those register with it.
+      online-checkout: 1.0.0
+      checkout-ui: 1.0.0
+
+      # Orders team. An order has a number short enough to read out at a desk: HW-21490.
+      # A shopper's phone holds their own orders, and nobody else's.
+      orders:
+        artifact: orders@1.0.0
+        config: { numbers: HW }
+      orders-ui: { artifact: orders-ui@1.0.0 }
+
+      # Shipping team: one way of getting an order to someone.
+      shipping:
+        artifact: shipping@1.0.0
+        config: { cost: 500 }
+
+      notifications: { artifact: notifications@1.0.0 }
+
+      # Service team: call for assistance. An assistant can open a call for a shopper too: it is
+      # one of the shop's tools (ADR 61).
+      assistance: 1.0.0
+
+      # AI team: Ask Hartwell, the shop's own assistant. `tools` hands it what the other teams
+      # registered with the shop, the tools appd offers any assistant over MCP. It only looks
+      # things up, as whoever asked: a tool that changes something is theirs to press (ADR 64).
+      assistant:
+        artifact: assistant@1.0.0
+        config:
+          tools: [shop.ui]
+          model: claude-opus-5-5
+          fallbacks: default
+          outside:
+            model:
+              url: "http://models.localhost:8086"
+              auth: x-api-key
+              key: { $secret: assistant/model-key }
+              headers: { anthropic-version: "2026-10-21", anthropic-beta: server-side-fallback-2026-07-01 }
+
+  store-001:
+    imports:
+      ecommerce: [catalog, pricing, inventory, inventory.reservations, orders, payments, checkout, notifications, shop.ui, look.ui, assistance, company-device]
+    components:
+      # Design system team: the shells of a store's own devices.
+      # The same shell as the shop's, under two more names. `signIn` makes them the staff's:
+      # nobody is shown another screen until they have signed in.
+      handheld:
+        artifact: shell@1.0.0
+        web: hartwell-web@1.0.0
+        embed: { when: [company-device] }
+        config: { brand: Hartwell, mark: *mark, accent: "#0b3b8c", theme: *theme, layout: narrow, tagline: Mission Street, media: http://127.0.0.1:4566/hartwell-media, signIn: sign-in }
+      register:
+        artifact: shell@1.0.0
+        web: hartwell-web@1.0.0
+        embed: { when: [company-device] }
+        config: { brand: Hartwell, mark: *mark, accent: "#0b3b8c", theme: *theme, layout: beside, tagline: Mission Street, media: http://127.0.0.1:4566/hartwell-media, signIn: sign-in }
+
+      # Login team: the same component as the shop's, here for the store's staff. A staff
+      # scope is closed: nothing in it answers anyone who has not signed in.
+      accounts:
+        artifact: accounts@1.0.0
+        config:
+          kind: staff
+          # They sign in on the store's handhelds too, with no connection, and a phone would take
+          # nine seconds over the usual 600,000.
+          rounds: 60000
+          people:
+            - { id: staff_2b90e6a17c4d83f5, login: "1001", name: Maya Ortiz, salt: d68c5906-3949-43ca-bdd3-c6637f8b1088, hash: 171344feb170f5bbb23a05823d09eb2f27b0136413cff02c5b0fe7a2fb7d6a22, keyHash: dde54a31b4a5239bec864be3c6124030d2817afb6536bef3e55756fe15514ecf }
+            - { id: staff_e85a13f0b7c9264d, login: "1002", name: Sam Whitlock, salt: 7f44cf08-e48e-4459-99ac-e801df8943a1, hash: 025caa2f5b463691792257ec9dd1e4c15738b57e69938b25e5df8c0c3839ec7d }
+      staff-sign-in-handheld:
+        artifact: staff-sign-in-handheld@1.0.0
+        config: { hint: "This is a demonstration. Badge 1001, PIN 2468." }
+      staff-sign-in-register:
+        artifact: staff-sign-in-register@1.0.0
+        config: { hint: "This is a demonstration. Badge 1001, PIN 2468." }
+
+      # Inventory team: this store's shelves, and a stock check on the staff's devices.
+      store-inventory: { artifact: store-inventory@1.0.0 }
+      stock-ui: { artifact: stock-ui@1.0.0 }
+
+      # Pickup team: buy online, collect here. It registers with the shop's checkout and
+      # orders, and puts its code on the customer's own screen.
+      store-fulfillment: { artifact: store-fulfillment@1.0.0 }
+      store-pickup:
+        artifact: store-pickup@1.0.0
+        config: { name: Hartwell Mission Street }
+      store-pickup-ui:
+        artifact: store-pickup-ui@1.0.0
+        config: { name: Hartwell Mission Street }
+
+      # Register team: the POS. Its basket is the cart team's component, one for each POS.
+      pos: { artifact: pos@1.0.0 }
+      cart: { artifact: cart@1.0.0, embed: { when: [company-device] } }
+      pos-ui: { artifact: pos-ui@1.0.0 }
+      cash-payments: { artifact: cash-payments@1.0.0 }
+      payment-terminals: { artifact: payment-terminals@1.0.0 }
+      # Receipts team: a receipt for every sale, and its code on the register for the
+      # customer's phone to keep.
+      receipts: { artifact: receipts@1.0.0 }
+      receipts-ui: { artifact: receipts-ui@1.0.0 }
+
+      # Returns team: bought anywhere, brought back here. With no connection at all, the
+      # customer's own phone says who they are and what the order was, and what is owed to
+      # them is paid when the store is back: up to `offlineLimit`, in cents, for one return.
+      returns:
+        artifact: returns@1.0.0
+        config: { offlineLimit: 20000 }
+      returns-ui: { artifact: returns-ui@1.0.0 }
+      returns-shop:
+        artifact: returns-shop@1.0.0
+        config: { name: Hartwell Mission Street }
+
+      # Store experience team: the store's side of call for assistance. A button on a product
+      # while the shopper is inside, and the calls on the staff's handhelds.
+      assistance-desk:
+        artifact: assistance-desk@1.0.0
+        embed: false
+        config: { name: Hartwell Mission Street, origin: { lat: 37.76510, lng: -122.41960 }, radius: 40 }
+
+      # Store experience team: the shop on a shopper's own phone becomes this store's while
+      # they are inside it.
+      store-guide:
+        artifact: store-guide@1.0.0
+        config:
+          name: Hartwell Mission Street
+          origin: { lat: 37.76510, lng: -122.41960 }
+          bearing: 0

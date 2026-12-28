@@ -1,0 +1,53 @@
+{
+  "name": "orders",
+  "version": "1.0.0",
+  "embed": true,
+  "warm": [
+    "/orders"
+  ],
+  "provides": {
+    "orders": {
+      "version": "1.4.0",
+      "entrypoint": "Orders",
+      "operations": {
+        "workflow": {
+          "hook": true
+        }
+      }
+    }
+  },
+  "entities": {
+    "order": {
+      "copy": "owner",
+      "owner": "order.customer.id",
+      "begin": { "when": ["company-device"] },
+      "schema": 1
+    },
+    "customer-orders": {
+      "copy": "subject",
+      "schema": 1
+    }
+  },
+  "sequences": {
+    "orders": {
+      "lease": 4000
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/orders",
+      "entrypoint": "MyOrders"
+    },
+    {
+      "method": "GET",
+      "path": "/orders/:id",
+      "entrypoint": "GetOrder"
+    },
+    {
+      "method": "POST",
+      "path": "/orders/receipts",
+      "entrypoint": "KeepReceipt"
+    }
+  ]
+}

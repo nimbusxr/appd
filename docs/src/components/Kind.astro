@@ -1,0 +1,7 @@
+---
+// The blocks that stand for one kind of page.
+import { KINDS, pile } from '../lib/blocks';
+const { box, drawn } = pile(KINDS[Astro.props.of as keyof typeof KINDS].blocks);
+---
+<svg class="kind" viewBox={box} aria-hidden="true" set:html={drawn} />
+<style>.kind { display: block; width: auto; flex: none; }</style>

@@ -1,0 +1,7 @@
+{
+  "name": "lender",
+  "version": "1.0.0",
+  "provides": { "lending": { "version": "1.0.0", "entrypoint": "Lending" } },
+  "entities": { "book": { "schema": 1, "copy": true, "begin": true } },
+  "embed": true
+}

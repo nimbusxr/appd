@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/@box-unanswered/box-unanswered/shop/steps",
+  "headers": { "idempotency-key": "box-unanswered-1" },
+  "body": { "ms": 4000 }
+}

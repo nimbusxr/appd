@@ -1,0 +1,12 @@
+{
+  "name": "kafka-brokers",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "changes": "^1.0.0" },
+  "provides": { "brokers": { "version": "1.0.0", "entrypoint": "Brokers" } },
+  "activate": "Brokers",
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/brokers", "entrypoint": "list" },
+    { "method": "GET", "path": "/clusters/:cluster/brokers/:broker", "entrypoint": "get" },
+    { "method": "PUT", "path": "/clusters/:cluster/brokers/:broker/settings", "entrypoint": "set" }
+  ]
+}

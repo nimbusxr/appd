@@ -1,0 +1,7 @@
+{
+  "name": "kafka-label-beside",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "messages": "^1.0.0" },
+  "activate": "Face",
+  "routes": [{ "method": "GET", "path": "/clusters/:cluster/orders/:order/label", "entrypoint": "Label" }]
+}

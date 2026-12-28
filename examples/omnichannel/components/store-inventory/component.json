@@ -1,0 +1,11 @@
+{
+  "name": "store-inventory",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": { "inventory": "^1.0.0" },
+  "provides": { "store.inventory": { "version": "1.0.0", "entrypoint": "StoreInventory" } },
+  "routes": [
+    { "method": "GET", "path": "/inventory/:sku", "entrypoint": "Level" },
+    { "method": "POST", "path": "/inventory/:sku/receive", "entrypoint": "Receive" }
+  ]
+}

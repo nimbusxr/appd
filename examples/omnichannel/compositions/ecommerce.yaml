@@ -1,0 +1,15 @@
+# The online store on its own.
+application: commerce
+
+compositions:
+  ecommerce:
+    components:
+      catalog: 1.0.0
+      pricing: 1.0.0
+      inventory: 1.0.0
+      cart: 1.0.0
+      payments: 1.0.0
+      orders: 1.0.0
+      shipping: 1.0.0
+      online-checkout: 1.0.0
+      notifications: 1.0.0

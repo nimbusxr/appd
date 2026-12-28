@@ -1,0 +1,29 @@
+{
+  "name": "placard",
+  "version": "1.0.0",
+  "requires": {
+    "desk.ui": "^1.0.0"
+  },
+  "activate": "Put",
+  "entities": {
+    "placard": { "schema": 1 }
+  },
+  "routes": [
+    { "method": "GET", "path": "/placards/:id", "entrypoint": "Placard" },
+    { "method": "PUT", "path": "/placards/:id", "entrypoint": "Write" },
+    { "method": "GET", "path": "/placards/all", "entrypoint": "All" },
+    { "method": "GET", "path": "/placards/:id/notes", "entrypoint": "Notes" },
+    { "method": "GET", "path": "/assistants", "entrypoint": "Assistants" },
+    { "method": "DELETE", "path": "/assistants/:id", "entrypoint": "CutOff" }
+  ],
+  "claims": {
+    "desk.ui": {
+      "screen": [
+        "home",
+        "tickets",
+        "ticket",
+        "ticket/reply"
+      ]
+    }
+  }
+}

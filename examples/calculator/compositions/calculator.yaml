@@ -1,0 +1,12 @@
+# A calculator that an app fetches once, and that does everything there from then on (../README.md).
+application: calculator
+
+compositions:
+  phone:
+    components:
+      holder: holder@1.0.0
+      calculator:
+        artifact: shell@1.0.0
+        embed: true
+        config: { brand: Calculator, home: keys }
+      keys: calculator@1.0.0

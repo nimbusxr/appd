@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ee4ca0c32520c502c5a4c9fb96a533c7f9baedfede8534a4c80c0cc2069f70a9 # confluence: a scope stops importing something and imports it again while one of its components is starting (rules.rs has it by hand)

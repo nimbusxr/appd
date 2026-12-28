@@ -1,0 +1,75 @@
+# ADR 79: The operator says which node another asks before the origin, and that one decides while the origin is out of reach
+
+Status: accepted
+
+**In the context of** people who work in one building with a device each, and lose the way out of the
+building now and then,
+**facing** that every device then decided for itself although they could still reach each other, so
+that two people were given the same job, and that the machine in the building was only a peer that
+counts could be exchanged with,
+**we decided for** an ordered list the operator gives a node, of the nodes it asks first:
+
+```sh
+curl -X PUT :8790/_edge/nodes/handheld-7 -d '{"origin":"https://…","app":"…","scopes":["reno"],"first":["http://10.0.4.2:8791/_mesh/reno-box"]}'
+```
+
+It asks the first of them that answers, then the origin, and decides by itself only where nobody
+answers. The one that is asked passes everything on while it reaches the origin, and answers by
+itself, for all of them, while it does not,
+**and neglected** letting devices find each other and vote (devices come and go, and most of them
+leaving would stop the rest), and an address in the building that looks like the origin (it would
+need the origin's certificate and key, and to be trusted with what only the origin may say),
+**to achieve** one place that decides for whoever can reach it,
+**accepting** that the list is the operator's to get right, that the machine is one holder of what it
+decided until the origin or whoever asked has it too, and that two machines that cannot see each other
+both decide,
+**because** a device already knows how to be decided for (it passes on and keeps a copy) and how to
+decide (it runs what is embedded): the only new thing is whom it asks.
+
+## Detail
+
+- `first` is a word about order, not about a place. appd does not know what a building is.
+- **Who is believed.** Both have to be enrolled by the operator for a scope they share, by the list the
+  origin signed. So a node has to have reached the origin once before it asks another.
+- **What goes between them** is signed by whoever asks and sealed for the one it is for, and the answer
+  is sealed for whoever asked, with what already seals requests for the origin (`framework/core/src/seal.rs`).
+  Each message is answered once, and one that was refused stays refused: what is said is said for one
+  start of the node and one list of the nodes it knows. No certificate has to be put into a building.
+- **Who asks stays who asks.** The request carries the handheld's own signature all the way to the
+  origin, conditions are answered for the handheld, and so are the numbers and ids it was promised:
+  the machine, the handheld and the origin come to the same ones.
+- **Two holders.** What a machine decided by itself is kept by it and by whoever asked. If it breaks
+  for good, they give it to the next machine or to the origin; its id makes it one change.
+- **Both did it.** The machine does what it is asked and its answer is lost, or takes longer than
+  whoever asked waits (eight seconds). A handheld cannot tell that from a machine that never heard
+  it, and does it as well. A record with one authority comes to the same, because the request has one
+  id. A counter that is settled by merge would not: each node adds to its own part of it, and the two
+  parts are summed. So a request carries whose count of it stands (`counted`, signed with what it was
+  given), and keeps how much this node had added. Whoever is handed a request it did itself says that
+  its own stands, and sends what it wrote; the origin says so of the first it heard. The other takes
+  its own back. Where the machine and the origin say different things, the origin's word is the last,
+  and what was taken back stands again. Until two that did the same have reached each other, or the
+  origin, each counts it: the number is one too many for that long.
+- **Whoever asks says how long the answer may take.** What a node says to another carries it, sealed with
+  the rest: `"within": [60000, 15000]`, in milliseconds, for the whole answer and for how long the origin
+  may say nothing of it. Whoever asked waits four seconds longer than the first of the two. The node that
+  passes the question on goes by that and by nothing else, whatever the question is, so it has given up,
+  and can say so or answer by itself, while whoever asked still listens. Otherwise a machine that waits for
+  a silent origin is taken for one that is gone, and whoever asked decides beside it. A node of an
+  earlier version says nothing of this: it is waited for as before, 60 seconds. One that is told and
+  does not know it passes over it. Nobody is waited for longer than those 60 seconds, whatever they say.
+  A machine that asks a third one first, and the origin after it, has the same time for both together: it
+  goes by what is left, and tells the third one four seconds less than that. That is so for what nodes ask
+  by themselves. What a person asks has four seconds at every machine, which cannot be shared out like
+  that: through two machines in a row, the second of them silent, it takes up to twelve seconds, and the
+  handheld waits eight. Nothing that is set up here has two in a row. The figures are in
+  `framework/edge/src/waits.rs`.
+- **What was done where nothing answered** is handed to the machine when it is in reach again, done
+  there too, and kept as it came for the origin to decide.
+- An edge server listens for other nodes at a port of its own, and answers nothing else there (ADR 87).
+- **One node may have several machines** that confirm nothing before a second one has it (ADR 87). Each
+  has an address of its own in the list. While another machine takes the node over they say that it
+  changes hands, and a change waits for that.
+- A single machine has no second holder: what is asked on a screen it serves itself is only there until
+  the origin has it.
+- `acceptance/features/appd/offline/first.feature` holds this.

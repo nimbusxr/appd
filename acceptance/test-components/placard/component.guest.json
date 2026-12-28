@@ -1,0 +1,8 @@
+{
+  "name": "guest",
+  "version": "1.0.0",
+  "requires": {
+    "desk.ui": "^1.0.0"
+  },
+  "activate": "Put"
+}

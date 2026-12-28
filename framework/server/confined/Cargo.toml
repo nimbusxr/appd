@@ -1,0 +1,13 @@
+[package]
+name = "appd-confined"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Starts a program with only the files and the system calls it needs (ADR 90)."
+
+[[bin]]
+name = "appd-confined"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

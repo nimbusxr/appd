@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/replacement-inflight/ecommerce/payments",
+  "body": {
+    "id": "pay-slow",
+    "amount": 4200,
+    "token": "tok_slow"
+  }
+}

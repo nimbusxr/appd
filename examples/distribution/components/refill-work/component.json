@@ -1,0 +1,9 @@
+{
+  "name": "refill-work",
+  "version": "1.0.0",
+  "when": ["lift-certified"],
+  "embed": { "when": ["company-device"] },
+  "requires": { "stock": "^1.0.0", "refill": "^1.0.0", "work": "^1.0.0" },
+  "activate": "Register",
+  "claims": { "work": { "kind": ["refill"] } }
+}

@@ -1,0 +1,57 @@
+# What stands around appd while scenarios run, as the systems of other people and of an operator do in production. A run of
+# axx starts all of it as one service (axx.yaml) and takes it away afterwards. By hand: `docker compose up --wait` here, and
+# `docker compose down -v` when done. The origin it leads to, on 8787, may be any: `appd serve`, or the simulated cloud.
+name: appd-acceptance
+
+# The bucket with the shop's photos (media, photos).
+include: [../examples/omnichannel/compose.yaml]
+
+x-soon: &soon { interval: 1h, start_period: 2m, start_interval: 200ms }
+# Whoever leads to the origin finds it on this machine.
+x-to-origin: &to-origin { extra_hosts: ["host.docker.internal:host-gateway"], stop_grace_period: 1s }
+x-program: &program { image: "node:26-alpine", init: true, volumes: ["..:/appd:ro"], working_dir: /appd/acceptance }
+
+services:
+  # HTTPS in front of the origin.
+  https:
+    <<: *to-origin
+    image: haproxy:3.2-alpine
+    volumes: ["./https.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro", "./keys/origin.pem:/keys/origin.pem:ro", "./keys/origin.key.pem:/keys/origin.pem.key:ro"]
+    ports: ["127.0.0.1:8443:8443"]
+    healthcheck: { <<: *soon, test: [CMD, nc, -z, 127.0.0.1, "8443"] }
+  # Lines that fail: what an app or a page reaches the origin through, one way in for each scenario that cuts it or slows it down
+  # (Toxiproxy), which lets a connection go away as a phone's does.
+  wire:
+    <<: *to-origin
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    command: [-host=0.0.0.0, -config=/wire.json]
+    volumes: ["./wire.json:/wire.json:ro"]
+    ports: ["127.0.0.1:8474:8474", "127.0.0.1:8783-8784:8783-8784", "127.0.0.1:8801-8806:8801-8806"]
+    healthcheck: { <<: *soon, test: [CMD, /toxiproxy-cli, list] }
+  # A model, as an assistant sees one, a library's catalogue that somebody else runs, and the assistant that stands in for Claude: axx's
+  # mock (WireMock), which answers from models/mappings. No real model is asked, ever.
+  models:
+    image: ghcr.io/nimbusxr/axx-wiremock:0.8.2026120301
+    volumes: ["./models:/home/wiremock"]
+    ports: ["127.0.0.1:8086:8080"]
+    healthcheck: *soon
+    stop_grace_period: 1s
+  # A payment provider and a carrier, as a shop sees them: systems that somebody else runs, with books of their own. It loses answers and keeps
+  # people waiting for the cards that ask for it.
+  provider:
+    <<: *program
+    command: [node, ../examples/omnichannel/provider.mjs, --host, 0.0.0.0]
+    ports: ["127.0.0.1:8789:8789"]
+    healthcheck: { <<: *soon, test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8789/_health"] }
+  # An operator, who signs what scenarios ask of the management API. It is there last: once it answers, all of this does.
+  operator:
+    <<: [*program, *to-origin]
+    command: [node, operator.mjs, --host, 0.0.0.0, --through, host.docker.internal]
+    ports: ["127.0.0.1:8785:8785"]
+    healthcheck: { <<: *soon, test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8785/_operator"] }
+    depends_on:
+      https: { condition: service_healthy }
+      wire: { condition: service_healthy }
+      models: { condition: service_healthy }
+      provider: { condition: service_healthy }
+      photos: { condition: service_completed_successfully }

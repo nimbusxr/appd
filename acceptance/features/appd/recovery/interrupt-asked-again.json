@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/once-again/shop/steps",
+  "headers": { "idempotency-key": "once-again-1" },
+  "body": { "ms": 4000 }
+}

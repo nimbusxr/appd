@@ -1,0 +1,1 @@
+{ "fulfillment": "shipping", "payment": { "method": "card", "token": "tok_visa" } }

@@ -1,0 +1,11 @@
+{
+  "name": "tally-assemblyscript",
+  "version": "1.0.0",
+  "embed": true,
+  "entities": { "tally": { "copy": true, "schema": 1 } },
+  "routes": [
+    { "method": "POST", "path": "/tally/:id", "entrypoint": "Add" },
+    { "method": "GET", "path": "/tally/:id", "entrypoint": "Get" }
+  ],
+  "build": { "command": "npx --yes --package=assemblyscript@0.28.21 asc tally.ts -O --runtime incremental -o $OUT" }
+}

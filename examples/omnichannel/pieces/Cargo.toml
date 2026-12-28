@@ -1,0 +1,9 @@
+[package]
+name = "hartwell-pieces"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+appd = { workspace = true }
+appd-pieces = { path = "../../../starters/pieces" }

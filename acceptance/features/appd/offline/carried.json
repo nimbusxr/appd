@@ -1,0 +1,8 @@
+[
+  {"id": "2f6c1d80-4b7e-4a13-9c52-7e0d3b8a6f01", "wrong": "an address nobody can read", "method": "PUT", "path": "/mesh-carried/main/%zz", "body": {"on": false}},
+  {"id": "2f6c1d80-4b7e-4a13-9c52-7e0d3b8a6f02", "wrong": "no address at all", "method": "PUT", "path": "http://[", "body": {"on": false}},
+  {"id": "2f6c1d80-4b7e-4a13-9c52-7e0d3b8a6f03", "wrong": "a method there is not", "method": "NO METHOD", "path": "/mesh-carried/main/door", "body": {"on": false}},
+  {"id": "2f6c1d80-4b7e-4a13-9c52-7e0d3b8a6f04", "wrong": "a header there cannot be", "method": "PUT", "path": "/mesh-carried/main/door", "body": {"on": false}, "headers": {"no header": "x"}},
+  {"id": "2f6c1d80-4b7e-4a13-9c52-7e0d3b8a6f05", "wrong": "no key to seal its answer with", "method": "PUT", "path": "/mesh-carried/main/door", "body": {"on": false}, "under": {"none": true}},
+  {"id": "2f6c1d80-4b7e-4a13-9c52-7e0d3b8a6f06", "method": "PUT", "path": "/mesh-carried/main/door", "body": {"on": true}}
+]

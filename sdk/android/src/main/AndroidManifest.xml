@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether there is a connection at all: where there is none, whoever presses something hears so at once. Nobody is asked for this. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- To ask whether whoever holds the device is its owner (`Owner`): without it Android ends the app that asks. Nobody is asked for this either. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- An application is talked to over HTTPS. What is not, the build writes down (build.gradle.kts). -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

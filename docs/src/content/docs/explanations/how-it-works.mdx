@@ -1,0 +1,68 @@
+---
+title: How appd works
+description: Components, the composition, records, releases, and what happens without a connection, on one page.
+video:
+  name: change-while-it-runs
+  title: Change it while people use it
+  shows: Maya rates a book in the library and begins a note. Meanwhile one team releases another look for the covers, and a second team adds its part to the page and takes it out again. The page is not loaded again. Her stars and her note stay where they were, and she sends them.
+---
+
+import HowItWorks from '../../../components/HowItWorks.astro';
+
+An application in appd is a set of components, and a list that says which. A component is what a team builds and releases. The application is what people use. appd stands in between: it works out what can run, connects it, and carries each request to whoever answers it.
+
+The drawing shows the library of the [tutorial](/tutorials/first-app/).
+
+<HowItWorks />
+
+## A component
+
+A component is a manifest and a WebAssembly module. The manifest says what it needs, what it offers, which addresses it answers and which kinds of record it keeps. appd goes by that alone when it decides what can run, and it never has to run any code to find out.
+
+The code can do little by itself. It gets a question in JSON and gives an answer in JSON. It has no files, no network and no clock of its own: it asks appd, through five functions. If it needs a system somewhere else, the composition says which one and where. This is why the same module runs on a server, on a phone and in a browser.
+
+## The composition
+
+The composition lists the components of an application, with the version and the settings of each. It has one or more *scopes*: parts with components of their own, such as the branches of a library. A component finds what it needs in its own scope, unless the composition says where else.
+
+From this the *engine* works out what to do. A component starts when everything it requires is there. What it can do without, it lists as [`optional`](/references/manifest/#optional): where nobody offers that, it starts all the same. It stops when something it requires goes, and it stops before what it depends on does. A release by which that would happen to a component that runs is [refused](/guides/rollout/#what-a-release-may-not-stop), unless you say that it may stop. While it starts, a component may add to what others offer: a rule, a panel on a screen, a way to pay. appd writes down whose each addition is, and takes it away when its component goes, whatever the reason. A component has no code for cleaning up after itself.
+
+So what runs depends only on what the composition says now, and not on the order in which things were installed, replaced and removed before.
+
+## A request
+
+An address begins with the application and the scope: `/library/main/loans`. The front finds out who is asking, once, and every component on the way is told the same. Then it hands the request to the component that has the address. That component can call others it requires, and its own records. One that puts much together can also ask itself for each part: appd remembers what each part came to, so where one has changed, only that one is made again.
+
+An answer can also go on. The component says where it left off, and appd asks it again from there as soon as something has changed that the answer was made of. [Telling people as it happens](/guides/live/) shows how.
+
+Who is asking is said by a component too, one that provides `identity`. appd has no accounts of its own.
+
+## Records
+
+What a component stores belongs to a record: one loan, one hold. Each record is an object with its own storage, and handles one request at a time, so two people cannot borrow the same copy in the same moment. Only the component that keeps this kind of record reads or changes it. All others have to ask that component.
+
+What has to happen after a record was changed, with nobody waiting for it, is said in the manifest too. appd then runs the component for that record, and again until it succeeds, also if a machine dies in between. [What happens after a change](/guides/after/) has an example.
+
+A record stays when the component is replaced or removed. A new version says in its manifest which older forms it can read, and appd refuses one that could not read what is there.
+
+What gets a record of its own is the first decision about a component. [Choosing your records](/guides/records/) helps with it.
+
+## A release
+
+A published version never changes, but under `appd dev`, where you are still writing it. To release, you publish a new one and name it in the composition, or tell appd with one command. The requests that are under way have ten seconds to finish with the version they began with.
+
+A new version can also run beside the old one, for one in ten people, say, or for a list of them. Each person stays on one side through everything they do. Then you make it the version for everybody, or take it away. [Releasing to some people first](/guides/rollout/) does this step by step.
+
+## Without a connection
+
+A component's manifest may say that it can be *embedded*: copied to a device, to a server in a building, or into a browser. The device then has the component, and copies of the records it is allowed to hold. While the connection is there, the origin (the servers where the application is at home) answers. When it is gone, the device answers by itself, with the same code.
+
+What was done meanwhile is a proposal. When the connection is back, the device sends it, and the origin runs it again and decides. Most of the time nothing is different. When something is, because somebody else got the last copy, the person is told, and the case is kept for somebody to look at. In [Working without a connection](/guides/offline/) you can watch that happen.
+
+## Screens
+
+Components decide what is on a screen too. They draw it out of building blocks, such as rows, text, pictures and fields, and send that as JSON. An app knows the blocks and nothing else: in a browser it makes elements of them, on an iPhone SwiftUI, on an Android phone Compose, in Flutter widgets, and in React Native the views of either phone. So a component can bring a screen or a part of one with it, and every app shows it without a new version. [Your first screens](/tutorials/screens/) builds one.
+
+## What it is built on
+
+appd runs inside [workerd](https://github.com/cloudflare/workerd), an open-source server that Cloudflare publishes. It runs on your own machines, and needs none of Cloudflare's services and no account with them. A record is one of workerd's Durable Objects. On one machine, `appd serve` keeps everything in a folder. In production there are several machines, and an S3-compatible bucket of your own has what was stored and what was released. The engine and the rules are written in Rust, and a device runs the same ones.

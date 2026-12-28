@@ -1,0 +1,26 @@
+{
+  "name": "stock-ui",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": {
+    "inventory": "^1.0.0",
+    "catalog": "^1.1.0",
+    "handheld.ui": "^1.0.0",
+    "register.ui": "^1.0.0"
+  },
+  "activate": "Face",
+  "claims": {
+    "handheld.ui": {
+      "screen": [
+        "stock-check",
+        "stock"
+      ]
+    },
+    "register.ui": {
+      "screen": [
+        "stock-check",
+        "stock"
+      ]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "cash-payments",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "pos": "^1.0.0", "payments": "^1.0.0" },
+  "activate": "Cash"
+}

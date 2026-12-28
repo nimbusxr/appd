@@ -1,0 +1,9 @@
+{
+  "name": "merged-cloakroom",
+  "version": "1.0.0",
+  "embed": true,
+  "entities": {
+    "box": { "schema": 1, "copy": true, "merge": { "*": "last" }, "keep": "3s" }
+  },
+  "routes": [{ "method": "GET", "path": "/cloakroom/:kind/:id", "entrypoint": "Look" }]
+}

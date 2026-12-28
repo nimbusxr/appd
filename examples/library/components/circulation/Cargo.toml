@@ -1,0 +1,16 @@
+[package]
+name = "circulation"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+appd = { workspace = true }
+pieces = { workspace = true }
+
+[features]
+# Version 1.1.0: what is pressed to lend a book says how many copies there are (component.copies.json).
+copies = []

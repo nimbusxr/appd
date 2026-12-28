@@ -1,0 +1,6 @@
+{
+  "name": "kafka-web",
+  "version": "1.0.0",
+  "description": "What the console for Kafka looks like in a browser",
+  "build": "rm -rf dist && mkdir dist && cp index.html dist/ && esbuild app.tsx --bundle --minify --format=esm --target=es2022 --jsx=automatic --define:process.env.NODE_ENV='\"production\"' --outdir=dist --log-level=warning"
+}

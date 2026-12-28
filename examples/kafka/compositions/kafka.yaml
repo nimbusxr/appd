@@ -1,0 +1,83 @@
+# A console for Kafka. Which clusters there are is said here, and nowhere else: where each of them is (`outside`, which no component is told), and what
+# people call it (`clusters`).
+application: kafka
+
+compositions:
+  main:
+    components:
+      cluster:
+        artifact: kafka-cluster@1.0.0
+        config:
+          clusters:
+            local: { title: Local, stage: development, schemas: local-schemas, connect: { main: local-connect } }
+            staging: { title: Staging, stage: staging, readOnly: true }
+          outside:
+            # Its brokers name each other, and may be connected to where they say they are.
+            local: &local { tcp: ["127.0.0.1:19092", "127.0.0.1:19093"], hosts: ["127.0.0.1:19092", "127.0.0.1:19093", "127.0.0.1:19094"] }
+            # Its Schema Registry, and Kafka Connect.
+            local-schemas: { url: "http://127.0.0.1:18081" }
+            local-connect: { url: "http://127.0.0.1:18083" }
+            # Nobody is there: to see what is shown then.
+            staging: &staging { tcp: "127.0.0.1:19099" }
+      changes: kafka-changes@1.0.0
+      # Rules about changes, each installed by whoever is responsible for what it is about.
+      payments-stay:
+        artifact: kafka-protects@1.0.0
+        config: { what: [topics.delete, topics.empty], on: ["payments.*"], team: Payments, says: Topics of payments are emptied and deleted by the payments team only }
+      brokers: kafka-brokers@1.0.0
+      topics:
+        artifact: kafka-topics@1.0.0
+        # Whose each topic is, by how its name begins.
+        config: { owners: { "orders.*": orders, "payments.*": payments, "warehouse.*": warehouse, "shipping.*": shipping, "returns.*": returns, "web.*": web, "catalog.*": catalog, "customers.*": customers } }
+      # Looks at every cluster once a minute. From when on something is worth a look is in minutes.
+      watch:
+        artifact: kafka-watch@1.0.0
+        config: { attention: { stuck: 5, late: 10, loses: 1440, failed: ["*.dlt", "*.dlq", "*-dlq"] } }
+      acls: kafka-acls@1.0.0
+      groups: kafka-groups@1.0.0
+      # Messages somebody could not handle. Where this company's own programs write down why.
+      failed:
+        artifact: kafka-failed@1.0.0
+        config: { topics: ["*.dlt", "*.dlq", "*-dlq"], headers: { why: [error], topic: [original-topic] } }
+      where: kafka-where@1.0.0
+      schemas: kafka-schemas@1.0.0
+      connectors: kafka-connectors@1.0.0
+      messages:
+        artifact: kafka-messages@1.0.0
+        limits: { steps: 20000, memory: 256 }
+        config: { outside: { local: *local, staging: *staging } }
+
+      # What somebody looks at: a shell, and on it the screens of each team. How they look is `web/`. It is of no use without the clusters, so no device has a copy.
+      console:
+        artifact: shell@1.0.0
+        embed: false
+        web: kafka-web@1.0.0
+        config: { brand: Level, home: clusters, releases: true }
+      clusters-screen: kafka-clusters-screen@1.0.0
+      attention-screen: kafka-attention-screen@1.0.0
+      brokers-screen: kafka-brokers-screen@1.0.0
+      acls-screen: kafka-acls-screen@1.0.0
+      topics-screen: kafka-topics-screen@1.0.0
+      messages-screen:
+        artifact: kafka-messages-screen@1.0.0
+        config: { releases: true }
+      groups-screen: kafka-groups-screen@1.0.0
+      failed-screen: kafka-failed-screen@1.0.0
+      where-screen: kafka-where-screen@1.0.0
+      schemas-screen: kafka-schemas-screen@1.0.0
+      connectors-screen: kafka-connectors-screen@1.0.0
+      changes-screen: kafka-changes-screen@1.0.0
+      # Shows whose each part of a screen is, to whoever asks. Where one asks a team is said here.
+      teams:
+        artifact: kafka-teams@1.0.0
+        config: { ask: { Payments: "#payments", Support: "#support", Shipping: "#shipping" } }
+
+      # What other teams put on the console, each its own. Any of them can go, or come, while people look at it.
+      payment-beside: kafka-payment-beside@1.2.0
+      label-beside: kafka-label-beside@1.0.0
+      order-story: kafka-order-story@1.1.0
+      shipping-notes:
+        artifact: kafka-shipping-notes@1.0.0
+        config:
+          notes:
+            shipping.labels: { title: Goes to 24 partitions on Monday, text: "Before you add a consumer, ask us: the order of labels for one address will change.", sign: warn }

@@ -1,0 +1,7 @@
+.dart_tool/
+build/
+pubspec.lock
+.flutter-plugins-dependencies
+# What build.sh makes.
+/ios/native/
+/android/native/

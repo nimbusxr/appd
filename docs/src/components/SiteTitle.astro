@@ -1,0 +1,12 @@
+---
+import Mark from './Mark.astro';
+const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+---
+<div class="brand"><a href={siteTitleHref} class="site-title"><Mark /><span translate="no">{siteTitle}</span></a><span class="beta">beta</span></div>
+<style>
+	.brand { display: flex; align-items: center; gap: 0.45rem; }
+	.site-title { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--sl-color-white); font-size: 1.65rem; font-weight: 600; letter-spacing: -0.045em; line-height: 1; text-decoration: none; }
+	.site-title :global(.mark) { height: 2.1rem; }
+	.site-title span { padding-bottom: 0.14em; }
+	.beta { padding: 0.18em 0.45em; background: var(--blue-left); color: var(--on-blue); font-size: 0.55rem; font-weight: 700; letter-spacing: 0.06em; line-height: 1.2; text-transform: uppercase; }
+</style>

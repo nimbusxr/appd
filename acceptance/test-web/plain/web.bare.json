@@ -1,0 +1,6 @@
+{
+  "name": "bare-web",
+  "version": "1.0.0",
+  "description": "The same, for a browser that is always connected: it carries nothing of the application",
+  "build": "rm -rf dist && mkdir dist && cp index.html dist/ && esbuild app.ts --bundle --minify --format=esm --target=es2022 --outdir=dist --log-level=warning"
+}

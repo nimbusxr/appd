@@ -1,0 +1,35 @@
+{
+  "says": "What a condition says of a value on the screen, `it`: it holds for each of `holds`, and for none of `not`. Where there is no value, that is `null`. `across` is whose value that is, where there are several panels on a screen, `loan` and `desk`: what each component says it `begins` with, what was `put` by which panel under which name, one after another, and what each of them `sees` there then, which is what a condition goes by, what a text says and what a request takes along. A panel that comes `late` is drawn only after that. The tests of every SDK that draws go through them.",
+  "cases": [
+    { "name": "a text", "condition": {"$value": "it", "equals": "middle"}, "holds": ["middle"], "not": ["lowest", "", null, true, 0] },
+    { "name": "no text", "condition": {"$value": "it", "equals": ""}, "holds": [""], "not": ["middle", null, false, 0] },
+    { "name": "a number", "condition": {"$value": "it", "equals": 2}, "holds": [2, 2.0], "not": [3, "2", true, null] },
+    { "name": "nought", "condition": {"$value": "it", "equals": 0}, "holds": [0], "not": [1, "0", "", false, null] },
+    { "name": "yes", "condition": {"$value": "it", "equals": true}, "holds": [true], "not": [false, 1, "true", null] },
+    { "name": "no", "condition": {"$value": "it", "equals": false}, "holds": [false], "not": [true, 0, "", null] },
+    { "name": "so much, or more", "condition": {"$value": "it", "atLeast": 1}, "holds": [1, 1.5, 7], "not": [0.9, 0, -3, null] },
+    { "name": "nought, or more", "condition": {"$value": "it", "atLeast": 0}, "holds": [0, 3], "not": [-1, null] },
+    { "name": "less than that", "condition": {"$value": "it", "below": 1}, "holds": [0, 0.9, -4], "not": [1, 2, null] },
+    { "name": "from there to here", "condition": {"$value": "it", "atLeast": 1, "below": 3}, "holds": [1, 2.9], "not": [0.9, 3, null] },
+    { "name": "only a number is more or less than another", "condition": {"$value": "it", "atLeast": 0, "below": 9}, "holds": [7], "not": ["7", "", true, false, null] },
+    { "name": "two that can both be so", "condition": {"$value": "it", "equals": 2, "below": 3}, "holds": [2], "not": [1, 3, null] },
+    { "name": "two that cannot both be so", "condition": {"$value": "it", "equals": 2, "atLeast": 3}, "holds": [], "not": [2, 3, 4, null] },
+    { "name": "nothing to compare it with", "condition": {"$value": "it"}, "holds": [], "not": ["middle", "", true, false, 1, 0, null] },
+    { "name": "null to compare it with, which is as if nothing was said", "condition": {"$value": "it", "equals": null, "atLeast": null}, "holds": [], "not": ["middle", "", true, false, 1, 0, null] },
+    { "name": "a text where a number belongs, which says nothing", "condition": {"$value": "it", "atLeast": "1"}, "holds": [], "not": [1, 2, "1", "2", null] }
+  ],
+  "across": [
+    { "name": "what another panel has", "put": [["loan", "back", "yes"]], "sees": [["loan", "back", "yes"], ["desk", "loan/back", "yes"]] },
+    { "name": "a panel's own name is nobody else's", "put": [["loan", "back", "yes"]], "sees": [["desk", "back", null], ["desk", "desk/back", null]] },
+    { "name": "two panels with the same name", "put": [["loan", "back", 1], ["desk", "back", 2]], "sees": [["loan", "back", 1], ["loan", "desk/back", 2], ["desk", "back", 2], ["desk", "loan/back", 1]] },
+    { "name": "put from another panel", "put": [["desk", "loan/back", "yes"]], "sees": [["loan", "back", "yes"], ["desk", "loan/back", "yes"], ["desk", "back", null]] },
+    { "name": "its own, by its whole name", "put": [["loan", "loan/back", "yes"]], "sees": [["loan", "back", "yes"], ["loan", "loan/back", "yes"], ["desk", "loan/back", "yes"]] },
+    { "name": "the last one counts, whoever it was", "put": [["loan", "back", "a"], ["desk", "loan/back", "b"], ["loan", "back", "c"]], "sees": [["loan", "back", "c"], ["desk", "loan/back", "c"]] },
+    { "name": "nobody put anything there", "put": [], "sees": [["desk", "loan/back", null]] },
+    { "name": "a panel that is not there", "put": [["desk", "gone/back", "yes"]], "sees": [["desk", "gone/back", "yes"], ["loan", "gone/back", "yes"], ["loan", "back", null]] },
+    { "name": "no text is one, in another panel too", "begins": { "loan": { "back": "" } }, "put": [], "sees": [["loan", "back", ""], ["desk", "loan/back", ""]] },
+    { "name": "something in the place of what its component said", "begins": { "loan": { "back": "" } }, "put": [["desk", "loan/back", "yes"]], "sees": [["loan", "back", "yes"], ["desk", "loan/back", "yes"]] },
+    { "name": "whoever comes late sees what is there", "late": "desk", "put": [["loan", "back", "yes"]], "sees": [["desk", "loan/back", "yes"]] },
+    { "name": "whoever comes late finds what was put there for them", "late": "loan", "begins": { "loan": { "back": "" } }, "put": [["desk", "loan/back", "yes"]], "sees": [["loan", "back", "yes"], ["desk", "loan/back", "yes"]] }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "staff-sign-in-office",
+  "version": "1.0.0",
+  "build": { "features": ["office"] },
+  "requires": { "office.ui": "^1.0.0", "identity": "^1.0.0" },
+  "optional": { "look.ui": "*" },
+  "activate": "Face",
+  "claims": { "office.ui": { "screen": ["account", "sign-in"] } }
+}

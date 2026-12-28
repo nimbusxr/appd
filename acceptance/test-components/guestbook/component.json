@@ -1,0 +1,17 @@
+{
+  "name": "guestbook",
+  "version": "1.0.0",
+  "requires": { "desk.ui": "^1.0.0" },
+  "activate": "Put",
+  "entities": { "guestbook": { "schema": 1 } },
+  "routes": [
+    { "method": "GET", "path": "/book", "entrypoint": "Book" },
+    { "method": "GET", "path": "/lines", "entrypoint": "Find" },
+    { "method": "QUERY", "path": "/lines", "entrypoint": "Check" },
+    { "method": "POST", "path": "/lines", "entrypoint": "Sign" },
+    { "method": "DELETE", "path": "/lines/:n", "entrypoint": "Strike" },
+    { "method": "POST", "path": "/letters", "entrypoint": "Letter" },
+    { "method": "POST", "path": "/in", "entrypoint": "In" }
+  ],
+  "claims": { "desk.ui": { "screen": ["home", "line"] } }
+}

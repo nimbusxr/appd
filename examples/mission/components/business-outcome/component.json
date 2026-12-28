@@ -1,0 +1,11 @@
+{
+  "name": "business-outcome",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "office.ui": "^1.0.0", "outcomes": "^1.0.0" },
+  "entities": { "$name": { "schema": 1, "copy": { "when": ["company-device"] } } },
+  "warm": ["/$name/kept"],
+  "routes": [{ "method": "GET", "path": "/$name/kept", "entrypoint": "Kept" }],
+  "activate": "Face",
+  "claims": { "office.ui": { "screen": ["business/$name"] } }
+}

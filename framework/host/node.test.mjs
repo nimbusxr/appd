@@ -1,0 +1,122 @@
+// The module that a browser and an edge server run (framework/edge/src/inside), whole, and an origin that is made up:
+// node --test framework/host/node.test.mjs
+//
+// It has one thread, and a call that waits for an answer is put aside while others go on. What the node's own program
+// (framework/edge/src/node.rs has its tests) may hold while it waits, this may not: it would be held for all of them, so it ends there.
+import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { afterEach, test } from "node:test";
+import { nodeInside } from "../cli/build.mjs";
+import { start } from "../edge/src/inside/module.ts";
+import { load, stored } from "./test-object.mjs";
+
+const module = new WebAssembly.Module(await nodeInside()), encode = (it) => new TextEncoder().encode(JSON.stringify(it)), none = new Uint8Array(0);
+const real = performance.now.bind(performance);
+afterEach(() => { performance.now = real; });
+/** So much later, for the module as well. */
+const later = (ms) => { const from = performance.now.bind(performance); performance.now = () => from() + ms; };
+const idle = async () => { for (let i = 0; i < 5; i++) await new Promise((on) => setImmediate(on)); };
+
+/** An origin with one application, in which nothing is installed yet: what a node asks it, and how long it waits for each. */
+function origin() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519"), key = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
+  const payload = JSON.stringify({ app: "library", scopes: ["main"], generation: 1, snapshot: { episodes: {}, routes: {}, tables: {}, splits: {} }, held: {}, artifacts: [], nodes: [], listed: "" });
+  const signature = sign(null, Buffer.from(`appd-bundle\n${createHash("sha256").update(payload).digest("hex")}`), privateKey).toString("base64");
+  const it = { asked: [], held: null, lets: null };
+  const says = { bundle: (asked) => asked.have === 1 ? { current: true } : { payload, key, signature }, replica: () => ({ generation: 1, entities: [] }) };
+  it.fetch = async ({ url }, body, whole, silent) => {
+    const what = new URL(url).pathname.split("/").at(-1);
+    it.asked.push({ what, whole, silent });
+    if (it.held === what) { it.held = null; return new Promise((on) => { it.lets = on; }); }
+    await idle();
+    const answer = says[what]?.(JSON.parse(new TextDecoder().decode(body) || "{}"));
+    return { status: answer ? 200 : 404, headers: [["x-appd", "1"], ["content-type", "application/json"]], body: encode(answer ?? {}) };
+  };
+  return it;
+}
+async function opened(at) {
+  const said = [], cannot = () => { throw new Error("nothing runs here"); };
+  const node = await start(module, { name: "desk", server: true, app: "library", origin: "https://library.example", scopes: ["main"] }, none,
+    { apart: true, compile: cannot, forget: cannot, run: cannot, fetch: at.fetch, log: (line) => said.push(line) }, (why) => said.push(`ended: ${why}`));
+  const status = async () => JSON.parse(new TextDecoder().decode((await node.control("GET", null, none)).body));
+  return { node, said, status };
+}
+
+test("a node asks for what it runs and for its copies, one after the other, and nothing it holds is held while it waits", async () => {
+  const at = origin(), { node, said, status } = await opened(at);
+  await node.tick();
+  assert.deepEqual(at.asked.map(({ what }) => what), ["bundle", "enrolment", "replica"]);
+  // It had nothing to run, and nothing else to do than to wait for that. From then on what says nothing is given up sooner.
+  assert.deepEqual(at.asked.map(({ whole, silent }) => [whole, silent]), [[60_000, 60_000], [10_000, 10_000], [60_000, 15_000]]);
+  assert.deepEqual([said, (await status()).generation, (await status()).problem], [[], 1, null]);
+  await node.control("POST", "sync", none);
+  assert.deepEqual(at.asked.filter(({ what }) => what === "bundle").map(({ silent }) => silent), [60_000, 15_000]);
+});
+
+test("an answer that is late is named, and one that never comes keeps the node from nothing afterwards", async () => {
+  for (const [what, words] of [["bundle", "which components run here"], ["replica", "the copies kept here"]]) {
+    const at = origin(), { node, said, status } = await opened(at);
+    await node.tick();
+    at.held = what; const round = node.control("POST", "sync", none);
+    while (!at.lets) await idle();
+    assert.equal((await status()).problem, null);
+    later(7_000);
+    assert.deepEqual([(await status()).link, (await status()).problem], ["up", `the origin has not answered for 7 s: ${words}`]);
+    at.lets({ lost: "nothing came for 15 s", sent: true }); await round;
+    assert.equal((await status()).problem, "the origin could not be reached: nothing came for 15 s");
+    assert.deepEqual(said, [`[desk] waited 7 s for an answer of the origin: ${words}`]);
+    await node.control("POST", "sync", none);
+    assert.deepEqual([(await status()).link, (await status()).problem], ["up", null]);
+  }
+});
+
+test("whoever asks a server whose node says nothing is told to ask again, and where there is no store the node is waited for", async () => {
+  const { default: server } = await load("server.ts"), never = () => new Promise(() => {}), after = (ms, it) => new Promise((on) => setTimeout(on, ms, it));
+  const asks = async (node, READY) => {
+    const said = await server.fetch(new Request("http://127.0.0.1:8790/library/main/loans", { headers: { host: "127.0.0.1:8790" } }), { READY, NODES: { idFromName: (name) => name, get: () => node } });
+    return [said.status, said.headers.get("retry-after"), await said.json()];
+  };
+  assert.deepEqual(await asks({ there: never, fetch: never }, "http://127.0.0.1:7000/ready"),
+    [503, "1", { error: { code: "MOVING", message: "this node does not answer just now: ask again in a moment" } }]);
+  assert.deepEqual(await asks({ there: never, fetch: () => after(2_000, Response.json(["Emma"])) }), [200, null, ["Emma"]]);
+});
+
+test("how long an answer may take counts from when workerd lets the question go, whatever is written until then", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { EdgeNode } = await load("server.ts"), at = origin(), left = [];
+  /** Whatever can go on without time going by has done so. */
+  const calm = async () => { for (let i = 0; i < 5; i++) await idle(); };
+  // The one gate that a durable object has: what is to leave waits for all that was written before (that is workerd's: io/io-gate.c++), and only
+  // then does it look whether the question was given up. `sync` waits for the same. `writes`: something is written; what it returns has it kept.
+  let gate = Promise.resolve();
+  const writes = () => { let kept; gate = Promise.all([gate, new Promise((on) => { kept = on; })]); return () => { kept(); return calm(); }; };
+  const storage = { ...stored().storage, sync: () => gate.then(() => {}), transactionSync: (does) => does() };
+  const OUTSIDE = { fetch: async (url, { signal, body = none } = {}) => {
+    // (A server that is leaving does nothing by itself: what this one asks is what is asked for here.)
+    if (url === "ready") return new Response(null, { status: 503 });
+    await gate; signal.throwIfAborted();
+    left.push(new URL(url).pathname.split("/").at(-1));
+    const { status, headers, body: said } = await Promise.race([at.fetch({ url }, body), new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)))]);
+    return new Response(said, { status, headers });
+  } };
+  const node = new EdgeNode({ storage, id: { name: "default" }, waitUntil: () => {} }, { ORIGIN: "https://library.example", APP: "library", SCOPES: "main", READY: "ready", OUTSIDE });
+  const asks = async (method, what = "") => (await node.fetch(new Request(`http://127.0.0.1/_edge/nodes/default${what}`, { method }))).json();
+  /** Until that is done, a little time goes by. */
+  const done = async (work) => { let over = false; work.finally(() => { over = true; }); while (!over) { await calm(); t.mock.timers.tick(10); } };
+  const status = async () => { const { link, problem, generation } = await asks("GET"); return { link, problem, generation }; };
+
+  // The store stands still, and before it is back something else is written, which it takes a minute for.
+  const first = writes(), round = asks("POST", "/sync"); await calm();
+  const second = writes(); await first();
+  t.mock.timers.tick(61_000); await second(); await done(round);
+  assert.deepEqual([await status(), left], [{ link: "up", problem: null, generation: 1 }, ["bundle", "enrolment", "replica"]]);
+
+  // It counts all the same: once the question has left, and no answer comes.
+  at.held = "bundle";
+  const third = writes(), again = asks("POST", "/sync"); await calm();
+  t.mock.timers.tick(61_000); await third();
+  t.mock.timers.tick(14_000); await calm();
+  assert.equal((await status()).link, "up");
+  t.mock.timers.tick(1_000); await done(again);
+  assert.deepEqual(await status(), { link: "down", problem: "the origin could not be reached: nothing came for 15 s", generation: 1 });
+});

@@ -1,0 +1,9 @@
+[package]
+name = "appd-wasi-adapter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What a component built for a system interface (WASI) finds instead of a system."
+
+[lib]
+crate-type = ["cdylib"]

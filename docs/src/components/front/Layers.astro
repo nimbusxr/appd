@@ -1,0 +1,14 @@
+---
+// What stands on what.
+import { block, type Kind } from '../../lib/blocks';
+const U = 52, W = 3.4, LEFT = 184;
+const slabs: { low: number; kind: Kind; words: [string, string] }[] = [
+	{ low: 246, kind: 'plate', words: ['Your machines', 'and your bucket'] }, { low: 166, kind: 'stone', words: ['workerd', 'runs them'] }, { low: 86, kind: 'ink', words: ['appd', 'puts them together'] },
+];
+const top: [Kind, number, number][] = [['stone', 0.35, 0.35], ['stone', 2.15, 0.35], ['stone', 0.35, 2.15], ['blue', 2.15, 2.15]];
+const labels: [number, string, string][] = [[118, 'Your components', 'one team each'], [178, ...slabs[2].words], [258, ...slabs[1].words], [338, ...slabs[0].words]];
+---
+<svg viewBox="26 14 480 432" role="img" aria-label="Four layers. Your components stand on appd, appd on workerd, and workerd on your own machines and your own bucket.">
+	<g set:html={slabs.map(({ low, kind }) => block(kind, [0, 0, 0], [W, W, 0.5], U, [LEFT, low + 0.5 * U])).join('') + [...top].sort((a, b) => a[1] + a[2] - b[1] - b[2]).map(([kind, x, y]) => block(kind, [x, y, 0.5], [0.9, 0.9, 0.9], U, [LEFT, 86 + 0.5 * U - 5])).join('')} />
+	{labels.map(([y, what, more], i) => <><path class="thin" d={`M${LEFT + (i ? W * 0.866 * U + 6 : 2.7 * 0.866 * U + 6)} ${y}H352`} /><text x="362" y={y - 1}>{what}</text><text class="q" x="362" y={y + 17}>{more}</text></>)}
+</svg>

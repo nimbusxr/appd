@@ -1,0 +1,8 @@
+name: appd
+description: What an app needs to be the face of an application that runs on appd. It draws nothing and says nothing in words.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dev_dependencies:
+  test: ^1.26.0

@@ -1,0 +1,7 @@
+{
+  "method": "POST",
+  "path": "/_edge/nodes/follows-back/link",
+  "body": {
+    "up": true
+  }
+}

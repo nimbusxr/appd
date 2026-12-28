@@ -1,0 +1,8 @@
+{
+  "name": "hollow-machine",
+  "version": "1.0.0",
+  "requires": { "cluster": "^1.0.0" },
+  "activate": "Begin",
+  "entities": { "due-$name": { "schema": 1, "after": "Reconcile", "keep": "1d" } },
+  "every": { "Here": "5s" }
+}

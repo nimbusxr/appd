@@ -1,0 +1,27 @@
+{
+  "name": "pos-ui",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": {
+    "register.ui": "^1.0.0",
+    "pos": "^1.0.0",
+    "cart": "^1.1.0",
+    "catalog": "^1.1.0",
+    "pricing": "^1.1.0"
+  },
+  "activate": "Face",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/pos/:id/pay",
+      "entrypoint": "Pay"
+    }
+  ],
+  "claims": {
+    "register.ui": {
+      "screen": [
+        "home"
+      ]
+    }
+  }
+}

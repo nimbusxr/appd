@@ -1,0 +1,5 @@
+{
+  "method": "POST",
+  "path": "/outside-left/shop/payments",
+  "body": { "id": "pay-outside-left", "orderId": "outside-left-1", "amount": 3100, "token": "tok_slow" }
+}

@@ -1,0 +1,11 @@
+{
+  "method": "POST",
+  "path": "/after-died/main/rows/a/tip",
+  "headers": {
+    "idempotency-key": "after-died-1"
+  },
+  "body": {
+    "of": 6,
+    "ms": 1500
+  }
+}

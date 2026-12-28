@@ -1,0 +1,18 @@
+{
+  "name": "kafka-topics",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "changes": "^1.0.0" },
+  "optional": { "groups": "^1.0.0", "watch": "^1.0.0" },
+  "provides": { "topics": { "version": "1.0.0", "entrypoint": "Topics" } },
+  "activate": "Topics",
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/topics", "entrypoint": "list" },
+    { "method": "GET", "path": "/clusters/:cluster/topics/:topic", "entrypoint": "get" },
+    { "method": "GET", "path": "/clusters/:cluster/topics/:topic/settings", "entrypoint": "settings" },
+    { "method": "POST", "path": "/clusters/:cluster/topics", "entrypoint": "create" },
+    { "method": "PUT", "path": "/clusters/:cluster/topics/:topic/settings", "entrypoint": "set" },
+    { "method": "POST", "path": "/clusters/:cluster/topics/:topic/partitions", "entrypoint": "grow" },
+    { "method": "POST", "path": "/clusters/:cluster/topics/:topic/empty", "entrypoint": "empty" },
+    { "method": "DELETE", "path": "/clusters/:cluster/topics/:topic", "entrypoint": "delete" }
+  ]
+}

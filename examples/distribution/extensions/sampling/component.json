@@ -1,0 +1,9 @@
+{
+  "name": "sampling",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "shipments": "^1.0.0", "work": "^1.0.0", "assurance": "^1.0.0" },
+  "drain": true,
+  "activate": "Register",
+  "claims": { "work": { "kind": ["check"] } }
+}

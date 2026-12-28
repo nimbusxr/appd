@@ -1,0 +1,15 @@
+{
+  "mappings": [
+    {
+      "name": "way",
+      "priority": 10,
+      "request": {
+        "method": "ANY",
+        "urlPathPattern": "/way-[a-z-]+/.*"
+      },
+      "response": {
+        "proxyBaseUrl": "http://host.docker.internal:8787"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "faulty",
+  "version": "1.0.0",
+  "requires": { "pricing": "^1.0.0", "checkout": "^1.0.0" },
+  "activate": "Faulty",
+  "routes": [ { "method": "GET", "path": "/faulty", "entrypoint": "Hello" } ]
+}

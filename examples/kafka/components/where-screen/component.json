@@ -1,0 +1,8 @@
+{
+  "name": "kafka-where-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "where": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/where"] } },
+  "routes": [{ "method": "GET", "path": "/clusters/:cluster/where/rows", "entrypoint": "Rows" }]
+}

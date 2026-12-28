@@ -1,0 +1,6 @@
+application: library
+components:
+  loans:
+    artifact: loans@1.0.0
+    web: slip@1.0.0
+  letters: 1.0.0

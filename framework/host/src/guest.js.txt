@@ -1,0 +1,32 @@
+// The one piece of JavaScript in the isolate of a component that runs on an edge server
+// (server.ts). The host supplies it; a component's artifact is a WebAssembly binary and nothing else.
+//
+// It is given nothing but what it is called with: no storage, no network, no clock. What the component
+// asks for it asks through `asked`, and the node's own host, which is the one a phone runs, answers.
+// (In the cloud: shim.js.txt, which has more to do, because there an entity has an isolate of its own.)
+import { WorkerEntrypoint, abortIsolate } from "cloudflare:workers";
+import module from "./component.wasm";
+import { held } from "./limits.js";
+
+export class Component extends WorkerEntrypoint {
+  /** One request: an instance of its own, the request in, the answer out, in so many million steps. */
+  async run(input, asked, steps) {
+    let result = new Uint8Array(0), output = null;
+    const bytes = () => new Uint8Array(instance.exports.memory.buffer);
+    const read = (at, length) => { limits.copied(0); const all = bytes(), from = at >>> 0; if (from + (length >>> 0) > all.length) throw new Error("that is outside the component's memory"); return all.slice(from, from + (length >>> 0)); };
+    const instance = new WebAssembly.Instance(module, { appd: {
+      input_len: () => input.length,
+      input_read: (to) => { limits.copied(input.length); bytes().set(input, to >>> 0); },
+      output: (at, length) => { output = read(at, length); limits.told(length); },
+      call: new WebAssembly.Suspending(async (at, length) => { const asks = read(at, length); limits.asked(length); result = await asked(asks); limits.told(result.length); return result.length; }),
+      result_read: (to) => { limits.copied(result.length); bytes().set(result, to >>> 0); },
+    } }), limits = held(instance);
+    limits.begin(steps);
+    try { await WebAssembly.promising(instance.exports.appd_handle)(); } catch (e) { throw limits.why(e); }
+    if (!output) throw new Error("the component returned no response");
+    return output;
+  }
+
+  /** No node here has this component any more. */
+  unload() { abortIsolate("unloaded by the host"); }
+}

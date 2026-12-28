@@ -1,0 +1,263 @@
+{
+  "mappings": [
+    {
+      "name": "The film: the assistant looks for the boots",
+      "priority": 3,
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Does Mission Street have the Fell walking boots"
+            ]
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "toolCalls": [
+            {
+              "name": "find_product",
+              "arguments": {
+                "q": "walking boots"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The film: the assistant asks what the store has",
+      "priority": 2,
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Does Mission Street have the Fell walking boots"
+            ],
+            "afterTool": "find_product"
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "toolCalls": [
+            {
+              "name": "store_stock",
+              "arguments": {
+                "store": "store-001",
+                "sku": "boots"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The film: the assistant says what it found, and offers to call someone",
+      "priority": 1,
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Does Mission Street have the Fell walking boots"
+            ],
+            "afterTool": "store_stock"
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "text": "Yes. Hartwell Mission Street has 2 pairs of the Fell Walking Boots. I can ask someone to bring a pair to you.",
+          "toolCalls": [
+            {
+              "name": "call_for_assistance",
+              "arguments": {
+                "store": "store-001",
+                "storeName": "Hartwell Mission Street",
+                "sku": "boots"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Looking up: the assistant looks for the boots",
+      "priority": 3,
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Do you have walking boots at Mission Street"
+            ]
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "toolCalls": [
+            {
+              "name": "find_product",
+              "arguments": {
+                "q": "walking boots"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Looking up: the assistant asks what the store has",
+      "priority": 2,
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Do you have walking boots at Mission Street"
+            ],
+            "afterTool": "find_product"
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "toolCalls": [
+            {
+              "name": "store_stock",
+              "arguments": {
+                "store": "store-001",
+                "sku": "boots"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Looking up: the assistant says what it found",
+      "priority": 1,
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Do you have walking boots at Mission Street"
+            ],
+            "afterTool": "store_stock"
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "text": "Yes, Hartwell Mission Street has 3 pairs of the Fell Walking Boots."
+        }
+      }
+    },
+    {
+      "name": "Offering: the assistant wants someone called over",
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Can someone at Mission Street help me with the walking boots"
+            ]
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "text": "I can ask someone at Hartwell Mission Street to come and help you with the Fell Walking Boots.",
+          "toolCalls": [
+            {
+              "name": "call_for_assistance",
+              "arguments": {
+                "store": "store-001",
+                "storeName": "Hartwell Mission Street",
+                "sku": "boots"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Pressing: the assistant wants someone called over",
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Could someone bring the walking boots to me"
+            ]
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "text": "I can ask someone at Hartwell Mission Street to bring you the Fell Walking Boots.",
+          "toolCalls": [
+            {
+              "name": "call_for_assistance",
+              "arguments": {
+                "store": "store-001",
+                "storeName": "Hartwell Mission Street",
+                "sku": "boots"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Each their own: what one person asked",
+      "request": {
+        "customMatcher": {
+          "name": "model-request",
+          "parameters": {
+            "about": [
+              "Do you sell walking boots"
+            ]
+          }
+        }
+      },
+      "response": {
+        "transformers": [
+          "model-answer"
+        ],
+        "jsonBody": {
+          "text": "Yes: the Fell Walking Boots."
+        }
+      }
+    }
+  ]
+}

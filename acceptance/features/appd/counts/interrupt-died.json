@@ -1,0 +1,10 @@
+{
+  "method": "POST",
+  "path": "/counts-died/main/steps",
+  "headers": {
+    "idempotency-key": "counts-died-1"
+  },
+  "body": {
+    "ms": 4000
+  }
+}

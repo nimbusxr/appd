@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://appd.dev/starters/scene.schema.json",
+  "title": "Scene",
+  "description": "What a component tells the piece `scene`, a view in three dimensions. Metres; y is up, x to the right, and z towards whoever looks. All of it is in sight at first, whatever its size",
+  "type": "object",
+  "required": ["things"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "description": "Where the key of what was pressed stands on the screen", "type": "string" },
+    "chosen": { "description": "The colour of whatever has the key that stands under `name`", "type": "string" },
+    "things": { "type": "array", "items": { "$ref": "#/definitions/Thing" } },
+    "view": { "$ref": "#/definitions/View" }
+  },
+  "definitions": {
+    "Point": { "description": "x, y and z", "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+    "Corner": { "description": "x and z", "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+    "Thing": {
+      "title": "Thing",
+      "description": "One thing in it. It has one of `box`, `sphere`, `cylinder`, `shape`, `line` and `block`. What an app does not know is left out, or its `fallback` is there",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "box": { "title": "Cuboid", "type": "object", "required": ["size"], "additionalProperties": false, "properties": { "size": { "$ref": "#/definitions/Point" } } },
+        "sphere": { "title": "Sphere", "type": "object", "required": ["radius"], "additionalProperties": false, "properties": { "radius": { "type": "number" } } },
+        "cylinder": { "title": "Cylinder", "description": "It stands", "type": "object", "required": ["radius", "height"], "additionalProperties": false, "properties": { "radius": { "type": "number" }, "height": { "type": "number" } } },
+        "shape": {
+          "title": "Shape",
+          "description": "An outline on the floor, pulled up. Its points are counted from `at`, which is in the middle of its height. It has no holes and does not cross itself",
+          "type": "object",
+          "required": ["points", "height"],
+          "additionalProperties": false,
+          "properties": { "points": { "type": "array", "items": { "$ref": "#/definitions/Corner" }, "minItems": 3 }, "height": { "type": "number" } }
+        },
+        "line": {
+          "title": "Line",
+          "description": "A way through points, so thick; with `dash` in pieces that long, and half as much between them",
+          "type": "object",
+          "required": ["points"],
+          "additionalProperties": false,
+          "properties": { "points": { "type": "array", "items": { "$ref": "#/definitions/Point" }, "minItems": 2 }, "width": { "type": "number" }, "dash": { "type": "number" } }
+        },
+        "block": { "description": "Any block. It stands upright with the middle of its lower edge at the place, equally large from wherever one looks" },
+        "at": { "description": "Where its middle is. Left out: at 0, 0, 0", "$ref": "#/definitions/Point" },
+        "rotate": {
+          "description": "In degrees: around the upright axis; or around x, y and z, of which z is done first, then x, and the upright axis last",
+          "type": ["number", "array"],
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "color": { "description": "As in the style of a block. Left out: `line`", "type": "string" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "key": { "description": "Which one it is. What has a key can be pressed", "type": "string" },
+        "label": { "description": "What it is called, for whoever hears the screen or goes by keys", "type": "string" },
+        "transition": { "description": "Said again, what has the same key and is of the same kind goes there in so many milliseconds: its place, its size, how it is turned and its colour alike. What is new beside others comes in, in that time. Give what only changes its colour, as when it is chosen, a short one (150), or it answers late to a touch", "type": "number" },
+        "fallback": { "$ref": "#/definitions/Thing" }
+      }
+    },
+    "View": {
+      "title": "View",
+      "description": "From where one looks at first, in degrees",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turn": { "description": "Around the upright axis, to the right", "type": "number" },
+        "tilt": { "description": "0 from the side, 90 straight down", "type": "number", "minimum": 0, "maximum": 90 },
+        "labels": {
+          "title": "Labels",
+          "description": "What the buttons for looking around are called. One that has no name is not there",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "left": { "type": "string" }, "right": { "type": "string" }, "up": { "type": "string" }, "down": { "type": "string" }, "closer": { "type": "string" }, "further": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

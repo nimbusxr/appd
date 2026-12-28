@@ -1,0 +1,8 @@
+{
+  "name": "stock-overview",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "stock": "^1.0.0", "allocation": "^1.0.0", "office.ui": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "office.ui": { "screen": ["stock"] } }
+}

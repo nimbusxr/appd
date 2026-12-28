@@ -1,0 +1,17 @@
+# The same cluster, with machines that only say that they run something: it needs no Docker. (A cluster with real ones is
+# cluster.yaml, and the program for them is in ../machine.) What becomes of a container is in the tag of its image: `hello:crashes`
+# ends with an error, `hello:ends` ends because it is done, and any other stays.
+application: kubernetes
+
+compositions:
+  cluster:
+    components:
+      api: 1.0.0
+      deployments: 1.0.0
+      replicasets: 1.0.0
+      scheduler: 1.0.0
+      endpoints: 1.0.0
+      nodes: 1.0.0
+      garbage: 1.0.0
+      hollow-1: { artifact: hollow-machine@1.0.0 }
+      hollow-2: { artifact: hollow-machine@1.0.0 }

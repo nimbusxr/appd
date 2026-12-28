@@ -1,0 +1,14 @@
+{
+  "name": "holds",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "every": { "Say": { "each": "1m", "offline": "never" } },
+  "provides": { "holds": { "version": "1.0.0", "entrypoint": "Holds", "operations": { "when-held": {} } } },
+  "requires": { "stock": "^1.0.0" },
+  "entities": { "held": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] }, "merge": { "batches": "fields", "heard": "most" } } },
+  "routes": [
+    { "method": "GET", "path": "/holds", "entrypoint": "Held" },
+    { "method": "POST", "path": "/holds", "entrypoint": "Hold" }
+  ],
+  "warm": ["/holds"]
+}

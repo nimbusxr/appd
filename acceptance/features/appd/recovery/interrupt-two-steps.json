@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/once-left/shop/steps",
+  "headers": { "idempotency-key": "once-left-1" },
+  "body": { "ms": 4000 }
+}

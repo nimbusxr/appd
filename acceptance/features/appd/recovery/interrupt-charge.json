@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/outside-died/shop/payments",
+  "headers": { "idempotency-key": "outside-died-1" },
+  "body": { "id": "pay-outside-died", "orderId": "outside-died-1", "amount": 2400, "token": "tok_slow" }
+}

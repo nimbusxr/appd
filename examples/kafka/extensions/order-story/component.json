@@ -1,0 +1,8 @@
+{
+  "name": "kafka-order-story",
+  "version": "1.1.0",
+  "requires": { "console.ui": "^1.0.0", "where": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/order"] } },
+  "routes": [{ "method": "GET", "path": "/clusters/:cluster/orders/story", "entrypoint": "Story" }]
+}

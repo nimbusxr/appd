@@ -1,0 +1,10 @@
+{
+  "name": "readers",
+  "version": "1.0.0",
+  "embed": true,
+  "provides": {
+    "identity": { "version": "1.0.0", "entrypoint": "Identity" },
+    "readers": { "version": "1.0.0", "entrypoint": "Readers" }
+  },
+  "entities": { "card": { "class": "Card", "schema": 1, "copy": "subject" } }
+}

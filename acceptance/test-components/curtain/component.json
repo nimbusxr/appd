@@ -1,0 +1,14 @@
+{
+  "name": "curtain",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": { "desk.ui": "^1.0.0" },
+  "activate": "Put",
+  "entities": { "thing": { "schema": 1, "copy": true, "begin": true } },
+  "routes": [
+    { "method": "POST", "path": "/things/:name/gone", "entrypoint": "Gone" },
+    { "method": "POST", "path": "/boxes/taken", "entrypoint": "Taken" },
+    { "method": "POST", "path": "/codes/read", "entrypoint": "Read" }
+  ],
+  "claims": { "desk.ui": { "screen": ["sheet", "leaf", "question", "rows", "corner", "cards", "long", "days", "view", "scan", "card", "lamp", "shelf", "book", "owner"] } }
+}

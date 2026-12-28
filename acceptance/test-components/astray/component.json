@@ -1,0 +1,14 @@
+{
+  "name": "astray",
+  "version": "1.0.0",
+  "embed": true,
+  "activate": "Start",
+  "entities": { "list": { "schema": 1, "copy": true, "begin": true } },
+  "routes": [
+    { "method": "GET", "path": "/astray", "entrypoint": "List" },
+    { "method": "GET", "path": "/astray/reads", "entrypoint": "Reads" },
+    { "method": "POST", "path": "/astray/right", "entrypoint": "Right" },
+    { "method": "POST", "path": "/astray/wrong", "entrypoint": "Wrong" }
+  ],
+  "warm": ["/astray"]
+}

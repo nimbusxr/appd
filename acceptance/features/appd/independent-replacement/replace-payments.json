@@ -1,0 +1,7 @@
+{
+  "method": "PUT",
+  "path": "/_admin/apps/replacement-inflight/scopes/ecommerce/components/payments",
+  "body": {
+    "artifact": "payments@2.0.0"
+  }
+}

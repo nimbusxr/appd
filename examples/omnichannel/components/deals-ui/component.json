@@ -1,0 +1,14 @@
+{
+  "name": "deals-ui",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": {
+    "shop.ui": "^1.0.0",
+    "pricing": "^1.1.0",
+    "catalog": "^1.1.0"
+  },
+  "optional": {
+    "look.ui": "*"
+  },
+  "activate": "Face"
+}

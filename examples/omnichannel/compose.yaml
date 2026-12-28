@@ -1,0 +1,19 @@
+# The bucket that serves the shop's photos, on this machine. `mise run media` starts it and fills it, and
+# `docker compose -f examples/omnichannel/compose.yaml down -v` removes it.
+name: hartwell
+
+services:
+  # An S3, as far as the shop needs one: floci.
+  media:
+    image: floci/floci:2.4.0
+    healthcheck: { disable: true }
+    ports: ["127.0.0.1:4566:4566"]
+  # Uploads the photos in their three widths, which `media.mjs make` has made before, and is done.
+  photos:
+    image: node:26-alpine
+    init: true
+    volumes: ["../..:/appd:ro"]
+    working_dir: /appd
+    command: [node, examples/omnichannel/media.mjs, push]
+    environment: { MEDIA_URL: "http://media:4566" }
+    depends_on: [media]

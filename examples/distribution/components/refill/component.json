@@ -1,0 +1,8 @@
+{
+  "name": "refill",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "stock": "^1.0.0", "holds": "^1.0.0", "allocation": "^1.0.0", "work": "^1.0.0" },
+  "provides": { "refill": { "version": "1.0.0", "entrypoint": "Refill", "operations": { "when-filled": {} } } },
+  "activate": "Register"
+}

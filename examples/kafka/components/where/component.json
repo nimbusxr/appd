@@ -1,0 +1,7 @@
+{
+  "name": "kafka-where",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "messages": "^1.0.0" },
+  "provides": { "where": { "version": "1.0.0", "entrypoint": "Where" } },
+  "routes": [ { "method": "GET", "path": "/clusters/:cluster/where", "entrypoint": "where" } ]
+}

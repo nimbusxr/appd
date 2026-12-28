@@ -1,0 +1,1 @@
+../../../../swift/Sources/AppdCamera/CameraView.swift

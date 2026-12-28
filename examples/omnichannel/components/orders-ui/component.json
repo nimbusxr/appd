@@ -1,0 +1,21 @@
+{
+  "name": "orders-ui",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": {
+    "shop.ui": "^1.0.0",
+    "orders": "^1.4.0"
+  },
+  "optional": {
+    "look.ui": "*"
+  },
+  "activate": "Face",
+  "claims": {
+    "shop.ui": {
+      "screen": [
+        "orders",
+        "order"
+      ]
+    }
+  }
+}

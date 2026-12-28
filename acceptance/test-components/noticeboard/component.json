@@ -1,0 +1,19 @@
+{
+  "name": "noticeboard",
+  "version": "1.0.0",
+  "provides": {
+    "board": {
+      "version": "1.0.0",
+      "entrypoint": "Board",
+      "implements": { "boards": { "at": "/board" } },
+      "operations": {
+        "page": { "exclusive": true, "hook": true },
+        "note": { "refers": { "page": "page" } }
+      }
+    }
+  },
+  "routes": [
+    { "method": "GET", "path": "/board/about", "entrypoint": "About" },
+    { "method": "GET", "path": "/board/*", "entrypoint": "Under" }
+  ]
+}

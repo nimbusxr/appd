@@ -1,0 +1,5 @@
+# What Android compiles when it installs an app with this in it, before anybody has opened it: asking for a screen and reading what is said.
+HSPLdev/appd/**->**(**)**
+Ldev/appd/**;
+HSPLkotlinx/serialization/json/**->**(**)**
+Lkotlinx/serialization/json/**;

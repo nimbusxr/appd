@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nimbusxr/axx/main/schemas/v0/axx.schema.json
+# The same scenarios with an edge server (ADR 87) wherever they talk to an edge host: the node others
+# depend on, in workerd, in the place of `appd-edge`. It answers the same at the same addresses, so
+# nothing else changes: `axx run --profile server features/appd/offline features/appd/embeds`. What is tagged
+# @device is only true of `appd-edge`.
+run:
+  tags: "not @cloud and not @device"
+services:
+  edge:
+    # The handhelds of offline/first.feature run `appd-edge` here too, and nothing else in this profile builds it.
+    command: >-
+      mise exec -- cargo build --release --quiet -p appd-edge
+      && exec mise exec -- node ../framework/cli/edge.mjs serve --port 8790 --authority keys/authority.pem
+    shell: true

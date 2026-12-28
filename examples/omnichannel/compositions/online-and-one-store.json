@@ -1,0 +1,41 @@
+{
+  "scopes": {
+    "ecommerce": {
+      "components": {
+        "catalog": "catalog@1.0.0",
+        "pricing": "pricing@1.0.0",
+        "inventory": "inventory@1.0.0",
+        "cart": "cart@1.0.0",
+        "payments": "payments@1.0.0",
+        "orders": "orders@1.0.0",
+        "shipping": "shipping@1.0.0",
+        "online-checkout": "online-checkout@1.0.0",
+        "notifications": "notifications@1.0.0"
+      }
+    },
+    "store-001": {
+      "imports": {
+        "ecommerce": [
+          "catalog",
+          "pricing",
+          "inventory",
+          "inventory.reservations",
+          "orders",
+          "payments",
+          "checkout",
+          "notifications"
+        ]
+      },
+      "components": {
+        "store-inventory": "store-inventory@1.0.0",
+        "store-fulfillment": "store-fulfillment@1.0.0",
+        "pos": "pos@1.0.0",
+        "cash-payments": "cash-payments@1.0.0",
+        "payment-terminals": "payment-terminals@1.0.0",
+        "receipts": "receipts@1.0.0",
+        "returns": "returns@1.0.0",
+        "store-pickup": "store-pickup@1.0.0"
+      }
+    }
+  }
+}

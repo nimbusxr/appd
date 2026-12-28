@@ -1,0 +1,15 @@
+{
+  "name": "turns",
+  "version": "1.0.0",
+  "embed": true,
+  "sequences": { "tickets": { "lease": 40 } },
+  "entities": {
+    "line": { "schema": 1, "copy": true, "begin": true },
+    "bell": { "schema": 1, "copy": true, "begin": true, "merge": { "rung": "counter" } }
+  },
+  "routes": [
+    { "method": "GET", "path": "/turns", "entrypoint": "Line" },
+    { "method": "POST", "path": "/turns", "entrypoint": "Next" }
+  ],
+  "warm": ["/turns"]
+}

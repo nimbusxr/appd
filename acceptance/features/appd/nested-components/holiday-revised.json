@@ -1,0 +1,9 @@
+{
+  "artifact": "campaign@1.0.0",
+  "config": {
+    "promotions": [
+      { "name": "early-bird", "label": "Early bird", "percentOff": 10 },
+      { "name": "last-call", "label": "Last call", "percentOff": 5 }
+    ]
+  }
+}

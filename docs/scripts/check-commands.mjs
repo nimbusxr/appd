@@ -1,0 +1,210 @@
+#!/usr/bin/env node
+// Follows the first tutorial word for word, from an empty folder, as a reader does, and then each other tutorial and guide, from
+// where the one before it ends (AFTER says which, where that is not the first): writes each file a page shows, changes what it says is changed, runs each command, and compares what
+// is printed with what the page says is printed. "…" on a page stands for anything.
+//
+//   npm run check:commands                               all of them, in a folder that is removed afterwards
+//   npm run check:commands -- [--in <folder>] [<page>…]  in this one, which stays, and these pages only. The pages before
+//                                                        them are not followed again where they were in it already
+//
+// A page that starts containers (CONTAINERS) is followed only where it is named: it needs Docker, builds the image, and
+// takes some minutes.
+//
+// The reader's clone is a clone of this repository: what is not committed is not in it. appd listens where APPD_URL
+// says and a device where APPD_EDGE_URL does, or where the pages say.
+//
+// The reader has two terminals: in the first one `appd dev` runs, and the commands of a page are run in the second, both
+// in the folder of the application. A block of commands is something else where it is marked so:
+//   stays          it goes on, in one more terminal, and is waited for until it has printed what the page shows
+//   stays instead  the same, in the first terminal, in the place of what ran there
+//   fails          it has to be refused
+//   simulator      it needs an iPhone in the Simulator: it is run where APPD_SIMULATOR says which one (its id), and left out otherwise
+//   emulator       it needs an Android emulator: it is run where ANDROID_SERIAL says which one, as adb reads it, and left out otherwise
+//   flutter        it needs Flutter: it is run where there is one, and left out otherwise, as is a file with this word
+//   react-native   the same with React Native, where this checkout has it already: it is large, and fetched for nobody who did not ask
+// Output marked `stays` is what the first terminal prints next, once the files above it are saved, and output marked
+// `stays last` what the one prints next that was opened last.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { fences } from '../src/lib/fences.mjs';
+
+const docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+process.chdir(docs);
+const { values: { in: kept }, positionals } = parseArgs({ allowPositionals: true, options: { in: { type: 'string' } } });
+const TUTORIAL = 'tutorials/first-app', AFTER = { 'guides/look': 'tutorials/screens', 'guides/device': 'tutorials/screens', 'guides/titles': 'tutorials/screens', 'guides/events': 'guides/servers' }, CONTAINERS = ['guides/servers', 'guides/events'];
+const pagesIn = (folder) => fs.readdirSync(`src/content/docs/${folder}`).map((file) => `${folder}/${path.parse(file).name}`);
+const others = positionals.length ? positionals : [...pagesIn('tutorials'), ...pagesIn('guides')].filter((page) => page !== TUTORIAL && !CONTAINERS.includes(page));
+const home = kept ? path.resolve(kept) : fs.mkdtempSync(path.join(os.tmpdir(), 'appd-pages-'));
+fs.mkdirSync(home, { recursive: true });
+const simulator = process.env.APPD_SIMULATOR, left = [];
+/** What some blocks need, and whether it is here. */
+const needs = { simulator, emulator: process.env.ANDROID_SERIAL, flutter: spawnSync('sh', ['-c', 'command -v flutter']).status === 0,
+	'react-native': fs.existsSync('../examples/library/react-native/node_modules/react-native') };
+const url = new URL(process.env.APPD_URL ?? 'http://127.0.0.1:8787'), device = new URL(process.env.APPD_EDGE_URL ?? 'http://127.0.0.1:8790');
+/** The page's words with this machine's addresses in them. */
+const here = (text) => text.replaceAll('git clone https://github.com/nimbusxr/appd\n', `git clone ${path.resolve(docs, '..')} appd\n`).replaceAll('127.0.0.1:8787', url.host).replaceAll('127.0.0.1:8786', `${url.hostname}:${url.port - 1}`)
+	.replaceAll('127.0.0.1:8790', device.host).replaceAll('--port 8790', `--port ${device.port}`).replaceAll('tcp:8787', `tcp:${url.port}`).replaceAll(/(?<=simctl \w+ )booted\b/g, simulator ?? 'booted');
+
+/** A terminal: a shell in a folder, which is given one block after another. `knows`: it was given the command `appd` before. */
+class Terminal {
+	/** All it printed, and how much of that was looked at before. */
+	all = '';
+	seen = 0;
+	/** (What appd is building stands in a terminal only until it says the next thing.) */
+	get said() { return this.all.slice(this.seen).replace(/^\[appd\] (?:.* changed: )?building .*\n/gm, ''); }
+	read() { this.seen = this.all.length; }
+	constructor(folder, knows = true) {
+		// In a group of its own, so that what it started ends with it.
+		const env = { ...process.env, APPD_URL: url.origin, ...(knows ? { PATH: `${path.join(home, 'appd/framework/cli')}:${process.env.PATH}` } : {}) };
+		this.shell = spawn('bash', ['--noprofile', '--norc'], { cwd: folder, detached: true, env });
+		for (const from of [this.shell.stdout, this.shell.stderr]) from.setEncoding('utf8').on('data', (text) => { this.all += text; });
+		// (To a person at a terminal curl shows no progress.)
+		this.shell.stdin.write("shopt -s expand_aliases\nalias curl='curl -sS'\n");
+	}
+	async until(what, minutes = 10, every = 50) {
+		for (const end = Date.now() + minutes * 60_000; Date.now() < end; await new Promise((next) => setTimeout(next, every))) if (what(this.said)) return this.said;
+		throw new Error(`nothing more happened for ${minutes} minutes; the last it said:\n${this.all.split('\n').slice(-40).join('\n')}`);
+	}
+	async run(commands) {
+		this.read();
+		// (Some commands read whatever comes next, `docker compose exec` for one: they are given nothing to read.)
+		this.shell.stdin.write(`{ :\n${commands}\n} < /dev/null\nprintf '\\n--ended-- %s\\n' $?\n`);
+		const all = await this.until((said) => /\n--ended-- \d+\n/.test(said)), [, said, status] = /^([\s\S]*?)\n--ended-- (\d+)\n/.exec(all);
+		return { said, status: Number(status) };
+	}
+	/** Starts what goes on by itself, and waits until it has printed this. */
+	async starts(commands, shown) {
+		this.shell.stdin.write(`${commands}\n`);
+		await this.prints(shown);
+	}
+	/** Waits for what it prints next, and until appd has no more to say: nobody saves the next thing while `appd dev` still builds the last. */
+	async prints(shown, minutes = 10) {
+		await this.until((said) => matches(shown, said), minutes);
+		let last;
+		await this.until(() => { const was = last; last = this.all.lastIndexOf('[appd]'); return last === was && !/^.* building /.test(this.all.slice(last)); }, minutes, 300);
+		this.read();
+	}
+	/** Ends it, with all that runs in it: its ports are free afterwards. */
+	async end() {
+		const tell = (signal) => { try { return process.kill(-this.shell.pid, signal); } catch { return false; } };
+		tell('SIGTERM');
+		for (const late = Date.now() + 10_000; tell(0); await new Promise((next) => setTimeout(next, 50))) if (Date.now() > late) tell('SIGKILL');
+	}
+}
+/** An answer of appd is one line of JSON (ADR 133), and the pages break it up. */
+const brokenUp = (said) => said.replace(/^[[{].*$/gm, (line) => { try { return JSON.stringify(JSON.parse(line), null, 2); } catch { return line; } });
+const matches = (shown, said) => new RegExp(shown.trim().split('\n').map((line) => (line.trim() === '…' ? '[\\s\\S]*' : line.trimEnd().split('…').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*'))).join('\\s*\\n')).test(said);
+
+/** What a `diff` changes in a file: at each place, the lines with a minus go and those with a plus come. "…" is between two places. */
+function change(file, text) {
+	for (const place of text.split(/^\s*…\n/m)) {
+		const lines = place.trimEnd().split('\n'), side = (left) => lines.filter((line) => !line.startsWith(left)).map((line) => line.slice(1)).join('\n');
+		const parts = `\n${fs.readFileSync(file, 'utf8')}`.split(`\n${side('+')}\n`);
+		if (parts.length !== 2) throw new Error(`these lines are in ${path.relative(home, file)} ${parts.length - 1} times, and not once:\n${side('+')}`);
+		fs.writeFileSync(file, parts.join(`\n${side('-')}\n`).slice(1));
+	}
+}
+
+const began = performance.now(), library = path.join(home, 'library');
+/** The library as it is where a page ends that others go on from. */
+const ending = (page) => path.join(home, `after-${path.basename(page)}`), goneOnFrom = new Set([TUTORIAL, ...Object.values(AFTER)]);
+let first, second, more = [], done = 0, pages = 0, containers = false;
+/** Does what a page says, block by block. */
+async function follow(page) {
+	pages++;
+	const blocks = fences(page);
+	for (const [i, { lang, title, words, line, text: written }] of blocks.entries()) {
+		const text = here(written), at = `${page}.md:${line}`, file = title && path.join(home, title), marked = (word) => words.split(' ').includes(word);
+		try {
+			if (Object.keys(needs).some((need) => marked(need) && !needs[need])) { if (lang === 'sh') left.push(at); continue; }
+			if (lang === 'sh') {
+				const next = blocks[i + 1], shown = next?.lang === 'console' ? here(next.text) : null;
+				if (marked('stays')) {
+					if (!first) {
+						// What the tutorial starts goes on in the terminal it was started from, and the reader opens another in the same folder.
+						const { said: folder } = await second.run('pwd');
+						second.read();
+						[first, second] = [second, new Terminal(folder.trim(), false)];
+						await first.starts(text, shown);
+					} else if (marked('instead')) {
+						await first.end();
+						await (first = new Terminal(library)).starts(text, shown);
+					} else {
+						more.push(new Terminal(library));
+						await more.at(-1).starts(text, shown);
+					}
+				} else {
+					let all = '';
+					for (const command of text.replaceAll('\\\n', '').split('\n')) {
+						const { said, status } = await second.run(command);
+						if (Boolean(status) !== marked('fails')) throw new Error(`"${command}" ended with ${status}\n${said}`);
+						all += said;
+					}
+					if (shown && !/\bstays\b/.test(next.words) && !matches(shown, all) && !matches(shown, brokenUp(all))) throw new Error(`the page says it prints\n${shown}\nand it printed\n${all}`);
+				}
+				done++;
+				console.log(`${((performance.now() - began) / 1000).toFixed(1).padStart(6)} s  ${at}  ${text.split('\n')[0]}`);
+			} else if (lang === 'console' && marked('stays')) {
+				await (marked('last') ? more.at(-1) : first).prints(text, 1);
+			} else if (title && lang === 'diff') {
+				change(file, `${text}\n`);
+			} else if (title) {
+				fs.mkdirSync(path.dirname(file), { recursive: true });
+				fs.writeFileSync(file, `${text}\n`);
+			}
+		} catch (error) {
+			throw new Error(`${at}: ${error.message}`);
+		}
+	}
+}
+/** Follows a page from where the one before it ends, which is followed first where it was not yet. */
+async function visit(page) {
+	if (page === TUTORIAL) {
+		second = new Terminal(home, false);
+	} else {
+		const before = AFTER[page] ?? TUTORIAL;
+		if (!fs.existsSync(ending(before))) await visit(before);
+		// The files, and what the library had stored by then.
+		copy(ending(before), library);
+		const tutorial = fences(TUTORIAL), runs = tutorial.findIndex(({ lang, words }) => lang === 'sh' && words.includes('stays'));
+		[first, second] = [new Terminal(library), new Terminal(library)];
+		// (Which components it has by now, the first tutorial cannot say.)
+		await first.starts(here(tutorial[runs].text), here(tutorial[runs + 1].text).split('\n').filter((line) => !line.startsWith(' ')).join('\n'));
+	}
+	// (workerd for the image takes half an hour. Where this checkout has it, the reader's clone need not build it again.)
+	if (CONTAINERS.includes(page) && fs.existsSync('../.data/workerd')) copy('../.data/workerd', path.join(home, 'appd/.data/workerd'));
+	containers = CONTAINERS.includes(page);
+	await follow(page);
+	containers = false;
+	await close();
+	if (goneOnFrom.has(page)) copy(library, ending(page));
+}
+const copy = (from, to) => {
+	fs.rmSync(to, { recursive: true, force: true });
+	fs.cpSync(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+};
+/** Whatever the reader has open is closed. */
+const close = async () => { await Promise.all([first, second, ...more].map((terminal) => terminal?.end())); [first, second, more] = [undefined, undefined, []]; };
+/** And nothing of it is left. (A page takes its containers away at its end: `containers` says that it did not get there.) */
+const leave = async () => {
+	await close();
+	if (containers) spawnSync('docker', ['compose', 'down', '--volumes', '--remove-orphans'], { cwd: path.join(library, 'servers') });
+	if (!kept) fs.rmSync(home, { recursive: true, force: true });
+};
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await leave(); process.exit(1); });
+
+try {
+	for (const page of others) await visit(page);
+	if (!positionals.length) console.log(`check-commands: not followed, for they start containers: ${CONTAINERS.join(', ')}`);
+	if (left.length) console.log(`check-commands: not run, for there is no Flutter or no React Native, or APPD_SIMULATOR or ANDROID_SERIAL names no phone: ${left.join(', ')}`);
+	console.log(`check-commands: ${done} blocks of commands on ${pages} ${pages === 1 ? 'page' : 'pages'} did what ${pages === 1 ? 'it says' : 'they say'}`);
+} catch (error) {
+	console.error(`check-commands: ${error.message}`);
+	process.exitCode = 1;
+} finally {
+	await leave();
+}

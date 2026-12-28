@@ -1,0 +1,28 @@
+/* What only the shop draws: a price on a product at the POS, and the store's floor. */
+/* A place, in three dimensions. */
+.map { background: linear-gradient(180deg, #eef2f6, #e3e9ef); border-radius: 22px; overflow: hidden; position: relative; }
+.map .stage { height: 460px; perspective: 1500px; display: grid; place-items: center; }
+.map .floor { position: relative; transform: rotateX(57deg) rotateZ(-36deg); transform-style: preserve-3d; background: #fbfcfd; border-radius: 6px; box-shadow: 0 0 0 2px #cfd8e1, 40px 60px 70px rgba(30,50,70,.22); background-image: linear-gradient(#e9eef3 1px, transparent 1px), linear-gradient(90deg, #e9eef3 1px, transparent 1px); background-size: 24px 24px; }
+.map .fx { position: absolute; transform-style: preserve-3d; }
+.map .fx i { position: absolute; display: block; }
+.map .fx .lid { inset: 0; background: var(--c); transform: translateZ(var(--h)); display: grid; place-items: center; font: 650 10.5px/1.1 var(--font); font-style: normal; color: rgba(0,0,0,.62); text-align: center; padding: 2px; border-radius: 2px; }
+.map .fx .south { left: 0; right: 0; top: 100%; height: var(--h); background: color-mix(in srgb, var(--c) 80%, #000); transform-origin: top; transform: rotateX(90deg); }
+.map .fx .west { top: 0; bottom: 0; right: 100%; width: var(--h); background: color-mix(in srgb, var(--c) 66%, #000); transform-origin: right; transform: rotateY(90deg); }
+.map .fx.goal .lid { background: var(--signal); color: #fff; }
+.map .fx.goal .south { background: #b80023; }
+.map .fx.goal .west { background: #98001d; }
+.map svg.way { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform: translateZ(1px); }
+.map .you { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #1d6ff2; border: 3px solid #fff; box-shadow: 0 0 0 7px rgba(29,111,242,.22); transform: translateZ(3px); transition: left .9s linear, top .9s linear; }
+.map .pin { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--signal); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(228,0,43,.2); transform: translateZ(3px); animation: beat 1.4s ease-in-out infinite; }
+@keyframes beat { 50% { box-shadow: 0 0 0 12px rgba(228,0,43,.08); } }
+.map .door { position: absolute; font: 650 10px/1 var(--font); color: var(--soft); transform: translateZ(1px); letter-spacing: .08em; }
+.map .legend { position: absolute; left: 18px; top: 16px; display: grid; gap: 4px; }
+.map .legend strong { font: 700 17px/1.2 var(--display); }
+.map .legend span { font-size: 13.5px; color: var(--soft); }
+.map .toward { position: absolute; left: 18px; bottom: 16px; right: 18px; display: flex; gap: 10px; align-items: center; background: rgba(255,255,255,.92); backdrop-filter: blur(8px); border-radius: 14px; padding: 12px 14px; font-size: 14.5px; box-shadow: var(--shadow); }
+.map .toward b { font-weight: 700; }
+.map .toward svg { width: 20px; height: 20px; color: var(--signal); flex: none; }
+.price { font-weight: 650; font-variant-numeric: tabular-nums; }
+.price s { color: var(--faint); font-weight: 400; margin-right: 7px; }
+.price.cut { color: var(--signal); }
+@media (max-width: 900px) { .map .stage { height: 380px; } }

@@ -1,0 +1,8 @@
+{
+  "name": "assurance-ui",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "assurance": "^1.0.0", "identity": "^1.0.0", "office.ui": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "office.ui": { "screen": ["issue"] } }
+}

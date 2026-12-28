@@ -1,0 +1,29 @@
+apply plugin: "com.android.application"
+apply plugin: "com.facebook.react"
+
+react {
+    autolinkLibrariesWithApp()
+    // The JavaScript is in the app, in one that is still worked on too.
+    debuggableVariants = []
+}
+// What draws it lies beside the app and not in it: without this, a change there would not come into the app.
+tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
+    for (part in ["sdk/react-native/src", "sdk/react-native/node/src", "sdk/web/src", "sdk/web/blocks", "starters/react-native/src"]) inputs.dir("../../../../../$part")
+}
+android {
+    namespace "dev.appd.library"
+    compileSdk rootProject.ext.compileSdkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    ndkVersion rootProject.ext.ndkVersion
+    defaultConfig {
+        applicationId "dev.appd.library"
+        minSdk rootProject.ext.minSdkVersion
+        targetSdk rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0"
+    }
+}
+dependencies {
+    implementation "com.facebook.react:react-android"
+    implementation "com.facebook.react:hermes-android"
+}

@@ -1,0 +1,8 @@
+{
+  "method": "POST",
+  "path": "/_admin/apps/recovery-kill/scopes/ecommerce/components",
+  "body": {
+    "artifact": "slow@1.0.0",
+    "config": { "ms": 4500 }
+  }
+}

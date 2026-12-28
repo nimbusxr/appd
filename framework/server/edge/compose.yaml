@@ -1,0 +1,65 @@
+# A building with one edge server, as it is to run (docs/deploying.md, ADRs 87 and 111): appd, and an S3-compatible store that
+# has all it confirms. With compose.three.yaml there are three, which outlive any one of them. Nothing here is
+# Compose's alone: it says what any platform has to do.
+#
+#   docker compose up --wait                                             one server
+#   docker compose -f compose.yaml -f compose.three.yaml up --wait       three
+name: ${PLACE:-building}
+
+services:
+  store-1:
+    image: rustfs/rustfs:1.1.0
+    hostname: store-1
+    restart: unless-stopped
+    environment:
+      # One disk. What is written is on it before it is confirmed.
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY: ${STORE_ID:?}
+      RUSTFS_SECRET_KEY: ${STORE_SECRET:?}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes: ["disk-1:/data"]
+    ports: ["127.0.0.1:0:9000"]
+    healthcheck: { test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"], interval: 30s, timeout: 4s, start_period: 60s, start_interval: 1s }
+
+  appd-1:
+    image: ${IMAGE_1:-appd}
+    hostname: appd-1
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    environment:
+      APPD_SERVES: edge
+      # What this place is: a node of this application, that the operator enrolled for these scopes.
+      APPD_ORIGIN: ${ORIGIN:?}
+      APPD_APP: ${APP:?}
+      APPD_SCOPES: ${SCOPES:?}
+      APPD_SAYS: ${SAYS:-}
+      # For development: otherwise it speaks to the cloud over HTTPS only.
+      APPD_ALLOW_PLAIN_HTTP: ${ALLOW_PLAIN_HTTP:-}
+      # The store on its own machine, and the key by which the servers of a place know each other.
+      AWS_ENDPOINT_URL: http://store-1:9000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${STORE_ID:?}
+      AWS_SECRET_ACCESS_KEY: ${STORE_SECRET:?}
+      WORKERD_CLUSTER_KEY: ${SERVERS_KEY:?}
+      BUCKET: appd
+      LIMIT_MB: "3000"
+    # What a process has on its own disk is a copy. The store has it all.
+    volumes: ["state-1:/state"]
+    ports: ["127.0.0.1:${PORT_1:-0}:8787"]
+    # The cloud, where it runs on this machine too.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    # Asked every few seconds, it also starts the node the first time.
+    healthcheck: { test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/_health"], interval: 5s, timeout: 4s, start_period: 30s, start_interval: 1s }
+    depends_on: { bucket: { condition: service_completed_successfully } }
+
+  # What an operator does once, when a place is new: the store is given a bucket.
+  bucket:
+    image: ${IMAGE_1:-appd}
+    entrypoint: [curl, -fsS, --retry, "20", --retry-delay, "1", --retry-all-errors, --aws-sigv4, "aws:amz:us-east-1:s3", --user, "${STORE_ID:?}:${STORE_SECRET:?}", -X, PUT, "http://store-1:9000/appd"]
+    depends_on: { store-1: { condition: service_healthy } }
+
+volumes: { disk-1: {}, state-1: {} }

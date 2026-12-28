@@ -1,0 +1,6 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
+#include "Generated.xcconfig"
+// appd runs on iOS 17 and later.
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+// Only for this Mac's own processor: the node that the app carries is built for no other.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64

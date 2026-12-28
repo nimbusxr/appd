@@ -1,0 +1,43 @@
+{
+  "name": "pos",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": {
+    "pricing": "^1.0.0",
+    "orders": "^1.0.0",
+    "store.inventory": "^1.0.0"
+  },
+  "provides": {
+    "pos": {
+      "version": "1.0.0",
+      "entrypoint": "Pos",
+      "operations": {
+        "tender": {},
+        "after-sale": {}
+      }
+    }
+  },
+  "entities": {
+    "register": {
+      "copy": { "when": ["company-device"] },
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/registers/:id/open",
+      "entrypoint": "OpenRegister"
+    },
+    {
+      "method": "GET",
+      "path": "/registers/:id",
+      "entrypoint": "GetRegister"
+    },
+    {
+      "method": "POST",
+      "path": "/registers/:id/sales",
+      "entrypoint": "Sale"
+    }
+  ]
+}

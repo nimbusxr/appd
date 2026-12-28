@@ -1,0 +1,29 @@
+/* The `cloud` surface: see cloud.js. Sizes in vmin, colors from the stage's own. The whole
+   window is under 50vmin high, and its smallest letters are read at 720 lines. */
+.cloud-pane { width: 158vmin; max-width: 100%; max-height: 100%; margin: auto; display: flex; flex-direction: column; }
+[data-slot="half"] > .cloud-pane { width: 100%; }
+.cloud-body { padding: 2.2vmin 2.8vmin 2.8vmin; display: flex; flex-direction: column; gap: 2.2vmin; font-family: var(--text-font); color: var(--text); }
+.cloud-top { display: flex; align-items: baseline; justify-content: center; gap: 1.4vmin; white-space: nowrap; font-size: 3vmin; }
+.cloud-kind { font-size: 1.8vmin; letter-spacing: .25vmin; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.cloud-what { font-size: 2.1vmin; color: var(--muted); }
+
+/* The two regions, and the third place beside them. */
+.cloud-places { display: grid; grid-template-columns: 1fr 1fr .76fr; gap: 2.2vmin; }
+.cloud-place { border: .25vmin solid var(--rule); border-radius: 1.4vmin; background: color-mix(in srgb, var(--surface) 70%, transparent); padding: 1.8vmin 2.2vmin 2.2vmin; min-width: 0; display: flex; flex-direction: column; gap: 1.3vmin; }
+.cloud-head { display: flex; align-items: baseline; gap: 1.2vmin; white-space: nowrap; }
+.cloud-name { font-size: 4vmin; font-weight: 700; }
+.cloud-state { font-size: 2.6vmin; font-weight: 600; color: var(--muted); min-height: 3.3vmin; }
+.cloud-row { display: flex; align-items: baseline; gap: 1.2vmin; min-height: 3.8vmin; }
+.cloud-label { flex: none; width: 7.4vmin; font-size: 1.8vmin; letter-spacing: .25vmin; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.cloud-list { display: flex; flex-wrap: wrap; gap: .7vmin .8vmin; }
+.cloud-chip { font-family: var(--font); font-size: 2.1vmin; line-height: 1; padding: .7vmin .9vmin; border-radius: .7vmin; border: .18vmin solid var(--rule); white-space: nowrap; }
+.cloud-chip.kept { border-color: color-mix(in srgb, var(--sent) 55%, transparent); }
+.cloud-none { font-size: 2.1vmin; color: var(--muted); }
+
+/* Where the application is at home, and what has lost its power. */
+.cloud-place.home { border-color: var(--seen); }
+.cloud-place.home .cloud-state { color: var(--seen); }
+.cloud-place.lost { border-style: dashed; border-color: var(--failed); background: none; }
+.cloud-place.lost .cloud-name, .cloud-place.lost .cloud-what, .cloud-place.lost .cloud-label { opacity: .45; }
+.cloud-place.lost .cloud-state { color: var(--failed); }
+.cloud-chip.off { opacity: .45; text-decoration: line-through; border-style: dashed; }

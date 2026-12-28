@@ -1,0 +1,12 @@
+{
+  "name": "kafka-acls",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "changes": "^1.0.0" },
+  "provides": { "acls": { "version": "1.0.0", "entrypoint": "Acls" } },
+  "activate": "Acls",
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/acls", "entrypoint": "list" },
+    { "method": "POST", "path": "/clusters/:cluster/acls", "entrypoint": "add" },
+    { "method": "DELETE", "path": "/clusters/:cluster/acls", "entrypoint": "remove" }
+  ]
+}

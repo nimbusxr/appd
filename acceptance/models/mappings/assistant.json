@@ -1,0 +1,109 @@
+{
+  "mappings": [
+    {
+      "name": "client",
+      "request": {
+        "method": "GET",
+        "url": "/assistant/client.json"
+      },
+      "response": {
+        "status": 200,
+        "jsonBody": {
+          "client_id": "http://assistant.localhost:8086/assistant/client.json",
+          "client_name": "Test Assistant",
+          "redirect_uris": [
+            "http://assistant.localhost:8086/assistant/back"
+          ],
+          "grant_types": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types": [
+            "code"
+          ],
+          "token_endpoint_auth_method": "none"
+        }
+      }
+    },
+    {
+      "name": "sent-back-allowed",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/assistant/back",
+        "queryParameters": {
+          "state": {
+            "equalTo": "signin-allowed"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "text/html"
+        },
+        "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Connected</title></head><body><p>Connected to Hartwell.</p></body></html>"
+      }
+    },
+    {
+      "name": "sent-back-https",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/assistant/back",
+        "queryParameters": {
+          "state": {
+            "equalTo": "signin-https"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "text/html"
+        },
+        "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Connected</title></head><body><p>Connected to Hartwell.</p></body></html>"
+      }
+    },
+    {
+      "name": "sent-back-without-pkce",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/assistant/back",
+        "queryParameters": {
+          "state": {
+            "equalTo": "signin-pkce"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "text/html"
+        },
+        "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Connected</title></head><body><p>Connected to Hartwell.</p></body></html>"
+      }
+    },
+    {
+      "name": "sent-back-with-plain",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/assistant/back",
+        "queryParameters": {
+          "state": {
+            "equalTo": "signin-plain"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "text/html"
+        },
+        "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Connected</title></head><body><p>Connected to Hartwell.</p></body></html>"
+      }
+    }
+  ]
+}

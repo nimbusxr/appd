@@ -1,0 +1,6 @@
+{
+  "name": "pinner",
+  "version": "2.0.0",
+  "requires": { "board": "^2.0.0" },
+  "activate": "Pin"
+}

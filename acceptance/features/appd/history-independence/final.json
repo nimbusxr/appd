@@ -1,0 +1,24 @@
+{
+  "scopes": {
+    "ecommerce": {
+      "components": {
+        "catalog": "catalog@1.0.0",
+        "pricing": "pricing@1.0.0",
+        "inventory": "inventory@1.0.0",
+        "cart": "cart@1.0.0",
+        "payments": "payments@1.0.0",
+        "orders": "orders@1.0.0",
+        "shipping": "shipping@1.0.0",
+        "online-checkout": "online-checkout@1.0.0",
+        "notifications": "notifications@1.0.0",
+        "clearance": {
+          "artifact": "promotion@1.0.0",
+          "config": {
+            "label": "Clearance",
+            "percentOff": 20
+          }
+        }
+      }
+    }
+  }
+}

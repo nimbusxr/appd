@@ -1,0 +1,13 @@
+{
+  "connector.class": "appd.events.EventsConnector",
+  "bucket.endpoint": "http://host.docker.internal:8711",
+  "bucket.name": "appd-east",
+  "bucket.access.key.id": "test",
+  "bucket.secret.access.key": "test",
+  "transforms": "outbox",
+  "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+  "transforms.outbox.route.topic.replacement": "${routedByValue}",
+  "transforms.outbox.table.fields.additional.placement": "type:header:type,component:header:component",
+  "topic.creation.default.partitions": "1",
+  "topic.creation.default.replication.factor": "1"
+}

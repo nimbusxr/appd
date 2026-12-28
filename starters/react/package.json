@@ -1,0 +1,11 @@
+{
+  "name": "@appd/react",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "UI components in React for the face of an appd application, with the appd SDK wired in. An application may use them, some of them, or its own.",
+  "exports": { ".": "./src/index.tsx", "./style.css": "./src/style.css" },
+  "dependencies": { "@appd/pieces": "1.0.0", "@appd/web": "1.0.0" },
+  "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" },
+  "devDependencies": { "@types/react": "^19.3.3", "@types/react-dom": "^19.3.0", "react": "^19.3.1", "react-dom": "^19.3.1" }
+}

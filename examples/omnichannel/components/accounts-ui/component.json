@@ -1,0 +1,23 @@
+{
+  "name": "accounts-ui",
+  "version": "1.0.0",
+  "requires": {
+    "shop.ui": "^1.0.0",
+    "identity": "^1.0.0"
+  },
+  "optional": {
+    "look.ui": "*"
+  },
+  "activate": "Face",
+  "routes": [
+    { "method": "DELETE", "path": "/assistants/:id", "entrypoint": "Disconnect" }
+  ],
+  "claims": {
+    "shop.ui": {
+      "screen": [
+        "account",
+        "join"
+      ]
+    }
+  }
+}

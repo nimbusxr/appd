@@ -1,0 +1,21 @@
+{
+  "name": "roaming-placard",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": {
+    "desk.ui": "^1.0.0"
+  },
+  "activate": "Put",
+  "routes": [
+    { "method": "GET", "path": "/assistants", "entrypoint": "Assistants" }
+  ],
+  "claims": {
+    "desk.ui": {
+      "screen": [
+        "home",
+        "tickets",
+        "ticket"
+      ]
+    }
+  }
+}

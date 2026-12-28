@@ -1,0 +1,181 @@
+{
+  "mappings": [
+    {
+      "name": "there",
+      "request": {
+        "method": "GET",
+        "urlPath": "/catalogue/books/there"
+      },
+      "response": {
+        "status": 200,
+        "jsonBody": {
+          "title": "Middlemarch"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      }
+    },
+    {
+      "name": "nowhere",
+      "request": {
+        "method": "GET",
+        "urlPath": "/catalogue/books/nowhere"
+      },
+      "response": {
+        "status": 404,
+        "jsonBody": {
+          "error_code": 40401,
+          "message": "There is no such book"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      }
+    },
+    {
+      "name": "again",
+      "request": {
+        "method": "GET",
+        "urlPath": "/catalogue/books/again"
+      },
+      "response": {
+        "status": 200,
+        "jsonBody": {
+          "copies": 3
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "scenarioName": "again",
+      "requiredScenarioState": "Started",
+      "newScenarioState": "one was lent"
+    },
+    {
+      "name": "again",
+      "request": {
+        "method": "GET",
+        "urlPath": "/catalogue/books/again"
+      },
+      "response": {
+        "status": 200,
+        "jsonBody": {
+          "copies": 2
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "scenarioName": "again",
+      "requiredScenarioState": "one was lent"
+    },
+    {
+      "name": "checked",
+      "request": {
+        "method": "POST",
+        "urlPath": "/catalogue/books/check",
+        "bodyPatterns": [
+          {
+            "equalToJson": "{\"title\":\"Emma\"}"
+          }
+        ],
+        "headers": {
+          "idempotency-key": {
+            "absent": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "jsonBody": {
+          "complete": false,
+          "missing": "author"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      }
+    },
+    {
+      "name": "busy",
+      "request": {
+        "method": "GET",
+        "urlPath": "/catalogue/books/busy"
+      },
+      "response": {
+        "status": 503,
+        "jsonBody": {
+          "message": "The catalogue is being put in order"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      }
+    },
+    {
+      "name": "taken",
+      "request": {
+        "method": "PUT",
+        "urlPath": "/catalogue/books/taken"
+      },
+      "response": {
+        "status": 409,
+        "jsonBody": {
+          "error_code": 409,
+          "message": "There is another book with this number"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      }
+    },
+    {
+      "name": "answers-later",
+      "request": {
+        "method": "PUT",
+        "urlPath": "/catalogue/books/answers-later"
+      },
+      "response": {
+        "status": 503,
+        "jsonBody": {
+          "message": "busy"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "scenarioName": "answers-later",
+      "requiredScenarioState": "Started",
+      "newScenarioState": "ready"
+    },
+    {
+      "name": "answers-later",
+      "request": {
+        "method": "PUT",
+        "urlPath": "/catalogue/books/answers-later"
+      },
+      "response": {
+        "status": 200,
+        "jsonBody": {
+          "title": "Emma"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "scenarioName": "answers-later",
+      "requiredScenarioState": "ready"
+    },
+    {
+      "name": "gone",
+      "request": {
+        "method": "DELETE",
+        "urlPath": "/catalogue/books/gone"
+      },
+      "response": {
+        "status": 204
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "guarded-steps",
+  "version": "1.0.0",
+  "when": ["may-count"],
+  "embed": { "when": ["house-device"] },
+  "counts": { "taken": "Both steps taken" },
+  "entities": { "tally": { "schema": 1, "copy": { "when": ["house-device"] }, "begin": { "when": ["house-device"] } } },
+  "routes": [
+    { "method": "POST", "path": "/steps", "entrypoint": "Take" },
+    { "method": "GET", "path": "/steps", "entrypoint": "Count" }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "holds-ui",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "holds": "^1.0.0", "stock": "^1.0.0", "handheld.ui": "^1.0.0", "office.ui": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "handheld.ui": { "screen": ["hold"] } }
+}

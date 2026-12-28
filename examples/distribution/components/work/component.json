@@ -1,0 +1,27 @@
+{
+  "name": "work",
+  "version": "1.0.0",
+  "counts": { "asked": "Times somebody asked for something to do", "given": "Times there was something", "done": "Jobs done", "in-time": "Jobs done by when they were to be" },
+  "embed": { "when": ["company-device"] },
+  "provides": {
+    "work": {
+      "version": "1.0.0",
+      "entrypoint": "Work",
+      "operations": { "kind": { "exclusive": true } }
+    }
+  },
+  "entities": {
+    "task": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] } },
+    "task-board": { "schema": 1, "copy": { "when": ["company-device"] } },
+    "heard": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] }, "merge": { "*": "most" } }
+  },
+  "routes": [
+    { "method": "GET", "path": "/work", "entrypoint": "Open" },
+    { "method": "GET", "path": "/work/mine", "entrypoint": "Mine" },
+    { "method": "GET", "path": "/work/ahead", "entrypoint": "Ahead" },
+    { "method": "POST", "path": "/work/next", "entrypoint": "Next" },
+    { "method": "POST", "path": "/work/:id/done", "entrypoint": "Done" },
+    { "method": "POST", "path": "/work/:id/back", "entrypoint": "Back" }
+  ],
+  "warm": ["/work", "/work/ahead"]
+}

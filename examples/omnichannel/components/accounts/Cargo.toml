@@ -1,0 +1,16 @@
+[package]
+name = "accounts"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+appd = { workspace = true }
+# Passwords are kept as PBKDF2-HMAC-SHA256, and what is looked up by (a login, a session
+# token) is kept under its SHA-256, never under itself.
+sha2 = { version = "0.10", default-features = false }
+hmac = { version = "0.12", default-features = false }
+pbkdf2 = { version = "0.12", default-features = false }

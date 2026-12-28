@@ -1,0 +1,27 @@
+{
+  "name": "pricing",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": {
+    "catalog": "^1.0.0"
+  },
+  "provides": {
+    "pricing": {
+      "version": "1.1.0",
+      "entrypoint": "Pricing",
+      "operations": {
+        "adjustment": {
+          "phase": "offer",
+          "hook": true
+        }
+      }
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/quotes",
+      "entrypoint": "Quote"
+    }
+  ]
+}

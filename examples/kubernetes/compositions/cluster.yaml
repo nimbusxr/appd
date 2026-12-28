@@ -1,0 +1,16 @@
+# A small Kubernetes. `api` answers what kubectl asks. Each of the others looks after one thing, and is told by it what changed:
+# leave one out and that thing is not looked after any more; replace one while it runs (`appd install`), and the new version goes on.
+application: kubernetes
+
+compositions:
+  cluster:
+    components:
+      api: 1.0.0
+      deployments: 1.0.0    # a deployment's replica sets, one for each version of its pods
+      replicasets: 1.0.0    # as many pods as a replica set says
+      scheduler: 1.0.0      # on which machine a pod runs
+      endpoints: 1.0.0      # which pods are behind a service
+      nodes: 1.0.0          # machines that are not heard from any more
+      garbage: 1.0.0        # what belonged to something that is gone
+      # All of it may be on a server that the operator enrolled as well, which goes on with it while its line is cut.
+      company-device: registered-device@1.0.0

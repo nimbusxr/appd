@@ -1,0 +1,15 @@
+name: appd_phone
+description: What an appd app asks of an iPhone or an Android phone and Flutter has no word for. Where secrets are kept, whether whoever holds it is its owner, and where the app's own files go.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+dependencies:
+  flutter: { sdk: flutter }
+  appd: { path: .. }
+flutter:
+  plugin:
+    platforms:
+      ios: { pluginClass: AppdPhonePlugin }
+      android: { package: dev.appd.phone, pluginClass: AppdPhonePlugin }

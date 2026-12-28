@@ -1,0 +1,36 @@
+{
+  "name": "store-fulfillment",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "provides": {
+    "store.fulfillment": {
+      "version": "1.1.0",
+      "entrypoint": "Fulfillment",
+      "operations": {
+        "listener": {}
+      }
+    }
+  },
+  "entities": {
+    "fulfillment": {
+      "copy": { "when": ["company-device"] },
+      "schema": 1
+    },
+    "fulfillment-board": {
+      "copy": { "when": ["company-device"] },
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/fulfillment/:orderId",
+      "entrypoint": "GetTask"
+    },
+    {
+      "method": "POST",
+      "path": "/fulfillment/:orderId/ready",
+      "entrypoint": "MarkReady"
+    }
+  ]
+}

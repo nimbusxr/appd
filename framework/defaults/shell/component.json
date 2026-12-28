@@ -1,0 +1,58 @@
+{
+  "name": "shell",
+  "version": "1.0.0",
+  "embed": true,
+  "optional": {
+    "identity": "^1.0.0"
+  },
+  "provides": {
+    "$name.ui": {
+      "version": "1.0.0",
+      "entrypoint": "Screen",
+      "implements": {
+        "screens": {
+          "at": "/$name"
+        }
+      },
+      "operations": {
+        "screen": {
+          "phase": "offer",
+          "hook": true,
+          "exclusive": true
+        },
+        "panel": {
+          "phase": "offer",
+          "hook": true,
+          "refers": {
+            "screen": "screen"
+          }
+        },
+        "nav": {
+          "phase": "offer",
+          "hook": true,
+          "refers": {
+            "to": "screen"
+          }
+        },
+        "tool": {
+          "phase": "offer",
+          "hook": true
+        }
+      }
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/$name/*",
+      "entrypoint": "At",
+      "open": true
+    },
+    {
+      "method": "GET",
+      "path": "/tools/$name",
+      "entrypoint": "Tools",
+      "open": true
+    }
+  ]
+}

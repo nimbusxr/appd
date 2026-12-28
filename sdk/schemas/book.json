@@ -1,0 +1,122 @@
+[
+  {
+    "column": {
+      "children": [
+        {
+          "layers": {
+            "children": [
+              {"column": {"children": []}, "style": {"height": 220, "gradient": {"colors": ["#1b3a4b", "#5b8a72"], "angle": 160}, "borderRadius": 24}},
+              {
+                "path": {"d": "M0 60 C 40 20 80 90 130 50 S 220 30 300 70 L 300 120 L 0 120 Z", "viewBox": [0, 0, 300, 120], "fit": "fill"},
+                "style": {"right": 0, "height": 120, "bottom": 0, "left": 0, "fill": "#ffffff22"}
+              },
+              {
+                "column": {
+                  "children": [
+                    {"text": {"value": "Persuasion"}, "role": "heading", "style": {"fontSize": 34, "fontWeight": 700, "color": "#ffffff", "letterSpacing": -0.6}},
+                    {"text": {"value": "Jane Austen, 1817"}, "style": {"fontSize": 15, "color": "#ffffffcc"}}
+                  ]
+                },
+                "style": {"left": 22, "bottom": 20, "gap": 4}
+              }
+            ]
+          },
+          "style": {"height": 220, "borderRadius": 24, "overflow": "hidden"}
+        },
+        {
+          "row": {
+            "children": [
+              {
+                "layers": {
+                  "children": [
+                    {"path": {"d": "M 32 4 A 28 28 0 1 1 31.99 4", "viewBox": [0, 0, 64, 64]}, "style": {"width": 64, "height": 64, "stroke": "line", "strokeWidth": 7}},
+                    {
+                      "path": {"d": "M 32 4 A 28 28 0 1 1 31.99 4", "viewBox": [0, 0, 64, 64], "from": 0, "to": 0.62},
+                      "transition": 600,
+                      "style": {"width": 64, "height": 64, "stroke": "accent", "strokeWidth": 7, "strokeLinecap": "round"}
+                    },
+                    {"text": {"value": "62%"}, "style": {"fontSize": 15, "fontWeight": 700, "alignSelf": "center", "justifySelf": "center"}}
+                  ]
+                },
+                "label": "62 percent read",
+                "role": "image",
+                "style": {"width": 64, "height": 64}
+              },
+              {
+                "column": {
+                  "children": [
+                    {"text": {"value": "Due back on Friday"}, "style": {"fontSize": 17, "fontWeight": 600}},
+                    {"text": {"value": "96 pages left, about 18 a day"}, "style": {"fontSize": 14, "color": "soft"}}
+                  ]
+                },
+                "style": {"flex": 1, "gap": 2}
+              },
+              {
+                "text": {"value": "Keep longer"},
+                "press": {"method": "POST", "path": "/loans/persuasion/longer", "body": {}},
+                "states": [{"state": "pressed", "style": {"scale": 0.96, "opacity": 0.85}}],
+                "transition": 120,
+                "style": {"paddingX": 16, "paddingY": 10, "borderRadius": 99, "background": "accent", "color": "onAccent", "fontWeight": 600, "fontSize": 15}
+              }
+            ]
+          },
+          "style": {"gap": 14, "alignItems": "center", "padding": 16, "borderRadius": 20, "borderWidth": 1, "borderColor": "line"}
+        },
+        {
+          "column": {
+            "children": [
+              {"text": {"value": "How did you like it?"}, "style": {"fontSize": 17, "fontWeight": 600}},
+              {
+                "row": {
+                  "children": [
+                    {
+                      "path": {"d": "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21 7 14.2 2 9.3l6.9-1z", "viewBox": [0, 0, 24, 24]},
+                      "press": {"put": {"stars": 1}},
+                      "label": "One star",
+                      "states": [{"$value": "stars", "atLeast": 1, "style": {"fill": "#f2a900"}}],
+                      "transition": 150,
+                      "style": {"width": 40, "height": 40, "fill": "line"}
+                    },
+                    {
+                      "path": {"d": "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21 7 14.2 2 9.3l6.9-1z", "viewBox": [0, 0, 24, 24]},
+                      "press": {"put": {"stars": 2}},
+                      "label": "Two stars",
+                      "states": [{"$value": "stars", "atLeast": 2, "style": {"fill": "#f2a900"}}],
+                      "transition": 150,
+                      "style": {"width": 40, "height": 40, "fill": "line"}
+                    },
+                    {
+                      "path": {"d": "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21 7 14.2 2 9.3l6.9-1z", "viewBox": [0, 0, 24, 24]},
+                      "press": {"put": {"stars": 3}},
+                      "label": "Three stars",
+                      "states": [{"$value": "stars", "atLeast": 3, "style": {"fill": "#f2a900"}}],
+                      "transition": 150,
+                      "style": {"width": 40, "height": 40, "fill": "line"}
+                    }
+                  ]
+                },
+                "style": {"gap": 8}
+              },
+              {
+                "text": {"value": "Send it"},
+                "show": {"$value": "stars", "atLeast": 1},
+                "press": {"method": "POST", "path": "/books/persuasion/stars", "body": {"stars": {"$value": "stars"}}},
+                "transition": 200,
+                "style": {"paddingX": 16, "paddingY": 12, "borderRadius": 14, "background": "ink", "color": "paper", "fontWeight": 600, "textAlign": "center"}
+              }
+            ]
+          },
+          "style": {"gap": 12, "padding": 16, "borderRadius": 20, "background": "light-dark(#f6f3ec, #23211c)"}
+        },
+        {
+          "piece": {"name": "map", "says": {"at": "Main library", "lat": 52.37, "lon": 4.89}},
+          "fallback": {
+            "row": {"children": [{"text": {"value": "On the shelf in the main library, second floor"}, "style": {"fontSize": 15, "flex": 1}}]},
+            "style": {"padding": 16, "borderRadius": 20, "borderWidth": 1, "borderColor": "line"}
+          }
+        }
+      ]
+    },
+    "style": {"gap": 16, "padding": 16, "maxWidth": 640}
+  }
+]

@@ -1,0 +1,4 @@
+# What build.sh makes.
+/ios/native/
+/android/native/
+/android/build/

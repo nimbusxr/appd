@@ -1,0 +1,10 @@
+// What of the SDK for React Native is not JavaScript, for Android. An app that names `@appd/react-native` has it by itself.
+apply plugin: "com.android.library"
+apply plugin: "com.facebook.react"
+
+android {
+    namespace "dev.appd.reactnative"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig { minSdk 30 }
+}
+dependencies { implementation "com.facebook.react:react-android" }

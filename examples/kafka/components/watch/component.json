@@ -1,0 +1,10 @@
+{
+  "name": "kafka-watch",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0" },
+  "optional": { "messages": "^1.0.0", "connectors": "^1.0.0" },
+  "provides": { "watch": { "version": "1.0.0", "entrypoint": "Watch" } },
+  "entities": { "seen": { "schema": 1, "keep": "7d" } },
+  "every": { "Look": { "each": "1m", "offline": "never" } },
+  "routes": [{ "method": "GET", "path": "/clusters/:cluster/attention", "entrypoint": "attention" }]
+}

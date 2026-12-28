@@ -1,0 +1,10 @@
+{
+  "name": "two-steps",
+  "version": "1.0.0",
+  "counts": { "taken": "Both steps taken" },
+  "entities": { "tally": { "schema": 1 } },
+  "routes": [
+    { "method": "POST", "path": "/steps", "entrypoint": "Take" },
+    { "method": "GET", "path": "/steps", "entrypoint": "Count" }
+  ]
+}

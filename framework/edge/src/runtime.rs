@@ -1,0 +1,837 @@
+//! Running components on a node, for the components the composition embedded here.
+//!
+//! What is decided about a request is decided by the core (framework/core/, the same code the origin
+//! runs): which route serves it, what a component may ask of the world, what the answer looks
+//! like. This file is what the core cannot be: running them, and the node's stored state.
+//!
+//! A component is a WebAssembly module that imports the five `appd` functions and nothing else.
+//! What runs it is wasmtime, or the engine of the program this is a module in (`machine`). Each call gets
+//! an instance of its own, a limit on how much it may compute and a limit on its memory, and no way out
+//! except `appd.call`, which arrives at [`Exec::dispatch`].
+//!
+//! Nothing is activated here. Activation is structural only, so the published snapshot already
+//! holds what it produced: every registration, route and view. A component that is not embedded
+//! on this node is simply not here: a call to it fails with "offline", and its caller decides
+//! what that means (a shell leaves the panel out).
+use crate::machine;
+use crate::os::{self, Mutex};
+use crate::remembered::{self, Ran, Remembered, Text};
+use crate::sign;
+use crate::store::{Counts, Shared};
+use appd_core::after;
+use appd_core::conditions::{self, Ask, Held};
+use appd_core::browsers;
+use appd_core::circles::ROUND;
+use appd_core::context::{self, text, Step};
+use appd_core::counts::Arms;
+use appd_core::data::{self, Answer, Asked, Asking, Published, Routed};
+use appd_core::nodes::Holder;
+use appd_core::once::{promised_id, Promised};
+pub use appd_core::data::Who;
+use appd_core::present::{Presenter, Shown};
+use appd_core::refusals;
+use appd_core::registry;
+use appd_core::replay::Touched;
+use appd_engine::calculus::{installed_under, named};
+use appd_engine::{Copying, EpisodeView, Snapshot};
+use serde_json::value::RawValue;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+
+/// How deep components may call each other.
+const DEPTH: u32 = 24;
+
+pub use crate::os::now_ms;
+
+#[derive(Clone)]
+struct Frame {
+    who: Who,
+    /// The episode the running component is.
+    episode: String,
+    /// The entity whose state the component may touch, while it handles an entity request.
+    entity: Option<String>,
+    /// Somebody only looks: what is said may be said again. Since when they do (remembered.rs).
+    looks: Option<u64>,
+    depth: u32,
+}
+
+/// Whose call it is that a component is run for.
+pub struct Call {
+    exec: Arc<Exec>,
+    frame: Frame,
+    /// Why it is over before the component is done, once it is.
+    over: Arc<Mutex<Option<String>>>,
+    /// What it asks and is told, where that is to be known.
+    course: Option<Arc<Mutex<Course>>>,
+}
+
+/// What a component that runs for somebody who only looks is told, one thing after the other.
+#[derive(Default)]
+struct Course {
+    /// What it asked the last time, and is told now: it is given that for as long as it asks the same.
+    handed: VecDeque<(Text, Text)>,
+    steps: Vec<(Text, Text)>,
+    never: bool,
+}
+
+/// What a component asks that is answered from what is known here, and asked again before what it said is said again. Whatever else it asks for
+/// (a new id, the time to the millisecond, something that changes anything) makes it one that always runs.
+fn asked_again(request: &Value) -> bool {
+    match request["op"].as_str().unwrap_or("") {
+        "now" => request["to"].as_u64().is_some_and(|to| to > 0),
+        op => ["info", "subject", "presented", "log", "call", "own", "entries", "invokeEntry", "entity", "tool", "state.get", "state.list"].contains(&op),
+    }
+}
+
+/// What a component is told: a value, or what another component answered, as that one wrote it.
+enum Told {
+    Value(Value),
+    Text(Text),
+}
+
+impl Call {
+    /// The component asks the host for something. What it is refused of an entity's state ends it,
+    /// whatever it makes of that: it would go on as if it had been stored, or as if there were
+    /// nothing, and tell somebody so. It is answered nothing more, and whoever called it is told why.
+    /// The same where a request came back to a record it is in, which ends whoever called it as well, and
+    /// so on up to the first: the request comes to nothing, and nothing of it is kept.
+    /// (`run` in framework/host/src/shim.js.txt has the same for the origin.)
+    pub fn asked(&self, request: &[u8]) -> Vec<u8> {
+        let Some(course) = &self.course else { return self.tells(request).0.into_bytes() };
+        let text: Text = String::from_utf8_lossy(request).into();
+        let before = {
+            let mut course = course.lock().unwrap();
+            let same = course.handed.front().is_some_and(|(question, _)| *question == text);
+            if !same {
+                course.handed.clear();
+            }
+            course.handed.pop_front()
+        };
+        let (told, never) = before.map_or_else(|| { let (told, never) = self.tells(request); (told.into(), never) }, |(_, told)| (told, false));
+        let mut course = course.lock().unwrap();
+        course.never |= never;
+        course.steps.push((text, told.clone()));
+        told.as_bytes().to_vec()
+    }
+    /// What it is told, as it reads that. And whether it may be told something else the next time without anybody having asked again.
+    fn tells(&self, request: &[u8]) -> (String, bool) {
+        let over = self.over.lock().unwrap().clone();
+        let mut never = over.is_some();
+        let said = over.map_or(Ok(()), Err).and_then(|()| serde_json::from_slice::<Value>(request).map_err(|e| e.to_string())).and_then(|request| {
+            never |= !asked_again(&request);
+            self.exec.dispatch(&self.frame, &request).inspect_err(|why| {
+                if request["op"].as_str().is_some_and(|op| op.starts_with("state.")) || why.starts_with(ROUND) {
+                    never = true;
+                    *self.over.lock().unwrap() = Some(why.clone());
+                }
+            })
+        });
+        (match said {
+            Ok(Told::Value(value)) => format!("{{\"ok\":{value}}}"),
+            Ok(Told::Text(text)) => format!("{{\"ok\":{text}}}"),
+            Err(message) => refusals::told(&message).to_string(),
+        }, never)
+    }
+}
+
+/// The code of a component that is embedded here: made ready to run when it is first asked for.
+struct Part {
+    name: String,
+    ready: OnceLock<Result<machine::Ready, String>>,
+}
+
+/// One generation of the composition, as this node runs it.
+pub struct Exec {
+    pub app: String,
+    /// The scopes this node was enrolled for. None: nobody enrolled it, and it is given every
+    /// scope's structure.
+    pub scopes: Option<Vec<String>>,
+    /// Which conditions hold for this node, of those that decide what it holds: the origin's
+    /// word, with the bundle.
+    pub held: Held,
+    /// This node's key: who it is as a writer of records that are settled by merge.
+    pub me: String,
+    pub generation: u64,
+    /// The composition this node runs, as the core reads it.
+    pub published: Published,
+    parts: BTreeMap<(String, u32), Part>,
+    /// Where what was compiled is kept for the next start, if this node keeps it.
+    kept: Option<Arc<machine::Kept>>,
+    /// Somebody was given an answer.
+    answered: AtomicBool,
+    /// What is embedded here and this engine cannot run (a browser may lack what a component was built
+    /// with), and why: it is as if that were not embedded here, and the rest goes on.
+    pub unfit: Mutex<Vec<String>>,
+    /// digest -> what the component's team said to read ahead (`warm` in its manifest).
+    ahead: HashMap<String, Vec<String>>,
+    db: Shared,
+    /// Entities written while handling the request under way.
+    wrote: Mutex<Vec<String>>,
+    /// Entities it has touched at all, and whether it wrote each; but for those that are settled
+    /// by merge.
+    touched: Mutex<Touched>,
+    /// The clock readings and ids handed to components during the request under way, in
+    /// order; and the ones to hand out first, when a request is run again as it ran before.
+    made: Mutex<Inputs>,
+    given: Mutex<Inputs>,
+    /// The records settled by merge whose answers were given: this node's copy carries what the
+    /// request did to them already, and should it be refused now, that is not undone.
+    there: Mutex<HashSet<String>>,
+    /// What this node added to each counter of such records, where it is the first to run the request.
+    counted: Mutex<Counts>,
+    /// What the origin was told this request would be given, where it was passed on first: what
+    /// is not in `given` is made of this, so that both runs make the same.
+    promised: Mutex<Option<Promised>>,
+    /// What the request's components said how to undo, should it come to nothing.
+    undo: Mutex<Vec<(Frame, Value)>>,
+    /// In how many seconds this run is to be followed by another, if it is one that follows a change and asked for that.
+    again: Mutex<Option<u32>>,
+    /// What its components said to whoever looks at the moment.
+    pub(crate) remembered: Remembered,
+}
+
+#[derive(Debug)]
+pub struct Response {
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+    pub headers: Vec<(String, String)>,
+}
+
+impl Response {
+    pub fn json(status: u16, body: &Value) -> Response {
+        Response { status, content_type: "application/json".into(), body: data::line(body).into_bytes(), headers: Vec::new() }
+    }
+    pub fn error(status: u16, code: &str, message: impl Into<String>) -> Response {
+        Response::json(status, &json!({ "error": { "code": code, "message": message.into() } }))
+    }
+    pub fn with(mut self, name: &str, value: impl Into<String>) -> Response {
+        self.headers.push((name.to_string(), value.into()));
+        self
+    }
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+    /// As it leaves this host. It says that it is appd's, and a browser is told that there is nothing in it to run,
+    /// unless it says itself what may be, and to take it for nothing but what it says it is (framework/core/src/browsers.rs).
+    pub fn shown(mut self) -> Response {
+        let says = |name: &str| self.headers.iter().any(|(said, _)| said.eq_ignore_ascii_case(name));
+        let data = self.content_type.starts_with("application/json") && !says("content-security-policy");
+        let more: Vec<_> = browsers::SHOWN.into_iter().filter(|(name, _)| if *name == "vary" { data } else { !says(name) }).collect();
+        self.headers.extend(more.into_iter().map(|(name, value)| (name.to_string(), value.to_string())));
+        self
+    }
+}
+
+/// A page or a file of one, asked for on a node that has no copy of it.
+fn not_kept() -> Response {
+    Response::error(503, "OFFLINE", "this node cannot reach the origin, and keeps no copy of this page")
+}
+
+impl From<Answer> for Response {
+    fn from(answer: Answer) -> Response {
+        Response { status: answer.status, content_type: answer.content_type, body: answer.body.into_bytes(), headers: answer.headers.into_iter().collect() }
+    }
+}
+
+/// What a request is given where it runs, and is given again when it is run again: what a
+/// component cannot make for itself (the time, a new id, the next number of a sequence), and
+/// what a record that is settled by merge answered. That record's copy here carries what the
+/// request did to it, so running the request again, here or at the origin, must not do it twice.
+///
+/// Each is kept by who was given it, in order: a component ("scope/name") its clock readings
+/// and ids, a sequence its numbers, an entity's operation ("<entity>#<method>") its answers.
+/// Where the request is run again, a component that could not run here (it is embedded
+/// nowhere) then takes nothing that was another's.
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Inputs {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub now: BTreeMap<String, VecDeque<u64>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub uuid: BTreeMap<String, VecDeque<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sequence: BTreeMap<String, VecDeque<u64>>,
+    /// { "ok": <what it answered> } or { "error": "<message>" }.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub merged: BTreeMap<String, VecDeque<Value>>,
+    /// The node whose copy of those records carries it: the one that ran it, or another, if that one
+    /// ran it as well and its count is the one that stands (`Node::stands`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted: Option<String>,
+    /// Which versions the request was given here: what comes of it is theirs, also when the
+    /// origin runs it again after they are gone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub arms: Arms,
+}
+
+impl Inputs {
+    /// What a run that is given this has been given before it asks for anything. A record that is
+    /// settled by merge carries what the request did to it already, whether this run asks it again or
+    /// not: so what it answered stays with the request, also where it is kept anew (another node did
+    /// it, and handed it to this one). Without it the next run would do it a second time.
+    fn begun(&self, arms: Arms) -> Inputs {
+        Inputs { arms, merged: self.merged.clone(), counted: self.counted.clone(), ..Inputs::default() }
+    }
+}
+
+/// The nth of something that one asker has been given in this run.
+fn nth<T>(made: &BTreeMap<String, VecDeque<T>>, by: &str) -> usize {
+    made.get(by).map(VecDeque::len).unwrap_or(0)
+}
+
+/// The next thing one asker was given, if anything is left of what it was.
+fn again<T>(given: &mut BTreeMap<String, VecDeque<T>>, by: &str) -> Option<T> {
+    given.get_mut(by).and_then(VecDeque::pop_front)
+}
+
+fn gave<T>(made: &mut BTreeMap<String, VecDeque<T>>, by: &str, value: T) {
+    made.entry(by.to_string()).or_default().push_back(value);
+}
+
+/// A route the core chose for a request, as this node will run it.
+pub struct Chosen {
+    pub episode: String,
+    pub entrypoint: String,
+    pub args: Vec<Value>,
+    pub who: Who,
+    pub served: BTreeMap<String, String>,
+    /// Which versions of what is split this request is given.
+    pub arms: Arms,
+    /// The version of its component, and the address as its manifest writes it: what the time
+    /// its answer takes is kept by (framework/core/src/times.rs).
+    pub version: String,
+    pub address: Option<String>,
+    /// What the route's component said about answering without the origin.
+    pub offline: Option<String>,
+    /// The component's entry, for messages.
+    pub entry: String,
+    /// Its component is embedded on this node, and its code is here.
+    pub here: bool,
+}
+
+impl Exec {
+    /// Take a bundle's snapshot and the artifacts stored for it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(app: &str, scopes: Option<Vec<String>>, held: Held, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool) -> Result<Exec, String> {
+        let published = Published { snapshot, generation, grace: BTreeMap::new() };
+        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
+        let wanted: BTreeMap<(String, u32), String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits.memory), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
+        for ((digest, memory), name) in wanted {
+            let Some(manifest) = exec.db.lock().manifest(&digest) else { continue };
+            let warm = serde_json::from_str::<Value>(&manifest).ok().and_then(|m| m["warm"].as_array().cloned()).unwrap_or_default();
+            exec.ahead.insert(digest.clone(), warm.iter().filter_map(|p| p.as_str().map(str::to_string)).collect());
+            exec.parts.insert((digest, memory), Part { name, ready: OnceLock::new() });
+        }
+        Ok(exec)
+    }
+
+    /// A component's code, ready to run: whoever asks first waits for it, and whoever asks meanwhile waits with them.
+    fn ready(&self, which: &(String, u32)) -> Option<&machine::Ready> {
+        let part = self.parts.get(which)?;
+        if part.ready.get().is_none() {
+            // (Read before anybody waits: who waits here may be the one that has the database.)
+            let wasm = self.db.lock().artifact(&which.0);
+            part.ready.get_or_init(|| {
+                let made = wasm.ok_or_else(|| "its code is gone".to_string()).and_then(|wasm| machine::prepared(self.scopes.is_some(), &which.0, &wasm, which.1, self.kept.as_deref()));
+                made.inspect_err(|e| {
+                    os::say(&format!("{} cannot run here: {e}", part.name));
+                    self.unfit.lock().unwrap().push(format!("{}: {e}", part.name));
+                })
+            });
+        }
+        part.ready.get().and_then(|ready| ready.as_ref().ok())
+    }
+    /// All that nobody asked for yet, one after the other.
+    pub fn prepare(&self) {
+        for which in self.parts.keys() {
+            self.ready(which);
+        }
+    }
+    /// The rest is made ready once somebody has their first page, and what was compiled is kept.
+    pub fn go_on(self: &Arc<Self>) {
+        let (when, exec) = (Arc::downgrade(self), Arc::downgrade(self));
+        os::beside(move || when.upgrade().is_none_or(|exec| exec.answered.load(Ordering::SeqCst)), move || {
+            let Some(exec) = exec.upgrade() else { return };
+            exec.prepare();
+            if let Some(kept) = &exec.kept {
+                for (which, part) in &exec.parts {
+                    if let Some(Ok(ready)) = part.ready.get() {
+                        machine::keep(exec.scopes.is_some(), &which.0, ready, kept);
+                    }
+                }
+                kept.only(exec.parts.keys().map(|(digest, _)| digest.as_str()));
+            }
+        });
+    }
+
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.published.snapshot
+    }
+
+    /// Is this component embedded on this node?
+    fn placed(&self, ep: &EpisodeView) -> bool {
+        appd_core::nodes::embedded(ep, self.scopes.as_deref(), &self.held)
+    }
+    /// What the origin takes this node for.
+    pub fn holder(&self) -> Holder {
+        Holder { scopes: self.scopes.clone(), held: self.held.clone() }
+    }
+    /// Is it here: placed, its code arrived, and not known to be one that cannot run here?
+    pub fn resident(&self, ep: &EpisodeView) -> bool {
+        self.placed(ep) && self.parts.get(&(ep.artifact.digest.clone(), ep.limits.memory)).is_some_and(|part| !matches!(part.ready.get(), Some(Err(_))))
+    }
+    /// And does it run, now that it is asked for something?
+    fn runs(&self, ep: &EpisodeView) -> bool {
+        self.placed(ep) && self.ready(&(ep.artifact.digest.clone(), ep.limits.memory)).is_some()
+    }
+    /// Where code is kept: of how many components it is ready, of how many of these an earlier start had kept it, and of how many the next one finds it kept.
+    pub fn code(&self) -> Option<Value> {
+        self.kept.as_ref()?;
+        let ready: Vec<_> = self.parts.values().filter_map(|part| Some(machine::is_kept(part.ready.get()?.as_ref().ok()?))).collect();
+        Some(json!({ "ready": ready.len(), "again": ready.iter().filter(|(again, _)| *again).count(), "kept": ready.iter().filter(|(_, kept)| *kept).count() }))
+    }
+    pub fn residents(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.snapshot().episodes.values().filter(|ep| self.resident(ep)).map(|ep| format!("{} {}@{}", ep.entry, ep.artifact.name, ep.artifact.version)).collect();
+        out.sort();
+        out
+    }
+
+    /// May this node hold a copy of the entity that its owner's device showed? One of a kind a
+    /// person may hold their own of, whose component is here.
+    pub fn may_be_shown(&self, name: &str) -> bool {
+        let mut parts = name.splitn(4, '/');
+        let (app, scope, kind) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        app == self.app && parts.next().is_some_and(|id| !id.is_empty())
+            && self.snapshot().episodes.values().any(|ep| ep.scope == scope && self.resident(ep) && ep.entities.get(kind).is_some_and(|k| matches!(k.copy, Some(Copying::Own(_)))))
+    }
+
+    /// What the components embedded here asked to have read ahead: (scope, path), for the name
+    /// each is installed under, with ":subject" still in it.
+    pub fn ahead(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for ep in self.snapshot().episodes.values().filter(|ep| self.resident(ep)) {
+            for path in self.ahead.get(&ep.artifact.digest).map(Vec::as_slice).unwrap_or_default() {
+                out.push((ep.scope.clone(), named(path, installed_under(&ep.entry))));
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    pub fn who(&self, subject: Option<String>) -> Who {
+        data::assigned(&self.published, Some(&Who { subject, generation: -1, ..Who::default() }))
+    }
+
+    /// The component a scope's requests are identified by, if it has one: the core's rule.
+    pub fn identity(&self, scope: &str) -> Option<(&EpisodeView, String)> {
+        let found = data::identity(&self.published, scope, 0)?;
+        self.snapshot().episodes.get(&found.episode).map(|ep| (ep, found.entrypoint))
+    }
+
+    /// Ask the scope's identity component who a session is. None: it is not here, or cannot say without the origin.
+    pub fn resolve(self: &Arc<Self>, scope: &str, token: &str) -> Option<Asking> {
+        let (ep, entrypoint) = self.identity(scope).filter(|(ep, _)| self.resident(ep))?;
+        let frame = Frame { who: self.who(None), episode: ep.key.clone(), entity: None, looks: Some(self.remembered.now()), depth: 0 };
+        match self.invoke(ep, json!({ "kind": "call", "entrypoint": entrypoint, "method": "resolve", "args": [token] }), frame) {
+            Ok(said) => Some(data::asking_of(&said)),
+            Err(message) if message.starts_with("[503] offline") => None,
+            Err(message) => Some(data::asking_failed(&message)),
+        }
+    }
+
+    /// Ask a component that is here whether a condition holds. None: it is not here, or it
+    /// cannot say without the origin.
+    pub fn holds(self: &Arc<Self>, ask: &Ask, about: Value, subject: Option<String>, holds: Vec<String>) -> Option<bool> {
+        let ep = self.snapshot().episodes.get(&ask.episode).filter(|ep| self.resident(ep))?;
+        let frame = Frame { who: Who { holds, ..self.who(subject) }, episode: ep.key.clone(), entity: None, looks: Some(self.remembered.now()), depth: 0 };
+        match self.invoke(ep, json!({ "kind": "call", "entrypoint": ask.entrypoint, "method": "holds", "args": [about] }), frame) {
+            Ok(said) => Some(said == json!(true)),
+            Err(message) if message.starts_with("[503] offline") => None,
+            Err(_) => Some(false),
+        }
+    }
+    /// The scopes where a condition a request may depend on is answered by a component that is
+    /// not here: this node goes by the origin's last word on those.
+    pub fn relies(&self) -> Vec<String> {
+        conditions::scopes(&self.published, 0).into_iter().filter(|scope| {
+            let mut answered = BTreeMap::new();
+            loop {
+                let asks = conditions::next(&self.published, scope, false, &answered, 0);
+                if asks.is_empty() {
+                    return false;
+                }
+                if asks.iter().any(|ask| !self.snapshot().episodes.get(&ask.episode).is_some_and(|ep| self.resident(ep))) {
+                    return true;
+                }
+                answered.extend(asks.into_iter().map(|ask| (ask.key, true)));
+            }
+        }).collect()
+    }
+
+    /// What the core says serves a request: an answer (nothing does, or the person must sign
+    /// in first), or a route, and whether its component is here. `shown`: who someone's device
+    /// showed they are, for this request. `run`: its name, where it follows a change.
+    pub fn route(&self, asked: &Asked, asking: &Asking, shown: Option<Presenter>, run: Option<String>) -> Result<Chosen, Response> {
+        // Whatever is asked here is asked without the origin: that is why it is asked here.
+        match data::route(&self.published, &self.app, asked, asking, data::Entered { presented: shown, replay: run, away: true, at: self.me.clone(), ..data::Entered::default() }, 0) {
+            Routed::Respond { answer } => Err(answer.into()),
+            Routed::Page { web, base, served } => Err(self.file(&web.digest, "index.html", Some(&base)).map_or_else(not_kept, |mut page| {
+                page.headers.extend(served);
+                page
+            })),
+            Routed::File { digest, name } => Err(self.file(&digest, &name, None).unwrap_or_else(not_kept)),
+            Routed::Invoke { episode, entrypoint, args, who, served, counted, address, offline } => {
+                let ep = self.snapshot().episodes.get(&episode);
+                Ok(Chosen { entry: ep.map(|ep| ep.entry.clone()).unwrap_or_default(), here: ep.is_some_and(|ep| self.runs(ep)), episode, entrypoint, args, who, served, arms: counted.arms, version: counted.version, address, offline })
+            }
+        }
+    }
+
+    /// A file of a web app that is kept here (ADR 84). `base`: it is a page, whose files are there.
+    fn file(&self, digest: &str, name: &str, base: Option<&str>) -> Option<Response> {
+        let (manifest, bytes) = { let db = self.db.lock(); (db.manifest(digest)?, db.artifact(digest)?) };
+        let file = registry::web_file(&serde_json::from_str(&manifest).ok()?, name, base.is_some())?;
+        let said = bytes.get(file.from..file.to)?;
+        let mut out: Response = file.answer.into();
+        out.body = match base {
+            Some(base) => registry::based(&String::from_utf8_lossy(said), base, "").into_bytes(),
+            None => said.to_vec(),
+        };
+        Some(out)
+    }
+
+    /// Are the people of the scope that knows this account people that what they ask for has to
+    /// do with? The core's rule, and it is the router's as well: here it is asked before anyone
+    /// is told whose device this is.
+    pub fn knows(&self, shown: &Shown) -> bool {
+        let (p, purpose) = (&self.published, &shown.purpose);
+        data::find(p, &self.who(None), &purpose.method, &purpose.scope, &purpose.path, 0).is_none_or(|(_, ep, _)| data::knows(p, ep, &shown.scope, 0))
+    }
+
+    /// Does the scope's identity component serve this request (a badge and a PIN)?
+    pub fn secret(&self, scope: &str, method: &str, path: &str) -> bool {
+        appd_core::replay::secret(&self.published, scope, method, path, 0)
+    }
+
+    /// Run a route of a component embedded here, as the origin would. Returns the answer, the
+    /// entities it wrote, and the clock readings and ids it was given.
+    pub fn serve(self: &Arc<Self>, chosen: &Chosen, changes: bool, given: Option<Inputs>, promised: Option<Promised>) -> (Response, Vec<String>, Inputs) {
+        // (What is run again is given what it was given before, in the order in which it asks.)
+        let looks = (!changes && given.is_none() && promised.is_none()).then(|| self.remembered.whose(&chosen.who.subject));
+        self.wrote.lock().unwrap().clear();
+        self.counted.lock().unwrap().clear();
+        *self.again.lock().unwrap() = None;
+        let given = given.unwrap_or_default();
+        *self.made.lock().unwrap() = given.begun(chosen.arms.clone());
+        *self.there.lock().unwrap() = given.merged.keys().filter_map(|on| on.rsplit_once('#')).map(|(name, _)| name.to_string()).collect();
+        *self.given.lock().unwrap() = given;
+        *self.promised.lock().unwrap() = promised;
+        let frame = Frame { who: chosen.who.clone(), episode: chosen.episode.clone(), entity: None, looks, depth: 0 };
+        let asked = json!({ "kind": "call", "entrypoint": chosen.entrypoint, "method": "fetch", "args": chosen.args });
+        let answer = match self.snapshot().episodes.get(&chosen.episode).ok_or_else(|| format!("revoked: {} is no longer part of the composition", chosen.episode)).and_then(|ep| self.invoke(ep, asked, frame)) {
+            Ok(out) => data::answer(&out, &chosen.served, changes, &self.me),
+            Err(message) => data::refusal(&message, &chosen.served),
+        };
+        self.answered.store(true, Ordering::SeqCst);
+        let undo = std::mem::take(&mut *self.undo.lock().unwrap());
+        if answer.status >= 400 {
+            for (frame, asked) in undo.into_iter().rev() {
+                if let Some(Err(message)) = self.snapshot().episodes.get(&frame.episode).map(|ep| self.invoke(ep, asked, frame.clone())) {
+                    os::say(&format!("[{}] could not be undone here: {}", frame.episode, refusals::words(&message)));
+                }
+            }
+        }
+        let wrote = std::mem::take(&mut *self.wrote.lock().unwrap());
+        for (name, written) in self.touched.lock().unwrap().iter_mut() {
+            *written |= wrote.contains(name);
+        }
+        let mut made = std::mem::take(&mut *self.made.lock().unwrap());
+        if self.there.lock().unwrap().is_empty() && !made.merged.is_empty() {
+            made.counted = Some(self.me.clone());
+        }
+        (answer.into(), wrote, made)
+    }
+    /// In how many seconds what was just run asked to be run again.
+    pub fn again(&self) -> Option<u32> {
+        *self.again.lock().unwrap()
+    }
+    /// Whether something is run here after a change of this entity, while nobody else can: its component says so, and is here.
+    pub fn follows(&self, name: &str) -> bool {
+        let (scope, kind, _) = after::parts(name);
+        after::there(&self.published, scope, kind).is_some_and(|ep| self.resident(ep))
+    }
+    /// What the request that was just run added to the counters of records settled by merge.
+    pub fn counted(&self) -> Counts {
+        self.counted.lock().unwrap().clone()
+    }
+
+    /// A request begins: what it touches is noted from here on. (Who it is from may have to be
+    /// read from a record too.)
+    pub fn begin(&self) {
+        self.touched.lock().unwrap().clear();
+    }
+    /// What it has touched.
+    pub fn touched(&self) -> Touched {
+        self.touched.lock().unwrap().clone()
+    }
+
+    /// One request to a component, and what it answered.
+    fn invoke(self: &Arc<Self>, ep: &EpisodeView, request: Value, frame: Frame) -> Result<Value, String> {
+        serde_json::from_str(&self.said(ep, &request, frame)?).map_err(|e| e.to_string())
+    }
+    /// The same, as the component wrote it. Where somebody only looks it is run only if it is told something new.
+    fn said(self: &Arc<Self>, ep: &EpisodeView, request: &Value, frame: Frame) -> Result<Text, String> {
+        if frame.depth > DEPTH {
+            return Err("components called each other too deeply".into());
+        }
+        let Some(module) = self.ready(&(ep.artifact.digest.clone(), ep.limits.memory)).filter(|_| self.placed(ep)) else {
+            return Err(format!("[503] offline: {} does not run on this node", ep.entry));
+        };
+        let text = request.to_string();
+        let Some(since) = frame.looks else { return self.run(module, ep, text, frame, None).0 };
+        let what = format!("{}.{}", request.get("entrypoint").or(request.get("entity")).and_then(Value::as_str).unwrap_or(""), request["method"].as_str().unwrap_or(""));
+        let asked = remembered::Asked { episode: &ep.key, build: &ep.artifact.digest, entity: frame.entity.as_deref(), what: &what, request: &text, since };
+        let asks = Call { exec: self.clone(), frame: frame.clone(), over: Arc::default(), course: None };
+        self.remembered.call(asked, |question| asks.tells(question.as_bytes()).0.into(), |handed| {
+            let course = Arc::new(Mutex::new(Course { handed: handed.into(), ..Course::default() }));
+            let (said, broke) = self.run(module, ep, text.clone(), frame.clone(), Some(course.clone()));
+            let Course { steps, never, .. } = std::mem::take(&mut *course.lock().unwrap());
+            Ran { said, steps, never: never || broke }
+        })
+    }
+    /// A fresh instance: the request in, the answer out. And whether it broke, or was ended, which is no answer.
+    fn run(self: &Arc<Self>, module: &machine::Ready, ep: &EpisodeView, request: String, frame: Frame, course: Option<Arc<Mutex<Course>>>) -> (Result<Text, String>, bool) {
+        /// What a component answers: what it says is handed on as it wrote it.
+        #[derive(serde::Deserialize)]
+        struct Answered {
+            #[serde(default)]
+            ok: Option<Box<RawValue>>,
+            #[serde(default)]
+            error: Option<Value>,
+        }
+        let over = Arc::new(Mutex::new(None));
+        let output = machine::run(module, Call { exec: self.clone(), frame, over: over.clone(), course }, request.into_bytes(), ep.limits);
+        if let Some(why) = over.lock().unwrap().take() {
+            return (Err(why), true);
+        }
+        match output.and_then(|output| serde_json::from_slice::<Answered>(&output).map_err(|e| format!("the component's response is not JSON: {e}"))) {
+            Err(why) => (Err(why), true),
+            Ok(Answered { error: Some(error), .. }) => (Err(refusals::refused(&error)), false),
+            Ok(Answered { ok, .. }) => (Ok(ok.map_or_else(|| "null".into(), |ok| Box::<str>::from(ok).into())), false),
+        }
+    }
+
+    /// Everything a component asks of the world arrives here. What this node answers from
+    /// what it is (the time, an id, an entity's stored state) is answered here; everything
+    /// else is the core's to decide, and this does what it says.
+    fn dispatch(self: &Arc<Self>, frame: &Frame, request: &Value) -> Result<Told, String> {
+        let op = request["op"].as_str().unwrap_or("");
+        let me = self.snapshot().episodes.get(&frame.episode).ok_or_else(|| format!("revoked: {} is no longer part of the composition", frame.episode))?;
+        let value = |it: Value| Ok(Told::Value(it));
+        match op {
+            "info" => return value(json!({ "app": self.app, "scope": me.scope, "name": me.name, "entry": me.entry, "artifact": format!("{}@{}", me.artifact.name, me.artifact.version), "config": appd_core::outside::given(&me.config) })),
+            "now" => {
+                let by = context::asker(&me.entry, &frame.who);
+                let at = again(&mut self.given.lock().unwrap().now, &by).or_else(|| self.promised.lock().unwrap().as_ref().map(|promised| promised.at)).unwrap_or_else(now_ms);
+                gave(&mut self.made.lock().unwrap().now, &by, at);
+                // (Who asks for no more than the minute is told the same for a minute.)
+                let to = request["to"].as_u64().filter(|to| *to > 0).unwrap_or(1);
+                return value(json!(at - at % to));
+            }
+            "uuid" => {
+                let by = context::asker(&me.entry, &frame.who);
+                let n = nth(&self.made.lock().unwrap().uuid, &by);
+                let id = again(&mut self.given.lock().unwrap().uuid, &by).or_else(|| self.promised.lock().unwrap().as_ref().map(|promised| promised_id(&promised.seed, promised.at, &by, n))).unwrap_or_else(sign::uuid);
+                gave(&mut self.made.lock().unwrap().uuid, &by, id.clone());
+                return value(json!(id));
+            }
+            "sleep" => {
+                return os::rest(std::time::Duration::from_millis(request["ms"].as_u64().unwrap_or(0).min(5000))).map(|()| Told::Value(Value::Null));
+            }
+            "log" => {
+                os::say(&format!("[{}] {}", me.entry, text(&request["message"])));
+                return value(Value::Null);
+            }
+            "state.get" | "state.put" | "state.delete" | "state.list" => {
+                let entity = frame.entity.as_ref().ok_or_else(|| format!("nothing is stored outside an entity: \"{op}\" is there only while an entity of this component handles a request"))?;
+                let db = self.db.lock();
+                let key = text(&request["key"]);
+                let said = match op {
+                    "state.get" => db.state_get(entity, &key).map(|had| had.unwrap_or(Value::Null)),
+                    "state.put" => db.state_put(entity, &key, &request["value"]).map(|wrote| {
+                        if wrote {
+                            self.note(entity);
+                        }
+                        Value::Null
+                    }),
+                    "state.delete" => db.state_delete(entity, &key).map(|had| {
+                        if had {
+                            self.note(entity);
+                        }
+                        json!(had)
+                    }),
+                    _ => db.state_list(entity, &text(&request["prefix"])).map(|all| all.into_iter().map(|(key, value)| json!({ "key": key, "value": value })).collect()),
+                };
+                // A disk that is full, or broken: nothing of this can be done here.
+                return said.map(Told::Value).map_err(|e| format!("[503] offline: what this needs could not be stored or read here: {e}"));
+            }
+            // What cannot be taken back is done where it can be checked.
+            "outside" | "connect" => return Err(format!("[503] offline: only the origin asks \"{}\" anything", text(&request["system"]))),
+            "register" | "install" => return Err(format!("\"{op}\" is available only during activation, and a node activates nothing")),
+            _ => {}
+        }
+        let next = |episode: &EpisodeView, who: Who| Frame { who, episode: episode.key.clone(), entity: None, looks: frame.looks, depth: frame.depth + 1 };
+        let episode = |key: &str| self.snapshot().episodes.get(key).ok_or_else(|| format!("revoked: {key} is no longer part of the composition"));
+        match context::step(&self.published, &self.app, &frame.episode, Some(&frame.who), request, 0)? {
+            Step::Value { value: is } => value(is),
+            Step::Invoke { episode: key, entrypoint, method, args, who } => {
+                let provider = episode(&key)?;
+                self.said(provider, &json!({ "kind": "call", "entrypoint": entrypoint, "method": method, "args": args }), next(provider, who)).map(Told::Text)
+            }
+            Step::Entity { name, episode: key, kind, id, method, args, who, merge, .. } => {
+                let owner = episode(&key)?;
+                let declared = &owner.entities[&kind];
+                // Settled by merge, and this is a node that takes part (an enrolled one): what the
+                // entity answers is kept with the request, and when the request is run again
+                // that is its answer. What it did is in this node's record already.
+                let merge = merge.filter(|_| self.scopes.is_some());
+                let on = format!("{name}#{method}");
+                if merge.is_some() {
+                    if let Some(kept) = again(&mut self.given.lock().unwrap().merged, &on) {
+                        return match kept["error"].as_str() {
+                            Some(message) => Err(message.to_string()),
+                            None => value(kept["ok"].clone()),
+                        };
+                    }
+                }
+                if merge.is_none() {
+                    self.touched.lock().unwrap().entry(name.clone()).or_default();
+                }
+                // An entity this node holds no copy of is not an empty one: it is not here.
+                // Unless its kind may begin here: then it begins, empty.
+                let held = self.db.lock().holds(&name);
+                let stored = match held {
+                    Some(stored) => stored,
+                    None if appd_core::nodes::begins(declared.begin.as_ref(), &self.held, &owner.scope) => {
+                        self.db.lock().begin(&name);
+                        None
+                    }
+                    None => return Err(format!("[503] offline: {kind}/{id} is not held on this node")),
+                };
+                if let Some(schema) = stored.filter(|form| !appd_core::entity::can_read(declared.schema, &declared.reads, *form)) {
+                    return Err(format!("{kind}/{id} is stored at schema {schema}, which {}@{} (schema {}) does not declare it can read", owner.artifact.name, owner.artifact.version, declared.schema));
+                }
+                let asked = json!({ "kind": "entity", "entity": kind, "id": id, "method": method, "args": args });
+                // It is not undone here: the component is answered, and nothing of it is stored.
+                if merge.is_some() && who.undoes.is_some() && self.there.lock().unwrap().contains(&name) {
+                    let wrote = self.wrote.lock().unwrap().len();
+                    let db = self.db.lock();
+                    db.aside()?;
+                    let out = self.invoke(owner, asked, Frame { entity: Some(name.clone()), ..next(owner, who) });
+                    self.wrote.lock().unwrap().truncate(wrote);
+                    return db.as_before().and(out.map(Told::Value));
+                }
+                let frame = Frame { entity: Some(name.clone()), ..next(owner, who) };
+                let out = self.invoke(owner, asked, frame);
+                if self.wrote.lock().unwrap().contains(&name) {
+                    let db = self.db.lock();
+                    db.set_schema(&name, declared.schema);
+                    // What the component left in the state is read as this node's writes.
+                    if let Some(policies) = &merge {
+                        let before = db.doc(&name).unwrap_or_default();
+                        let now = db.state_list(&name, "").map_err(|e| format!("[503] offline: what is stored here could not be read: {e}"))?;
+                        let doc = appd_core::merge::absorb(&before, policies, &now.into_iter().collect(), &self.me, now_ms());
+                        if self.there.lock().unwrap().is_empty() {
+                            let mut counted = self.counted.lock().unwrap();
+                            for (key, n) in appd_core::merge::wrote(&before, &doc, &self.me) {
+                                *counted.entry(name.clone()).or_default().entry(key).or_default() += n;
+                            }
+                        }
+                        db.put_doc(&name, Some(declared.schema), &doc);
+                    }
+                }
+                if merge.is_some() {
+                    gave(&mut self.made.lock().unwrap().merged, &on, match &out {
+                        Ok(value) => json!({ "ok": value }),
+                        Err(message) => json!({ "error": message }),
+                    });
+                }
+                out.map(Told::Value)
+            }
+            // The origin counts it, or keeps what happened, when it runs the request again.
+            Step::Count { .. } | Step::Event { .. } => value(Value::Null),
+            Step::Again { seconds, .. } => {
+                *self.again.lock().unwrap() = Some(seconds);
+                value(Value::Null)
+            }
+            // An obligation is the origin's to keep. The request that takes it on here is sent
+            // to the origin later, and takes it on there.
+            Step::Hold { .. } | Step::Release { .. } => value(Value::Null),
+            Step::Input { .. } => value(Value::Null),
+            Step::Outside { .. } | Step::Connect { .. } => Err("[503] offline: only the origin asks anything of the outside".into()),
+            Step::Assistants { .. } => Err("[503] offline: only the origin knows which assistants somebody let in".into()),
+            Step::Undo { entrypoint, method, args, who, .. } => {
+                let who = Who { undoes: Some(String::new()), ..who };
+                self.undo.lock().unwrap().push((next(me, who), json!({ "kind": "call", "entrypoint": entrypoint, "method": method, "args": args })));
+                value(Value::Null)
+            }
+            // The next of the numbers the origin gave this node to hand out. Run again, the
+            // request is given the number it had.
+            Step::Sequence { key, .. } => {
+                let had = again(&mut self.given.lock().unwrap().sequence, &key)
+                    .or_else(|| self.promised.lock().unwrap().as_mut().and_then(|promised| promised.numbers.get_mut(&key)).filter(|numbers| !numbers.is_empty()).map(|numbers| numbers.remove(0)));
+                let number = match had {
+                    Some(number) => number,
+                    None => self.db.lock().draw(&key).ok_or_else(|| format!("[503] offline: this node has no numbers of {key} left to hand out, and cannot reach the origin for more"))?,
+                };
+                gave(&mut self.made.lock().unwrap().sequence, &key, number);
+                value(json!(number))
+            }
+        }
+    }
+
+    fn note(&self, entity: &str) {
+        let mut wrote = self.wrote.lock().unwrap();
+        if !wrote.iter().any(|e| e == entity) {
+            wrote.push(entity.to_string());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same cases are asked of the host in workerd: framework/host/remembered.test.mjs.
+    #[test]
+    fn what_a_component_asks_decides_whether_it_may_be_said_again_as_at_the_origin() {
+        let cases: Vec<Value> = serde_json::from_str(include_str!("../../core/tests/looks.json")).unwrap();
+        assert!(cases.len() > 10);
+        for case in cases {
+            assert_eq!(asked_again(&case["asks"]), case["again"] == true, "{}", case["asks"]);
+        }
+    }
+
+    /// A change is run again from what was kept of the run before, and that one may have been given
+    /// what it did by another. However often that goes on, a bell is rung once.
+    #[test]
+    fn what_a_merged_record_answered_stays_with_the_request_however_often_it_is_run_again() {
+        let mut first = Inputs::default().begun(Arms::default());
+        gave(&mut first.merged, "app/main/bell/one#ring", json!({ "ok": 5 }));
+        gave(&mut first.uuid, "main/turns", "an id".to_string());
+        // Kept, handed to another node, and kept there: with what that run asked for, and with what
+        // it did not come to ask for.
+        let mut given: Inputs = serde_json::from_value(json!(first)).unwrap();
+        let mut second = given.begun(Arms::default());
+        assert_eq!(second.merged, first.merged);
+        assert!(second.uuid.is_empty(), "an id is kept when it is asked for again");
+        assert_eq!(again(&mut given.merged, "app/main/bell/one#ring"), Some(json!({ "ok": 5 })));
+        // What it asks beyond that is new, and comes after it.
+        assert_eq!(again(&mut given.merged, "app/main/bell/one#ring"), None);
+        gave(&mut second.merged, "app/main/bell/one#ring", json!({ "ok": 6 }));
+        assert_eq!(second.begun(Arms::default()).merged["app/main/bell/one#ring"], VecDeque::from([json!({ "ok": 5 }), json!({ "ok": 6 })]));
+    }
+}

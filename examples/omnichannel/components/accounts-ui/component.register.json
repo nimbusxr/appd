@@ -1,0 +1,26 @@
+{
+  "name": "staff-sign-in-register",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "build": {
+    "features": [
+      "register"
+    ]
+  },
+  "requires": {
+    "register.ui": "^1.0.0",
+    "identity": "^1.0.0"
+  },
+  "optional": {
+    "look.ui": "*"
+  },
+  "activate": "Face",
+  "claims": {
+    "register.ui": {
+      "screen": [
+        "account",
+        "sign-in"
+      ]
+    }
+  }
+}

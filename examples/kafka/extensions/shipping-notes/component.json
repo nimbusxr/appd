@@ -1,0 +1,6 @@
+{
+  "name": "kafka-shipping-notes",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0" },
+  "activate": "Face"
+}

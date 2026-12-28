@@ -1,0 +1,10 @@
+{
+  "opened": {"method": "POST", "path": "/@dark-back-ipad/dark-back/store-001/registers/ipad-1/open", "headers": {"authorization": "Bearer key-maya-70c3e9d2", "idempotency-key": "dark-back-open"}, "until": 200},
+  "account": {"method": "GET", "path": "/@dark-back-ipad/dark-back/store-001/account", "headers": {"authorization": "Bearer key-maya-70c3e9d2"}, "until": 200},
+  "stock": {"method": "GET", "path": "/@dark-back-ipad/dark-back/store-001/inventory/mug", "headers": {"authorization": "Bearer key-maya-70c3e9d2"}, "until": 200},
+  "register": {"method": "GET", "path": "/@dark-back-ipad/dark-back/store-001/registers/ipad-1", "headers": {"authorization": "Bearer key-maya-70c3e9d2"}, "until": 200},
+  "ipad": {"method": "POST", "path": "/_edge/nodes/dark-back-ipad/sync", "until": 200},
+  "account there": {"method": "GET", "path": "/@dark-back-handheld/dark-back/store-001/account", "headers": {"authorization": "Bearer key-maya-70c3e9d2"}, "until": 200},
+  "stock there": {"method": "GET", "path": "/@dark-back-handheld/dark-back/store-001/inventory/mug", "headers": {"authorization": "Bearer key-maya-70c3e9d2"}, "until": 200},
+  "handheld": {"method": "POST", "path": "/_edge/nodes/dark-back-handheld/sync", "until": 200}
+}

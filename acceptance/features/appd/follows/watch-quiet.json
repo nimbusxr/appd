@@ -1,0 +1,7 @@
+{
+  "method": "GET",
+  "path": "/follows-quiet/main/rows/a/falling",
+  "headers": {
+    "authorization": "Bearer guest-ada"
+  }
+}

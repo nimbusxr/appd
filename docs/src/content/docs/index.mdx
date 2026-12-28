@@ -1,0 +1,171 @@
+---
+title: appd
+description: A framework for apps made of parts that come, change and go while people use them, in the cloud, in browsers, on phones and where there is no connection. Spatiotemporally composable, on top of workerd.
+template: splash
+hero:
+  title: Change anything. Stop nothing.
+  tagline: appd is a framework for apps made of parts that come, change and go while people use them. Each team ships its own part, from the data to the screen, to everybody or to a few people first. The app runs in the cloud, in browsers, on phones and in a building, and keeps going when the line is cut.<span>Spatiotemporally composable, on top of <a href="https://workerd.dev/">workerd</a>.</span>
+  actions:
+    - text: Build your first app
+      link: /tutorials/first-app/
+      variant: primary
+    - text: How appd works
+      link: /explanations/how-it-works/
+      variant: minimal
+    - text: Watch the film
+      link: '#film'
+      variant: minimal
+---
+
+import { Code, Tabs, TabItem } from '@astrojs/starlight/components';
+import Built from '../../components/front/Built.astro';
+import EveryApp from '../../components/front/EveryApp.astro';
+import InTime from '../../components/front/InTime.astro';
+import Kind from '../../components/Kind.astro';
+import Layers from '../../components/front/Layers.astro';
+import Machines from '../../components/front/Machines.astro';
+import Mark from '../../components/Mark.astro';
+import OneAtATime from '../../components/front/OneAtATime.astro';
+import SomeFirst from '../../components/front/SomeFirst.astro';
+import Video from '../../components/Video.astro';
+import { tally } from '../../lib/tally.mjs';
+
+<div class="front not-content">
+<Video id="film" small name="launch" title="Change anything. Stop nothing." shows="Every idea in the film is a component that one team owns, from the data to the screen. appd gives each one to some of the people, keeps them on it, and counts what comes of it. The one that works goes to everybody, even on a page that is already open, and nothing restarts. What you change and what you count is up to you: seats in an arena, bread in a bakery, trucks on the road." />
+
+<section class="two">
+<div class="pane">
+<h2>Composed in space and time</h2>
+<ul class="list">
+<li><b>In space.</b> A component says what it needs and what it offers. appd starts it when all of that is there, stops it when something goes, and connects it with the others.</li>
+<li><b>In time.</b> A component can come, be replaced or go at any moment. appd keeps in mind whatever it added to others, and takes that back when it goes.</li>
+<li><b>Together.</b> What runs depends only on what the composition says now, and not on what was installed and removed before. Nobody cleans up, and nothing has to be restarted.</li>
+</ul>
+<p class="aside">The idea is from the paper <a href="https://arxiv.org/abs/2608.25512">A Programming Paradigm for Spatiotemporal Composability</a> by Yifan Shi and others, 2026.</p>
+</div>
+<InTime />
+</section>
+
+<section class="pane">
+<h2>For any kind of application</h2>
+<p>appd knows no domain. It has no word for a customer, an order or a role, and none for a device or a place either: all of that is yours. These six are in the repository. We built them to find out whether it holds.</p>
+</section>
+
+<section class="tiles">
+<div><div class="stage"><Built as="store" /><Video button name="a-region-is-lost" title="A region is lost" shows="Ada orders a backpack and pays by card. While the payment provider charges her card, everything in one of the two regions of the shop loses its power. Whatever was saved is in the other region too, which goes on. About twenty seconds after she pressed the button her order is placed, and the provider charged her once." /></div><h3>A retailer</h3><p>A shop online and a store with a point of sale, out of 39 components. In a browser, on iPhone and on Android. The store goes on selling when its line is cut.</p></div>
+<div><div class="stage"><Built as="warehouse" /><Video button name="distribution" title="A building that goes on by itself" shows="A person in a distribution center has a handheld that says what to do next. The building loses its line to the cloud. The handheld goes on: it says which shelf to go to, and what was picked is scanned. The office in the cloud still shows the order as asked for. Then the line is back, and a moment later the office shows it as picked." /></div><h3>Two distribution centers</h3><p>People receive, pick, pack and load with handhelds that go on with no signal. Each kind of work is a component, and a new kind arrives while everybody works.</p></div>
+<div><div class="stage"><Built as="plane" /><Video button name="kubernetes" title="A control plane, made of components" shows="The ordinary kubectl shows three pods, and a page shows which of them answers. A new version is rolled out, one container after another. The next version does not start, and the rollout is stuck. The component that looks after rollouts is replaced by a newer one, which takes the broken version back by itself. The page was answered all the time." /></div><h3>A control plane</h3><p>A small Kubernetes. The ordinary <code>kubectl</code> talks to it, and real containers start. Its controllers are components.</p></div>
+<div><div class="stage"><Built as="kafka" /><Video button name="level" title="A console for Kafka" shows="The messages of one topic in the console. The Payments team adds a component of its own, and the page that was open says each message in words. One key shows which part is from which team. A rule of the same team refuses that others delete their topic." /></div><h3>A console for Kafka</h3><p>Topics, messages, groups, schemas and what failed. Other teams put parts of their own on its screens, and rules in the way of what must not happen.</p></div>
+<div><div class="stage"><Built as="mission" /><Video button name="mission" title="What a team tries, and what it does to people" shows="A shop offers a slower, free delivery to half of its customers, and mission control shows how many of them finish their order. The team agreed on a limit beforehand: it ends once it is sure that fewer than 50 of 100 do. Then people are in a hurry, and many leave. The trial ends by itself, and everybody has the old delivery again. Last comes the list of what mission control may do in the shop, component by component." /></div><h3>Mission control</h3><p>It watches other applications: how things go for the people who use them, what is being tried on whom, and the buttons of whoever decides.</p></div>
+<div><div class="stage"><Built as="calculator" /><Video button name="calculator" title="Offline, and still up to date" shows="A calculator is opened for the first time on an iPhone, and gets its keys from the team's server. The phone loses its connection, and the calculator goes on: one divided by three, times three, is one. The connection is back, and the team releases a new version with one command. A new row of keys comes into the calculator that is open, and its history is still there. That takes a moment, which is cut out here. The connection goes again, and one of the new keys works all the same: five squared is 25." /></div><h3>A calculator</h3><p>An iPhone app that you open once with a connection, and that works without one from then on. Its team changes it whenever they like: a new row of keys arrives while the app is open.</p></div>
+</section>
+
+<section class="two">
+<div class="source">
+<Code lang="json" title="component.json" code={tally.manifest} />
+<Tabs>
+{tally.code.map(({ label, lang, code }) => <TabItem label={label}><Code lang={lang} code={code} frame="none" /></TabItem>)}
+</Tabs>
+</div>
+<div class="pane">
+<h2>What is a component?</h2>
+<p>One subject, looked after by one team, from the data to the screen. This one counts something, and it is all there.</p>
+<ul class="list">
+<li><b>It has its own records.</b> Each count is a small object with its own storage. Nobody else reads or changes it.</li>
+<li><b>It is WebAssembly,</b> and speaks JSON. There are SDKs for Rust, Go and Kotlin. C, C++, Zig and AssemblyScript work without one.</li>
+<li><b>It can add to others,</b> and they change nothing for it: a rule, a price, a kind of work, a place on a screen.</li>
+<li><b>It is released alone.</b> Nothing else is built or restarted.</li>
+<li><b>It leaves nothing behind.</b> When it goes, what it added goes with it.</li>
+</ul>
+<div class="acts"><a class="b main" href="/tutorials/first-app/">Write one</a></div>
+</div>
+</section>
+
+<section class="pane">
+<h2>What you do not have to build</h2>
+<p>A component says what it wants in its manifest, in a line or two. appd does it, in the cloud and on a device.</p>
+</section>
+
+<section class="tiles">
+<a href="/guides/records/"><div class="stage"><OneAtATime /></div><h3>One at a time</h3><p>A record does one thing at a time. Two people want the last one in the same moment, and one of them is first. There are no locks to think of.</p></a>
+<div><div class="stage"><SomeFirst /></div><h3><a href="/guides/rollout/">Some people first</a></h3><p>A new version runs beside the old one, for as many people as you say. Each stays on one side. Then it is there for everybody, or gone again.</p></div>
+<a href="/tutorials/screens/"><div class="stage"><EveryApp /></div><h3>One drawing, every app</h3><p>A component says what is on a screen. Browser, iPhone and Android draw it with their own means. A changed screen needs no release in a store.</p></a>
+</section>
+
+<section class="tiles">
+<a href="/guides/offline/"><h3>It goes on with no connection</h3><p>On a phone, in a browser or in a building that lost its line. What was done is sent afterwards, and the cloud decides once more.</p></a>
+<a href="/guides/live/"><h3>People hear of it as it happens</h3><p>Somebody asks once and is told of every change after that, also while you release a new version.</p></a>
+<a href="/guides/after/"><h3>What follows is not forgotten</h3><p>After a record was changed, or when its time has come, a component runs, and again until it succeeds.</p></a>
+<a href="/guides/events/"><h3>Other systems hear of it in Kafka</h3><p>One line says what happened. It is read from the log of what was stored, so nobody who saves anything waits for Kafka.</p></a>
+<a href="/guides/device/"><h3>It uses what a device has</h3><p>A camera, the owner’s face or finger, and a key of the phone’s own that signs what somebody agreed to.</p></a>
+<a href="/explanations/security/#assistants"><h3>Assistants can use it</h3><p>Components offer what they can do as tools, over MCP. Whoever lets an assistant in can end that at any time.</p></a>
+<a href="/guides/look/"><h3>It looks like yours</h3><p>Colors, letters and buttons of your own, from blocks, from a design team’s package, or from a component that draws for the others.</p></a>
+<a href="/guides/titles/"><h3>Links lead to the right screen</h3><p>Every screen has an address. Search engines and messengers read what it is about, and a phone opens your app.</p></a>
+<a href="/references/composition/#limits"><h3>One that runs away is stopped</h3><p>A component has so many steps and so much memory for one request. One that takes more is ended, and the others go on.</p></a>
+<a href="/guides/rollout/#watch-both"><h3>You see which version is better</h3><p>What was counted and how long answers took, for each version by itself. Nobody writes a line for the times.</p></a>
+<a href="/guides/rollout/#what-a-release-may-not-stop"><h3>A release stops nobody by accident</h3><p>If something that runs would lose what it needs, the release is refused, and you are told what it was.</p></a>
+<a href="/guides/records/"><h3>Old records stay readable</h3><p>appd knows in which form each record was stored, and takes no version that cannot read them all.</p></a>
+</section>
+
+<section class="two">
+<div class="stage"><Layers /></div>
+<div class="pane">
+<h2>On top of workerd</h2>
+<p>workerd is the open source runtime behind Cloudflare Workers. appd runs inside it, on your machines, with no account at Cloudflare and none of its services.</p>
+<ul class="list">
+<li><b>Durable objects.</b> Every record is one. It has its own SQLite database and does one thing at a time.</li>
+<li><b>The sandbox of the web.</b> V8, the engine in Chrome, keeps each component apart from the others.</li>
+<li><b>Code that is loaded while it runs.</b> A component nobody has seen before starts without a restart.</li>
+<li><b>A cluster out of a bucket.</b> Several machines share one S3-compatible bucket, and nothing else has to be set up.</li>
+</ul>
+<p class="aside"><b>What appd adds:</b> the composition, the same components away from the cloud, releases of one part, screens for the web and both phones, and a second region, so that losing one loses nothing that was confirmed. For that last one, workerd carries a change of ours.</p>
+</div>
+</section>
+
+<section class="two">
+<div class="pane">
+<h2>On your own machines</h2>
+<p>Several instances of appd share one S3-compatible bucket, which is yours. Each record is at home with one of them. If a machine is lost, the others find its records in the bucket and go on.</p>
+<p class="aside">Here that takes a second. In our tests it took up to half a minute, and no change that had been confirmed was lost.</p>
+<div class="acts"><button class="b" type="button" id="lose" aria-pressed="false">Lose a machine</button></div>
+</div>
+<Machines />
+</section>
+
+<section class="pane">
+<h2>What there is today</h2>
+<p><b>Supported</b>: automated tests show it working, and we fix what breaks. <b>Experimental</b>: it works, but it may still change a lot, or go. appd as a whole is in beta, and nobody runs a business on it yet.</p>
+</section>
+
+<dl class="state">
+<div><dt>Components</dt><dd>With an SDK for Rust, Go and Kotlin</dd><span class="is">Supported</span><span class="read"><a href="/tutorials/first-app/">Your first app</a></span></div>
+<div><dt>Records</dt><dd>Each an object with its own storage</dd><span class="is">Supported</span><span class="read"><a href="/guides/records/">Choosing your records</a></span></div>
+<div><dt>Releases</dt><dd>To everybody, or to some people first</dd><span class="is">Supported</span><span class="read"><a href="/guides/rollout/">Releasing to some first</a></span></div>
+<div><dt>Without a connection</dt><dd>On phones, in browsers and on a building’s servers</dd><span class="is">Supported</span><span class="read"><a href="/guides/offline/">Working offline</a></span></div>
+<div><dt>Web, iPhone and Android</dt><dd>With starter packages for React, SwiftUI and Compose</dd><span class="is">Supported</span><span class="read"><a href="/tutorials/screens/">Your first screens</a></span></div>
+<div><dt>Several machines</dt><dd>In two regions, with an S3-compatible bucket each</dd><span class="is experimental">Experimental</span><span class="read"><a href="/guides/servers/">On your own servers</a></span></div>
+<div><dt>Building blocks</dt><dd>Screens that components draw</dd><span class="is experimental">Experimental</span><span class="read"><a href="/references/blocks/">The building blocks</a></span></div>
+<div><dt>Flutter and React Native</dt><dd>Both phones from one app</dd><span class="is experimental">Experimental</span><span class="read"><a href="/tutorials/screens/">Your first screens</a></span></div>
+<div><dt>An installer</dt><dd>Today you work in a copy of the repository</dd><span class="is planned">Planned</span><span class="read"><a href="/explanations/limits/">What is missing</a></span></div>
+</dl>
+
+<section class="tiles four">
+<a class="which" href="/tutorials/first-app/"><Kind of="tutorials" /><div><h3>Tutorials</h3><p>Build a small application from an empty folder, step by step.</p></div></a>
+<a class="which" href="/guides/records/"><Kind of="guides" /><div><h3>Guides</h3><p>Get one thing done, once you know your way around.</p></div></a>
+<a class="which" href="/references/cli/"><Kind of="references" /><div><h3>References</h3><p>Look up a command, a manifest or a function.</p></div></a>
+<a class="which" href="/explanations/how-it-works/"><Kind of="explanations" /><div><h3>Explanations</h3><p>Understand how it works, what is safe and what is missing.</p></div></a>
+</section>
+
+<section class="two">
+<div class="pane">
+<h2>When to take something else</h2>
+<ul class="list">
+<li><b>One small team, one release.</b> A web framework and a database are less to learn.</li>
+<li><b>Questions across all the data.</b> There are no tables to join and no search. Reports belong in a store made for them.</li>
+<li><b>Code from people you do not trust.</b> Components are kept apart, but in one process.</li>
+</ul>
+</div>
+<div class="pane end"><Mark /><h2>Put two components together, and take one away again.</h2><p>The tutorial begins with an empty folder. You need a Mac or a Linux machine.</p><div class="acts"><a class="b main" href="/tutorials/first-app/">Start the tutorial</a></div></div>
+</section>
+
+</div>

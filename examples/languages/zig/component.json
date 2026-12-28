@@ -1,0 +1,11 @@
+{
+  "name": "tally-zig",
+  "version": "1.0.0",
+  "embed": true,
+  "entities": { "tally": { "copy": true, "schema": 1 } },
+  "routes": [
+    { "method": "POST", "path": "/tally/:id", "entrypoint": "Add" },
+    { "method": "GET", "path": "/tally/:id", "entrypoint": "Get" }
+  ],
+  "build": { "command": "mise x zig@0.17.1 -- zig build-exe tally.zig -target wasm32-freestanding -fno-entry -rdynamic -OReleaseSmall -femit-bin=$OUT" }
+}

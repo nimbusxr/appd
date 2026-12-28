@@ -1,0 +1,7 @@
+{
+  "name": "receipts-ui",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "receipts": "^1.0.0", "register.ui": "^1.0.0" },
+  "activate": "Face"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "look",
+  "version": "1.0.0",
+  "embed": true,
+  "provides": {
+    "look.ui": {
+      "version": "1.0.0",
+      "entrypoint": "Look",
+      "operations": {
+        "drawing": { "phase": "offer" }
+      }
+    }
+  }
+}

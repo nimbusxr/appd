@@ -1,0 +1,175 @@
+name: ci
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  # Every job, every night and by hand.
+  schedule:
+    - cron: "41 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A push to main is not stopped by the next one: that one looks only at what it changed itself.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+
+env:
+  # Nobody looks into these with a debugger: half the time to build, and half of what is kept.
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  # Which of the jobs below are needed (.github/ci).
+  changes:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read # what the pull request's runs had
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.needed.outputs.rust }}
+      web: ${{ steps.needed.outputs.web }}
+      apple: ${{ steps.needed.outputs.apple }}
+    steps:
+      # A pull request is checked out as if it were merged: it differs from its first parent by what it changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: needed
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUED: ${{ github.event.merge_group.head_ref }}
+          BEFORE: ${{ github.event.before }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT" = merge_group ] && .github/ci/tested.sh "$QUEUED"; then
+            .github/ci/needed.sh none
+          elif [ "$EVENT" = merge_group ] || [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+            .github/ci/needed.sh < "$RUNNER_TEMP/changed"
+          # (What was on main before may be no ancestor of what is there now.)
+          elif [ "$EVENT" = push ] && git fetch -q --depth 1 origin "$BEFORE" && git diff --name-only "$BEFORE" HEAD > "$RUNNER_TEMP/changed"; then
+            .github/ci/needed.sh < "$RUNNER_TEMP/changed"
+          else
+            .github/ci/needed.sh all
+          fi | tee -a "$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        run: git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tested-tree"
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tested-tree
+          path: ${{ runner.temp }}/tested-tree
+          retention-days: 30
+
+  # What is quick, for every change: nothing that is a secret, in what is there and in all that ever was, and everything where it belongs.
+  hygiene:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node aqua:gitleaks/gitleaks aqua:rhysd/actionlint"
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - run: gitleaks git --no-banner --redact .
+      - run: actionlint
+      - run: node --test acceptance/layout.test.mjs
+
+  # The parts of `mise run test`, side by side.
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "rust"
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - id: built
+        uses: ./.github/actions/built
+        with:
+          for: rust
+      - run: mise run test:rust
+      - if: github.ref == 'refs/heads/main' && steps.built.outputs.hit != 'true'
+        uses: ./.github/actions/built
+        with:
+          for: rust
+          mode: save
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust go java gradle zig"
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - id: built
+        uses: ./.github/actions/built
+        with:
+          for: web
+      - run: npm ci --no-audit --no-fund
+      - run: mise run test:types
+      - run: mise run test:js
+      - run: mise run test:sdks
+      - run: mise run test:cli
+      - if: github.ref == 'refs/heads/main' && steps.built.outputs.hit != 'true'
+        uses: ./.github/actions/built
+        with:
+          for: web
+          mode: save
+
+  docs:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust go java gradle"
+          cache_save: false
+      - run: npm ci --no-audit --no-fund
+      - run: mise run test:docs
+
+  apple:
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: xcrun swift test --package-path sdk/swift
+
+  # What a pull request has to have passed. A job that it did not need counts as passed.
+  ci-ok:
+    if: always()
+    needs: [changes, hygiene, rust, web, docs, apple]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: all jobs passed
+        run: |
+          [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == "false" ]]

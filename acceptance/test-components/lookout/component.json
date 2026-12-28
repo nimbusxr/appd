@@ -1,0 +1,36 @@
+{
+  "name": "lookout",
+  "version": "1.0.0",
+  "entities": {
+    "notes": {
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/ask",
+      "entrypoint": "Ask"
+    },
+    {
+      "method": "GET",
+      "path": "/http",
+      "entrypoint": "Http"
+    },
+    {
+      "method": "POST",
+      "path": "/http",
+      "entrypoint": "Http"
+    },
+    {
+      "method": "POST",
+      "path": "/say",
+      "entrypoint": "Say"
+    },
+    {
+      "method": "POST",
+      "path": "/sign-in",
+      "entrypoint": "SignIn"
+    }
+  ]
+}

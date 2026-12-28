@@ -1,0 +1,7 @@
+{
+  "name": "plain-web",
+  "version": "1.0.0",
+  "description": "A place for what components draw in building blocks, and a line for what became of a press",
+  "offline": true,
+  "build": "rm -rf dist && mkdir dist && cp index.html dist/ && esbuild app.ts --bundle --minify --format=esm --target=es2022 --outdir=dist --log-level=warning"
+}

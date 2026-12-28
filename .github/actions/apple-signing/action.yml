@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Apple signing
+description: >-
+  NimbusXR's Developer ID in a keychain of the job's, and the App Store Connect API key that Apple's notary service asks for in
+  a file. It gives the identity to sign with and where the key is.
+inputs:
+  certificate:
+    description: The Developer ID Application certificate, a .p12 in base64.
+    required: true
+  password:
+    description: The certificate's password.
+    required: true
+  api-key:
+    description: The App Store Connect API key, the text of its .p8.
+    required: true
+outputs:
+  identity:
+    description: The identity's SHA-1.
+    value: ${{ steps.sign.outputs.identity }}
+  key-path:
+    description: The API key's file.
+    value: ${{ steps.sign.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - id: sign
+      shell: bash
+      env:
+        API_KEY: ${{ inputs.api-key }}
+        CERTIFICATE: ${{ inputs.certificate }}
+        PASSWORD: ${{ inputs.password }}
+      run: |
+        umask 077
+        printf '%s\n' "$API_KEY" > "$RUNNER_TEMP/notary.p8"
+        echo "key=$RUNNER_TEMP/notary.p8" >> "$GITHUB_OUTPUT"
+        keychain="$RUNNER_TEMP/signing.keychain-db" password=$(uuidgen) p12="$RUNNER_TEMP/developer-id.p12"
+        security create-keychain -p "$password" "$keychain"
+        security set-keychain-settings -lut 3600 "$keychain"
+        security unlock-keychain -p "$password" "$keychain"
+        base64 -d <<< "$CERTIFICATE" > "$p12"
+        security import "$p12" -k "$keychain" -f pkcs12 -P "$PASSWORD" -T /usr/bin/codesign
+        rm -f "$p12"
+        security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+        # The job's keychain first, then the runner's own.
+        # shellcheck disable=SC2046
+        security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+        identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')
+        if [[ -z "$identity" ]]; then echo "::error::the certificate holds no Developer ID Application identity"; exit 1; fi
+        echo "identity=$identity" >> "$GITHUB_OUTPUT"

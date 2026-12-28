@@ -1,0 +1,41 @@
+[package]
+name = "appd-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The host core: everything a host decides about a request, a node or an artifact, as pure functions. The origin (workerd) and the edge host both run it."
+
+[lib]
+# cdylib: the WebAssembly module the workerd host loads (it carries the engine too). rlib: what
+# the edge host links, and the tests.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# What the workerd host calls (src/lib.rs). Whoever links the core has no use for it.
+module = []
+
+[dependencies]
+appd-engine = { path = "../engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ts-rs = { version = "12.0.1", features = ["serde-json-impl", "no-serde-warnings"] }
+ed25519-dalek = "3"
+sha2 = "0.11"
+base64 = "0.22"
+# Sealing: a request one node carries for another is readable only by the origin (ADR 57).
+# `hazmat`: the random bytes are the host's to give.
+x-wing = { version = "0.1.1", features = ["hazmat", "zeroize"] }
+# Without its defaults: they bring a source of randomness, and the core has none.
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+hkdf = "0.13"
+# Tokens for assistants appd lets in, signed and checked here alone (ADR 62).
+hmac = "0.13"
+# What a person's device shows another has to fit in one code on a screen.
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+wasm-encoder = { version = "0.264", default-features = false, features = ["std", "wasmparser"] }
+wasmparser = { version = "0.264", default-features = false, features = ["std", "simd"] }
+
+[dev-dependencies]
+proptest = "1"
+wat = "1"
+wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "gc", "gc-drc"] }

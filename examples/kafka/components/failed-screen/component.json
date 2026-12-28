@@ -1,0 +1,11 @@
+{
+  "name": "kafka-failed-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "failed": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/failed", "cluster/failed/reason", "cluster/failed/reason/send", "cluster/failed/reason/leave"] } },
+  "routes": [
+    { "method": "QUERY", "path": "/clusters/:cluster/reason/would/:change", "entrypoint": "Would" },
+    { "method": "POST", "path": "/clusters/:cluster/reason/changed/:change", "entrypoint": "Do" }
+  ]
+}

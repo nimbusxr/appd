@@ -1,0 +1,28 @@
+{
+  "name": "returns-ui",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": {
+    "register.ui": "^1.0.0",
+    "handheld.ui": "^1.0.0",
+    "orders": "^1.1.0",
+    "returns": "^1.0.0"
+  },
+  "activate": "Face",
+  "claims": {
+    "handheld.ui": {
+      "screen": [
+        "returns",
+        "return",
+        "shown"
+      ]
+    },
+    "register.ui": {
+      "screen": [
+        "returns",
+        "return",
+        "shown"
+      ]
+    }
+  }
+}

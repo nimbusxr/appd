@@ -1,0 +1,24 @@
+{
+  "as": "one",
+  "n": 2,
+  "rows": [
+    {
+      "span": 1,
+      "minute": "now",
+      "by": "main/steps",
+      "version": "1.0.0",
+      "split": "",
+      "arm": "",
+      "place": "nodes",
+      "what": {
+        "GET /steps": {
+          "answered": [
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    }
+  ]
+}

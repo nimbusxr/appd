@@ -1,0 +1,9 @@
+{
+  "name": "heartbeat",
+  "version": "1.0.0",
+  "embed": true,
+  "every": { "Beat": "1s", "Home": { "each": "1s", "offline": "never" } },
+  "entities": { "beats": { "schema": 1, "copy": true, "begin": true, "merge": { "*": "counter" } } },
+  "routes": [{ "method": "GET", "path": "/beats", "entrypoint": "Beats" }],
+  "warm": ["/beats"]
+}

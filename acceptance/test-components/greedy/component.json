@@ -1,0 +1,15 @@
+{
+  "name": "greedy",
+  "version": "1.0.0",
+  "embed": true,
+  "routes": [
+    { "method": "GET", "path": "/greedy", "entrypoint": "Fine" },
+    { "method": "GET", "path": "/greedy/page", "entrypoint": "Page" },
+    { "method": "POST", "path": "/greedy/count", "entrypoint": "Count" },
+    { "method": "POST", "path": "/greedy/forever", "entrypoint": "Forever" },
+    { "method": "POST", "path": "/greedy/memory", "entrypoint": "Memory" },
+    { "method": "POST", "path": "/greedy/asks", "entrypoint": "Asks" },
+    { "method": "POST", "path": "/greedy/copies", "entrypoint": "Copies" },
+    { "method": "POST", "path": "/greedy/says", "entrypoint": "Says" }
+  ]
+}

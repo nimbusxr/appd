@@ -1,0 +1,17 @@
+{
+  "name": "@appd/react-native",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "What a React Native app needs to show an appd application. It has no look of its own, and no words.",
+  "exports": { ".": "./src/index.ts", "./package.json": "./package.json" },
+  "types": "./src/index.ts",
+  "peerDependencies": { "react": "*", "react-native": "*", "@react-native-community/datetimepicker": "*", "@react-native-menu/menu": "*", "react-native-gesture-handler": "*", "react-native-svg": "*" },
+  "codegenConfig": {
+    "name": "AppdDeviceSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": { "javaPackageName": "dev.appd.reactnative" },
+    "ios": { "modulesProvider": { "AppdDevice": "AppdDevice" } }
+  }
+}

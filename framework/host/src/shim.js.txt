@@ -1,0 +1,553 @@
+// The one piece of JavaScript in every component's isolate. The host supplies it; a component
+// artifact contains a WebAssembly binary and nothing else.
+//
+// One isolate runs one build of a component for every application and episode that uses it
+// (ADR 60). What is theirs comes with each call, as its props: `META` (who it is and its
+// config, as text), `episode` (whose instances it is given) and `STEPS` (how many million it may take). So does its
+// way back to the host: a function made for that one call, which knows which component asks, and for whom.
+//
+// The guest speaks the "appd" ABI: it exports `memory` and `appd_handle`, and may import only
+//   appd.input_len() -> i32          size of the request it is being asked to handle
+//   appd.input_read(ptr)             copy that request (JSON) into its memory
+//   appd.output(ptr, len)            give back the response (JSON)
+//   appd.call(ptr, len) -> i32       ask the host for something; returns the size of the answer
+//   appd.result_read(ptr)            copy that answer (JSON; bytes that were read from a connection as they are, after a 0) into its memory
+// appd.call looks synchronous to the guest and is asynchronous here (JS Promise Integration).
+// A module that imports anything else does not instantiate, so a component has no clock, no
+// randomness, no files and no network unless it asks for them through appd.call. Its code was made to
+// count what it does (limits.js): one that takes too much is ended, and the request with it.
+import { WorkerEntrypoint, DurableObject, abortIsolate } from "cloudflare:workers";
+import module from "./component.wasm";
+import { held } from "./limits.js";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+/** What a component used of a system (sdk/wasi/adapter): for this request the time, or randomness; and randomness ever. */
+const TIME = 1, DICE = 2, EVER = 4;
+/** How the host says that something could not be reached, and may be asked again (`WORD` in framework/host/src/again.ts). */
+const MOVING = /\b(moving|busy|crossed): /;
+/** How a request is refused that comes back to a record it is in (framework/core/src/circles.rs), and how a component is told that. */
+const ROUND = "[508] round: ", TOLD_ROUND = `{"error":{"message":"${ROUND}`;
+/** How long it is remembered what a request counted, should an enrolled node turn out to have
+ *  counted it too: as long as one may be cut off. */
+const COUNTED_KEPT_MS = 30 * 24 * 3_600_000;
+
+/** What more a refusal says than its words and its status (`fields`, `why`) goes in the same text, after `MORE`, and no
+ *  refusal is larger than `REFUSES`: framework/core/src/refusals.rs has the same, and says why. */
+const MORE = "\x1e", REFUSES = 64_000;
+/** A component's `error`, as it goes on its way. */
+function refused({ message, status, fields, why }) {
+  const words = String(message ?? "component error").replaceAll(MORE, " "), more = {};
+  if (typeof why === "string") more.why = why;
+  const parts = fields && typeof fields === "object" && !Array.isArray(fields) ? Object.entries(fields).filter(([, reason]) => typeof reason === "string") : [];
+  if (parts.length) more.fields = Object.fromEntries(parts);
+  const text = (status ? `[${status}] ${words}` : words) + (status >= 400 && status < 500 && Object.keys(more).length ? MORE + JSON.stringify(more) : "");
+  return encoder.encode(text).length > REFUSES ? "it refused with more than 64 KB" : text;
+}
+/** What the host answers, as the component is told it. */
+function told(answer) {
+  if (!answer.startsWith('{"error"')) return answer;
+  const [message, more] = JSON.parse(answer).error.message.split(MORE);
+  return more ? JSON.stringify({ error: { ...JSON.parse(more), message } }) : answer;
+}
+
+/** What a component answered. It is read here, so that nothing goes on that is no JSON; and `is` is what it said as it wrote it, for whoever
+ *  only hands that on. (Alone in what it answered: whoever is told it reads it after the same `{"ok":`.) */
+function answered(text) {
+  const said = JSON.parse(text);
+  return text.startsWith('{"ok":') && text.endsWith("}") && Object.keys(said).length === 1 ? { ...said, is: text.slice(6, -1) } : said;
+}
+
+class Guest {
+  constructor() {
+    this.input = new Uint8Array(0);
+    this.result = new Uint8Array(0);
+    this.output = null;
+    this.hostCall = null;
+    const bytes = () => new Uint8Array(this.memory.buffer);
+    const instance = new WebAssembly.Instance(module, {
+      appd: {
+        input_len: () => this.input.length,
+        input_read: (ptr) => { this.limits.copied(this.input.length); bytes().set(this.input, ptr); },
+        output: (ptr, len) => { this.output = bytes().slice(ptr, ptr + len); this.limits.told(this.output.length); },
+        result_read: (ptr) => { this.limits.copied(this.result.length); bytes().set(this.result, ptr); },
+        call: new WebAssembly.Suspending(async (ptr, len) => {
+          const asks = bytes().subarray(ptr, ptr + len);
+          this.limits.asked(asks.length);
+          let answer;
+          try {
+            const text = decoder.decode(asks);
+            answer = await this.hostCall(JSON.parse(text), text);
+          } catch (e) {
+            answer = JSON.stringify({ error: { message: String(e?.message ?? e) } });
+          }
+          this.result = typeof answer === "string" ? encoder.encode(told(answer)) : answer;
+          this.limits.told(this.result.length);
+          return this.result.length;
+        }),
+      },
+    });
+    this.memory = instance.exports.memory;
+    this.limits = held(instance);
+    this.handle = WebAssembly.promising(instance.exports.appd_handle);
+    // One in a language whose libraries expect a system (sdk/wasi) says what of that it used, once it has answered.
+    this.system = () => { try { return instance.exports.appd_used?.() ?? 0; } catch { return TIME | DICE | EVER; } };
+  }
+
+  /** `request`: what it is asked, as text. `hostCall` is given whatever it asks, and says the answer as text. */
+  async invoke(request, hostCall, steps) {
+    this.input = encoder.encode(request);
+    this.output = null;
+    this.hostCall = hostCall;
+    this.limits.begin(steps);
+    try { await this.handle(); } catch (e) { throw this.limits.why(e); }
+    if (!this.output) throw new Error("the component returned no response");
+    return answered(decoder.decode(this.output));
+  }
+}
+
+// A guest handles one request at a time, so concurrent requests each take an instance of their
+// own. Instances hold no state between requests that matters: durable state lives in entities.
+// What one request left in an instance's memory is still there for the next, so an instance is
+// only ever given to the episode it was made for. Those not in use are kept, by episode, the
+// episode used last at the end; past IDLE the oldest go. A memory never shrinks, so one that grew
+// large is not kept. What one in Kotlin keeps is on V8's heap, where nobody can say how much it is; but a
+// byte there cost eight steps (framework/core/src/limits.rs), so one that has taken so many million (64 MB) goes too.
+const idle = new Map();
+const IDLE = 64, LARGE = 16 * 1024 * 1024, TAKEN = 512;
+let idling = 0;
+
+function take(episode) {
+  const mine = idle.get(episode);
+  if (!mine) return new Guest();
+  const guest = mine.pop();
+  idling--;
+  if (!mine.length) idle.delete(episode);
+  return guest;
+}
+
+function give(episode, guest) {
+  if (guest.memory.buffer.byteLength > LARGE || guest.limits.taken() > TAKEN) return;
+  const mine = idle.get(episode) ?? [];
+  idle.delete(episode);
+  idle.set(episode, mine);
+  mine.push(guest);
+  idling++;
+  for (const [oldest, theirs] of idle) {
+    if (idling <= IDLE) break;
+    theirs.shift();
+    idling--;
+    if (!theirs.length) idle.delete(oldest);
+  }
+}
+
+/** An answer as the guest reads it. What is text already is not made a value first. */
+const NOTHING = '{"ok":null}';
+const said = async (value) => { const it = await value; return it instanceof Text ? `{"ok":${it.is}}` : JSON.stringify({ ok: it ?? null }); };
+class Text { constructor(is) { this.is = is; } }
+
+/** `about`: is told what whoever remembers the answer has to know (`look`, below), and the answer as text (`is`). */
+async function run({ episode, STEPS }, request, hostCall, entity = false, about = null) {
+  const guest = take(episode);
+  let response, over = null;
+  // What a component is refused of an entity's state ends it, whatever it makes of that: it would go on as
+  // if it had been stored, or as if there were nothing, and tell somebody so. It is answered nothing
+  // more, and whoever called it is told why. The same where a request came back to a record it is in, which
+  // ends whoever called it as well, and so on up to the first. (framework/edge/src/runtime.rs has the same for a node.)
+  const asked = async (asks, text) => {
+    if (over) throw over;
+    const state = String(asks.op).startsWith("state.");
+    try {
+      if (state && !entity) throw new Error(`nothing is stored outside an entity: "${asks.op}" is there only while an entity of this component handles a request`);
+      const answer = await hostCall(asks, text);
+      // (What was read from a connection is bytes.)
+      if (typeof answer === "string" && answer.startsWith(TOLD_ROUND)) throw new Error(JSON.parse(answer).error.message);
+      return answer;
+    } catch (e) { if (state || e instanceof Untellable || String(e?.message).startsWith(ROUND)) over = e; throw e; }
+  };
+  try {
+    response = await guest.invoke(request, asked, STEPS);
+  } catch (e) {
+    // A trap leaves the instance in an unknown state; it is dropped, not reused.
+    throw over ?? new Error(`component trapped: ${e?.message ?? e}`);
+  }
+  if (about) about.system = guest.system();
+  give(episode, guest);
+  if (over) throw over;
+  if (response.error) {
+    const error = new Error(refused(response.error));
+    if (about) about.failed = error.message;
+    throw error;
+  }
+  if (about) about.is = response.is ?? JSON.stringify(response.ok ?? null);
+  return response.ok ?? null;
+}
+
+// Answered here without leaving the isolate. A component has no ambient clock or randomness;
+// these are the host's, handed over on request.
+//
+// A request that may be run more than once is given the same clock readings and ids each time (`given`): the
+// host hands them back in order, so what it made the first time, here or at an enrolled node that was cut
+// off, is what it makes again.
+const basics = (props, given) => ({
+  // (The same for as long as an instance lives, which is given to one episode only: an SDK asks once.)
+  info: () => new Text(props.META),
+  // (`to`: only to so many milliseconds. Who asks for no more than the minute is told the same for a minute.)
+  now: async ({ to }) => { const at = (given ? await given("now") : null) ?? Date.now(); return to > 0 ? at - (at % to) : at; },
+  uuid: async () => (given ? await given("uuid") : null) ?? crypto.randomUUID(),
+  // Stands in for a slow system outside. Capped.
+  sleep: (r) => new Promise((done) => setTimeout(() => done(null), Math.min(Number(r.ms) || 0, 5000))),
+  log: (r) => {
+    const { app, entry, artifact } = JSON.parse(props.META);
+    console.info(JSON.stringify({ at: new Date().toISOString(), level: "info", app, component: entry, artifact, message: String(r.message) }));
+    return null;
+  },
+});
+
+/** So much that happened is told at once, at most. */
+const TOLD = 100;
+/** Something that a component said happened cannot be told so. It went on meanwhile, as if it could. */
+class Untellable extends Error {}
+
+/** What the host answers with something else each time, or keeps to itself what it did. */
+const OTHERS = new Set(["sequence", "hold", "release", "connect"]);
+
+export class Component extends WorkerEntrypoint {
+  /** Whoever hears this knows that all of this is loaded. */
+  there() {}
+
+  /** An ordinary call: a capability method, a route handler, or a callback for a registration. `request`: what the
+   *  guest is asked, and the answer to it, are text all the way, and so is whatever it asks, by `ask`.
+   *  `again`: the request may be run more than once. `subject`: whom it is for (framework/core/src/context.rs).
+   *  What happened (`event`) is handed on with the next question, or with the answer: nobody waits for that alone. */
+  async invoke(request, ask, again, subject) {
+    const given = again && (async (kind) => { const { ok, error } = JSON.parse(await ask(`{"op":"input","kind":"${kind}"}`)); if (error) throw new Error(error.message); return ok; });
+    const own = { ...basics(this.ctx.props, given), subject: () => subject };
+    let happened = [];
+    const asked = async (text) => {
+      if (!happened.length) return ask(text);
+      const all = happened;
+      happened = [];
+      try { return await ask(text, all); } catch (e) { throw new Untellable(e?.message); }
+    };
+    const about = {};
+    try {
+      await run(this.ctx.props, request, (asks, text) => {
+        if (asks.op in own) return said(own[asks.op](asks));
+        if (!again || asks.op !== "event") return asked(text);
+        return happened.push(text) < TOLD ? NOTHING : asked(null);
+      }, false, about);
+    } catch (e) {
+      // It broke down, or says no: what happened before did happen, should whoever called it make do.
+      if (happened.length) await asked(null);
+      throw e;
+    }
+    return happened.length ? { is: about.is, happened } : about.is;
+  }
+
+  /** The same for somebody who only looks. What is said to them may be said to others, as long as they are told the same
+   *  (framework/host/src/remembered.ts), so the host has to know all that it goes by. `handed`: what the component asked
+   *  the last time and what it is told now, one after the other. It is given that for as long as it asks the same.
+   *  The answer comes alone if it went by nothing else, and otherwise with whatever that was. */
+  async look(request, handed, ask, subject) {
+    const props = this.ctx.props, own = { ...basics(props), subject: () => subject };
+    const it = { is: undefined, failed: undefined, used: 0, here: [], logs: [], never: null, dice: false }, about = {}, all = handed?.length ?? 0;
+    let asked = 0, anew = false;
+    const hears = async (asks, text) => {
+      if (asks.op in own) {
+        const is = await said(own[asks.op](asks));
+        if (asks.op === "subject" || (asks.op === "now" && asks.to > 0)) it.here.push([asked, text, is]);
+        else if (asks.op === "log") it.logs.push(String(asks.message));
+        // (`ahead`: for the libraries of its language, whether they use it or not.)
+        else if (asks.op !== "info" && !asks.ahead) it.never ??= asks.op;
+        return is;
+      }
+      asked++;
+      if (OTHERS.has(asks.op)) it.never ??= asks.op;
+      anew ||= 2 * it.used >= all || handed[2 * it.used] !== text;
+      return anew ? ask(text) : handed[2 * it.used++ + 1];
+    };
+    try { await run(props, request, hears, false, about); it.is = about.is; } catch (e) {
+      // What it refuses is an answer like any other. That it broke is none.
+      if (about.failed === undefined) throw e;
+      it.failed = about.failed;
+    }
+    if (about.system & (TIME | DICE)) it.never ??= about.system & TIME ? "now" : "uuid";
+    it.dice = (about.system & EVER) !== 0;
+    return it.failed === undefined && 2 * it.used === all && !it.here.length && !it.logs.length && !it.never && !it.dice ? it.is : it;
+  }
+
+  /** Activation is structural only: the component may register and install, nothing else. */
+  activate(entrypoint, activation) {
+    const props = this.ctx.props, own = basics(props);
+    return run(props, JSON.stringify({ kind: "activate", entrypoint, method: "activate", args: [] }), (request) => {
+      if (request.op in own) return said(own[request.op](request));
+      if (request.op === "register") return said(activation.register(request));
+      if (request.op === "install") return said(activation.install(request));
+      throw new Error(`"${request.op}" is not available during activation; activation may only register and install`);
+    });
+  }
+
+  /** The host holds too many isolates and this one is used least: it ends, and workerd lets
+   *  go of it. The next call loads the component again. */
+  unload() {
+    abortIsolate("unloaded by the host");
+  }
+
+  /** A provider's hook for one of its operations: a pure check of a single registration. */
+  hook(entrypoint, operation, registration) {
+    const props = this.ctx.props, own = basics(props);
+    return run(props, JSON.stringify({ kind: "call", entrypoint, method: operation, args: [registration] }), (request) => {
+      if (request.op in own) return said(own[request.op](request));
+      throw new Error(`"${request.op}" is not available in an operation hook; a hook sees only the registration`);
+    });
+  }
+}
+
+/** The class a business entity runs as a facet of its host Durable Object. Its storage is the
+ *  facet's own database, which stays when the component implementing the entity is replaced. */
+export class Entity extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.queue = Promise.resolve();
+    /** The numbers of those that have not begun. */
+    this.line = new Set();
+    /** Whether the host has been told, in this life, that something is stored here. */
+    this.known = false;
+    this.waits = null;
+  }
+
+  /** `merged`: the entity is settled by merge, and what is written is noted for the record of
+   *  who wrote what (below). Its `own`: whatever an enrolled node did of this request, this is
+   *  something else, and this host's own. `n`: its number, for the host to call it off by. */
+  invoke(kind, id, method, args, who, merged, n) {
+    const kv = this.ctx.storage.kv;
+    if (method === "$record" || method === "$keep") {
+      const all = this.queue.then(() => ({ value: method === "$record" ? this.recorded(args[0]) : this.keep(args[0]), wrote: false }));
+      this.queue = all.catch(() => {});
+      return all;
+    }
+    // Everything stored, for a copy held away from the origin. Answered here: the component
+    // is not asked, and nothing is written.
+    if (method === "$dump") {
+      const all = this.queue.then(() => ({ value: [...kv.list()].map(([key, value]) => ({ key, value })), wrote: false }));
+      this.queue = all.catch(() => {});
+      return all;
+    }
+    // One operation at a time per entity: the entity is the unit of consistency.
+    this.line.add(n);
+    const result = this.queue.then(() => (this.line.delete(n) ? this.operate(kind, id, method, args, who, merged) : { failed: "crossed: it was called off", wrote: false }));
+    this.queue = result.then(() => this.waits, () => {});
+    return result;
+  }
+  /** Which of them have not begun. */
+  waiting() { return [...this.line]; }
+  /** Nobody waits for that one any more: it does not begin. False: it has. */
+  off(n) { return this.line.delete(n); }
+
+  /** One operation. What it writes is held until it is over and then stored all at once, so
+   *  that a process that dies leaves an operation done or not begun, never half done. */
+  async operate(kind, id, method, args, who, merged) {
+    const kv = this.ctx.storage.kv;
+    const held = new Map(); // key -> { value }, or null where it was deleted
+    const once = who?.replay ? await this.recall(who.replay, method, args) : null;
+    if (once?.said) {
+      const said = once.said.error !== undefined ? { failed: once.said.error, wrote: true } : { value: once.said.ok, wrote: once.said.wrote };
+      // (The process may have ended when this was stored, and what the host keeps with it was not.)
+      const tells = said.wrote && this.ctx.props.AFTER;
+      return this.known && !tells ? said : this.held(this.found(held, once), () => said, tells);
+    }
+    // An enrolled node did this, and its copy of the entity carries it: the host has its answer.
+    const request = who?.undoes ?? who?.replay?.slice(0, who.replay.lastIndexOf("#")) ?? null, there = !!merged && !merged.own && !!request && this.there(request);
+    if (there && !who.undoes) return { there: true, wrote: false };
+    // Nor is it for this host to undo: what is undone then is only looked at, and not stored.
+    let wrote = false;      // whether it wrote anything: the host tells whoever watches the entity
+    let moved = null;       // whether something it needed could not be reached, by the host's word for it
+    // Such a request will be run again, or is told that it did not see everything: it goes no further.
+    const again = once || who?.look, left = () => ({ failed: `${moved}: something this needed could not be reached`, wrote: false });
+    const read = (key) => (held.has(key) ? held.get(key)?.value : kv.get(key));
+    const state = {
+      "state.get": (r) => read(r.key) ?? null,
+      // Storing what is stored already, or deleting what is not there, changes nothing: it is
+      // no write, so a read that tidies up after itself does not tell its own watchers to read again.
+      "state.put": (r) => {
+        if (JSON.stringify(read(r.key)) === JSON.stringify(r.value)) return null;
+        wrote = true; held.set(r.key, { value: r.value }); return null;
+      },
+      "state.delete": (r) => { const had = read(r.key) !== undefined; if (had) { wrote = true; held.set(r.key, null); } return had; },
+      "state.list": (r) => {
+        const all = new Map(kv.list(r.prefix ? { prefix: r.prefix } : {}));
+        for (const [key, now] of held) if (key.startsWith(r.prefix ?? "")) now ? all.set(key, now.value) : all.delete(key);
+        return [...all].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, value]) => ({ key, value }));
+      },
+      ...basics(this.ctx.props, who?.replay && ((kind) => this.ctx.props.CTX.dispatch({ op: "input", kind }, who))),
+    };
+    const store = (said, answer) => {
+      if (there) { held.clear(); wrote = said.wrote = false; }
+      if (!held.size && !once) return answer();
+      // (Of every change the host hears first where something is to be run after it.)
+      const tells = held.size > 0 && this.ctx.props.AFTER, found = !tells && this.known && (merged || [...held.values()].every(Boolean)) ? null : this.found(held, once);
+      const stored = () => {
+        this.ctx.storage.transactionSync(() => {
+          if (merged && held.size) this.note(held, merged.own ? null : request);
+          for (const [key, now] of held) now ? kv.put(key, now.value) : kv.delete(key);
+          if (held.size) this.changes();
+          if (once) this.remember(once, said);
+        });
+        if (once) this.remembers = true;
+        return answer();
+      };
+      return found && (tells || !(this.known && found.any)) ? this.held(found, stored, tells) : stored();
+    };
+    let value;
+    try {
+      value = await run(this.ctx.props, JSON.stringify({ kind: "entity", entity: kind, id, method, args }), async (request) => {
+        if (moved && again) throw new Error(left().failed);
+        try {
+          return await said(request.op in state ? state[request.op](request) : this.ctx.props.CTX.dispatch(request, who));
+        } catch (e) { moved ??= MOVING.exec(String(e?.message).split(MORE)[0])?.[1] ?? null; throw e; }
+      }, true);
+    } catch (e) {
+      const failed = e?.message ?? String(e);
+      // What it wrote before it failed stays written, as a component expects. Not where the
+      // request will be run again because something could not be reached: then it did nothing. Nor where
+      // it came back to a record it is in: then it comes to nothing everywhere.
+      if (failed.startsWith(ROUND)) return { failed, wrote: false };
+      if (moved && again) return left();
+      return store({ error: failed }, () => ({ failed, wrote: true, noted: this.noted }));
+    }
+    if (moved && again) return left();
+    return store({ ok: value, wrote }, () => ({ value, wrote, noted: this.noted }));
+  }
+
+  // What the host keeps of an entity goes with what is stored here: whose it is, when it is to be looked after, and
+  // what is to be run after a change (entity.ts). So what is stored first in this life, what leaves nothing in the
+  // entity, and every change that something follows, is stored once the host has seen to that. No other operation begins before.
+
+  /** `found`: what there is once this is stored, which `stores` does. `wrote`: something is to be run after it. */
+  held(found, stores, wrote) {
+    let on;
+    this.waits = new Promise((done) => { on = done; });
+    return { found, wrote: !!wrote, store: () => {
+      try {
+        const answer = stores();
+        this.known = found.any;
+        return answer;
+      } finally { this.waits = null; on(); }
+    } };
+  }
+  found(held, once) {
+    const { sql, kv } = this.ctx.storage;
+    let any = [...held.values()].some(Boolean);
+    if (!any) for (const [key] of kv.list()) if (!held.has(key)) { any = true; break; }
+    this.remembers ??= sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'did'").toArray().length > 0;
+    return { any, said: once ? Date.now() : this.remembers ? sql.exec("SELECT max(at) AS at FROM did").one().at : null };
+  }
+  /** For a kind that has an end: until when the entity may have changed. A change before that has nothing to note. */
+  changes() {
+    const every = this.ctx.props.NOTED, sql = this.ctx.storage.sql, now = Date.now();
+    if (this.changed === undefined) this.changed = sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'changed'").toArray().length ? sql.exec("SELECT at FROM changed").toArray()[0]?.at ?? 0 : null;
+    if (every) {
+      if (now < this.changed) return;
+      if (this.changed === null) sql.exec("CREATE TABLE changed (one INTEGER PRIMARY KEY, at INTEGER)");
+      sql.exec("INSERT OR REPLACE INTO changed (one, at) VALUES (1, ?)", this.changed = now + every);
+    } else if (this.changed) {
+      // It has none now. Should it have one again, what was noted before this change would be too early.
+      sql.exec("DELETE FROM changed");
+      this.changed = 0;
+    }
+  }
+
+  // For an entity that is settled by merge: the record of who wrote what (framework/core/src/merge.rs).
+  // It is the host's, and is kept here because it has to be stored with the state, whole or not
+  // at all: a count that is in the state and not in the record could never be taken back. An
+  // operation only notes what it wrote; the host reads the notes into the record now and then.
+  //   noted    what operations wrote that is not in the record yet, in order
+  //   counted  what is in it of each request, should an enrolled node turn out to have done it too
+  //   there    the requests an enrolled node did: if one is still being run here, it does nothing
+
+  tables() {
+    if (this.has) return;
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS record (one INTEGER PRIMARY KEY, doc TEXT)");
+    sql.exec("CREATE TABLE IF NOT EXISTS noted (n INTEGER PRIMARY KEY AUTOINCREMENT, request TEXT, keys TEXT, at INTEGER)");
+    sql.exec("CREATE TABLE IF NOT EXISTS counted (request TEXT, wrote TEXT, at INTEGER)");
+    sql.exec("CREATE INDEX IF NOT EXISTS counted_request ON counted (request)");
+    sql.exec("CREATE TABLE IF NOT EXISTS there (request TEXT PRIMARY KEY, at INTEGER)");
+  }
+  get has() { return (this.hasTables ||= this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'there'").toArray().length > 0); }
+  there(request) { return this.has && this.ctx.storage.sql.exec("SELECT 1 FROM there WHERE request = ?", request).toArray().length > 0; }
+  note(held, request) {
+    const sql = this.ctx.storage.sql, now = Date.now(), put = (keys, whose) => sql.exec("INSERT INTO noted (request, keys, at) VALUES (?, ?, ?)", whose, JSON.stringify(keys), now);
+    this.tables();
+    // What was there before anybody noted anything is nobody's request.
+    if (this.noted === undefined) {
+      const before = [...this.ctx.storage.kv.list()];
+      this.noted = sql.exec("SELECT COUNT(*) AS n FROM noted").one().n;
+      if (before.length && !this.noted && !sql.exec("SELECT 1 FROM record").toArray().length) put(before.map(([key, value]) => ({ key, value })), null);
+    }
+    put([...held].map(([key, now]) => (now ? { key, value: now.value } : { key })), request);
+    this.noted++;
+  }
+  recorded(request) {
+    const sql = this.ctx.storage.sql, all = (text, ...with_) => (this.has ? sql.exec(text, ...with_).toArray() : []);
+    return {
+      doc: all("SELECT doc FROM record").map((row) => JSON.parse(row.doc))[0] ?? null,
+      noted: all("SELECT n, request, keys, at FROM noted ORDER BY n").map((row) => ({ ...row, keys: JSON.parse(row.keys) })),
+      counted: request ? all("SELECT wrote FROM counted WHERE request = ?", request).map((row) => JSON.parse(row.wrote)) : [],
+      state: [...this.ctx.storage.kv.list()].map(([key, value]) => ({ key, value })),
+    };
+  }
+  keep({ doc, upto, counted, state, there }) {
+    const { sql, kv } = this.ctx.storage, now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.tables();
+      sql.exec("INSERT OR REPLACE INTO record (one, doc) VALUES (1, ?)", JSON.stringify(doc));
+      sql.exec("DELETE FROM noted WHERE n <= ?", upto);
+      sql.exec("DELETE FROM counted WHERE at < ?", now - COUNTED_KEPT_MS);
+      for (const { request, wrote, at } of counted) sql.exec("INSERT INTO counted (request, wrote, at) VALUES (?, ?, ?)", request, JSON.stringify(wrote), at);
+      if (there) {
+        sql.exec("DELETE FROM there WHERE at < ?", now - this.ctx.props.SAID);
+        sql.exec("INSERT OR REPLACE INTO there (request, at) VALUES (?, ?)", there, now);
+        sql.exec("DELETE FROM counted WHERE request = ?", there);
+      }
+      if (state) {
+        const next = new Map(state.map(({ key, value }) => [key, value]));
+        for (const [key] of [...kv.list()]) if (!next.has(key)) kv.delete(key);
+        for (const [key, value] of next) kv.put(key, value);
+      }
+    });
+    this.noted = sql.exec("SELECT COUNT(*) AS n FROM noted").one().n;
+    return null;
+  }
+
+  // For a change that is to happen once (framework/core/src/once.rs): what each operation of it said is
+  // kept here, beside the state and stored with it. Its request may be run several times, one
+  // after another or at once. Each run is told, for each thing it asks, what the first to ask
+  // was told, reads included, so all take the same course and nothing is done twice.
+
+  async recall(named, method, args) {
+    // (A run is named "<request>#<attempt>.<its own name>", and there may be a dot in the request's name as well.)
+    const dot = named.lastIndexOf("."), request = named.slice(0, dot), name = named.slice(dot + 1), sql = this.ctx.storage.sql;
+    // Where nothing is remembered yet, the table for it is made with the first thing that is:
+    // a new entity is written once, not twice.
+    this.remembers ??= sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'did'").toArray().length > 0;
+    // What was asked may hold something nobody should read later, a PIN say: only its digest is kept.
+    const what = [...new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify([request, method, args]))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    // (What is older than that stays until something is stored, and is not to be believed: the host has forgotten which
+    // runs there were by then, and may name one as it named another.)
+    const row = this.remembers && sql.exec("SELECT n, said FROM did WHERE request = ? AND what = ? AND at >= ? AND instr(runs, ?) = 0 ORDER BY n LIMIT 1", request, what, Date.now() - this.ctx.props.SAID, `,${name},`).toArray()[0];
+    if (row) sql.exec("UPDATE did SET runs = runs || ? WHERE n = ?", `${name},`, row.n);
+    return { request, name, what, said: row ? JSON.parse(row.said) : null };
+  }
+  remember({ request, name, what }, said) {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    if (!this.remembers) {
+      sql.exec("CREATE TABLE IF NOT EXISTS did (n INTEGER PRIMARY KEY AUTOINCREMENT, request TEXT, what TEXT, runs TEXT, said TEXT, at INTEGER)");
+      sql.exec("CREATE INDEX IF NOT EXISTS did_what ON did (request, what, n)");
+      sql.exec("CREATE INDEX IF NOT EXISTS did_at ON did (at)");
+    }
+    sql.exec("DELETE FROM did WHERE at < ?", now - this.ctx.props.SAID);
+    sql.exec("INSERT INTO did (request, what, runs, said, at) VALUES (?, ?, ?, ?, ?)", request, what, `,${name},`, JSON.stringify(said), now);
+  }
+}

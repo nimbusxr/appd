@@ -1,0 +1,54 @@
+{
+  "name": "assistance",
+  "version": "1.0.0",
+  "provides": {
+    "assistance": {
+      "version": "1.0.0",
+      "entrypoint": "Assistance"
+    }
+  },
+  "requires": {
+    "shop.ui": "^1.0.0",
+    "catalog": "^1.1.0",
+    "identity": "^1.0.0"
+  },
+  "activate": "Face",
+  "entities": {
+    "assistance": {
+      "keep": "30d",
+      "schema": 1
+    },
+    "assistance-board": {
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/assist",
+      "entrypoint": "Ask"
+    },
+    {
+      "method": "GET",
+      "path": "/assist/:id",
+      "entrypoint": "Get"
+    },
+    {
+      "method": "POST",
+      "path": "/assist/:id/say",
+      "entrypoint": "Say"
+    },
+    {
+      "method": "POST",
+      "path": "/assist/:id/here",
+      "entrypoint": "Here"
+    }
+  ],
+  "claims": {
+    "shop.ui": {
+      "screen": [
+        "assist"
+      ]
+    }
+  }
+}

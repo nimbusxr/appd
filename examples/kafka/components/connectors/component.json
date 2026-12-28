@@ -1,0 +1,19 @@
+{
+  "name": "kafka-connectors",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "changes": "^1.0.0" },
+  "provides": { "connectors": { "version": "1.0.0", "entrypoint": "Connectors" } },
+  "activate": "Connectors",
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/connectors", "entrypoint": "list" },
+    { "method": "POST", "path": "/clusters/:cluster/connectors", "entrypoint": "create" },
+    { "method": "GET", "path": "/clusters/:cluster/connectors/:connect", "entrypoint": "plugins" },
+    { "method": "GET", "path": "/clusters/:cluster/connectors/:connect/:name", "entrypoint": "get" },
+    { "method": "PATCH", "path": "/clusters/:cluster/connectors/:connect/:name", "entrypoint": "set" },
+    { "method": "DELETE", "path": "/clusters/:cluster/connectors/:connect/:name", "entrypoint": "delete" },
+    { "method": "POST", "path": "/clusters/:cluster/connectors/:connect/:name/pause", "entrypoint": "pause" },
+    { "method": "POST", "path": "/clusters/:cluster/connectors/:connect/:name/resume", "entrypoint": "resume" },
+    { "method": "POST", "path": "/clusters/:cluster/connectors/:connect/:name/stop", "entrypoint": "stop" },
+    { "method": "POST", "path": "/clusters/:cluster/connectors/:connect/:name/restart", "entrypoint": "restart" }
+  ]
+}

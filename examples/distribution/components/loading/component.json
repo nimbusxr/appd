@@ -1,0 +1,19 @@
+{
+  "name": "loading",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "stock": "^1.0.0", "holds": "^1.0.0", "work": "^1.0.0", "shipments": "^1.0.0" },
+  "provides": { "loading": { "version": "1.0.0", "entrypoint": "Loading" } },
+  "entities": {
+    "door": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] } },
+    "departures": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] }, "merge": { "trucks": "fields" } }
+  },
+  "routes": [
+    { "method": "GET", "path": "/doors", "entrypoint": "Doors" },
+    { "method": "POST", "path": "/doors/:door/off", "entrypoint": "Off" },
+    { "method": "POST", "path": "/doors/:door/depart", "entrypoint": "Depart" }
+  ],
+  "warm": ["/doors"],
+  "activate": "Register",
+  "claims": { "work": { "kind": ["load"] } }
+}

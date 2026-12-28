@@ -1,0 +1,52 @@
+{
+  "name": "store-guide",
+  "version": "1.0.0",
+  "embed": true,
+  "warm": [
+    "/stock",
+    "/floor",
+    "/beacons"
+  ],
+  "requires": {
+    "shop.ui": "^1.0.0",
+    "catalog": "^1.1.0",
+    "store.inventory": "^1.0.0"
+  },
+  "optional": {
+    "look.ui": "*"
+  },
+  "activate": "Face",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/floor",
+      "entrypoint": "Floor",
+      "open": true
+    },
+    {
+      "method": "GET",
+      "path": "/beacons",
+      "entrypoint": "Beacons",
+      "open": true
+    },
+    {
+      "method": "GET",
+      "path": "/stock",
+      "entrypoint": "Stock",
+      "open": true
+    }
+  ],
+  "provides": {
+    "store.floor": {
+      "version": "1.0.0",
+      "entrypoint": "Plan"
+    }
+  },
+  "claims": {
+    "shop.ui": {
+      "screen": [
+        "store"
+      ]
+    }
+  }
+}

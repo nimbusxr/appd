@@ -1,0 +1,31 @@
+{
+  "name": "assistant",
+  "version": "1.0.0",
+  "requires": {
+    "shop.ui": "^1.0.0"
+  },
+  "activate": "Face",
+  "entities": {
+    "conversation": {
+      "keep": "30d",
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/assistant",
+      "entrypoint": "Ask"
+    },
+    {
+      "method": "DELETE",
+      "path": "/assistant",
+      "entrypoint": "Forget"
+    },
+    {
+      "method": "POST",
+      "path": "/assistant/offers/:id",
+      "entrypoint": "Taken"
+    }
+  ]
+}

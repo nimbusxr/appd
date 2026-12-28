@@ -1,0 +1,7 @@
+{
+  "name": "cards",
+  "version": "1.1.0",
+  "embed": true,
+  "build": { "features": ["sun"] },
+  "provides": { "card.ui": { "version": "1.0.0", "entrypoint": "Cards" } }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "kafka-topics-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "topics": "^1.0.0" },
+  "optional": { "watch": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/topics", "cluster/topic", "cluster/topic/partitions", "cluster/topic/settings", "cluster/topic/setting", "cluster/topic/grow", "cluster/topic/empty", "cluster/topic/delete", "cluster/topics/create"] } },
+  "routes": [{ "method": "QUERY", "path": "/clusters/:cluster/topics/:topic/would/:change", "entrypoint": "Would" }, { "method": "QUERY", "path": "/clusters/:cluster/would/create", "entrypoint": "Create" }]
+}

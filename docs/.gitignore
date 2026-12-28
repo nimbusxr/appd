@@ -1,0 +1,6 @@
+# Made by `npm run gen`.
+src/content/docs/references/_gen/
+
+node_modules/
+dist/
+.astro/

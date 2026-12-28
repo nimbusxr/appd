@@ -1,0 +1,13 @@
+# A library, on screens made of building blocks (../README.md).
+application: library
+components:
+  desk:
+    artifact: shell@1.0.0
+    web: library-web@1.0.0
+    config: { brand: Library, home: home, shown: handed, theme: { accent: "light-dark(#1d4ed8, #7ea2ff)" } }
+  cards: cards@1.0.0
+  books: books@1.0.0
+  loans: loans@1.0.0
+  circulation: circulation@1.0.0
+  readers: readers@1.0.0
+  handback: handback@1.0.0

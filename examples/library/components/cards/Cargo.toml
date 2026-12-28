@@ -1,0 +1,15 @@
+[package]
+name = "cards"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+appd = { workspace = true }
+
+[features]
+# Version 1.1.0: another look (component.sun.json).
+sun = []

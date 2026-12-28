@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/once-broken/shop/steps",
+  "headers": { "idempotency-key": "once-broken-1" },
+  "body": { "ms": 1500, "break": true }
+}

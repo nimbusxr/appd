@@ -1,0 +1,46 @@
+{
+  "name": "cart",
+  "version": "1.0.0",
+  "embed": true,
+  "counts": { "started": "Bags somebody began to fill" },
+  "warm": ["/carts/:subject"],
+  "requires": {
+    "catalog": "^1.0.0",
+    "pricing": "^1.0.0"
+  },
+  "provides": {
+    "cart": {
+      "version": "1.1.0",
+      "entrypoint": "Cart"
+    }
+  },
+  "entities": {
+    "cart": {
+      "keep": "90d",
+      "copy": "subject",
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/carts/:id",
+      "entrypoint": "GetCart"
+    },
+    {
+      "method": "POST",
+      "path": "/carts/:id/items",
+      "entrypoint": "AddItem"
+    },
+    {
+      "method": "PUT",
+      "path": "/carts/:id/items/:sku",
+      "entrypoint": "SetItem"
+    },
+    {
+      "method": "DELETE",
+      "path": "/carts/:id/items/:sku",
+      "entrypoint": "RemoveItem"
+    }
+  ]
+}

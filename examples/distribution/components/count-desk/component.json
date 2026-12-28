@@ -1,0 +1,12 @@
+{
+  "name": "count-desk",
+  "version": "1.0.0",
+  "when": ["supervisor"],
+  "embed": { "when": ["company-device"] },
+  "requires": { "counting": "^1.0.0", "office.ui": "^1.0.0" },
+  "routes": [
+    { "method": "POST", "path": "/differences/:id/accept", "entrypoint": "Accept" },
+    { "method": "POST", "path": "/differences/:id/again", "entrypoint": "Again" }
+  ],
+  "activate": "Face"
+}

@@ -1,0 +1,34 @@
+# The console for a cluster that wants to know who is there: the same three brokers as in kafka.yaml, by their other door (compose.yaml).
+#
+#   appd dev compositions/signed-in.yaml --secrets keys/secrets.json --authority keys/authority.pem
+#
+# A user, a password and `tls` are all there is to say. How this cluster lets people sign in (SCRAM-SHA-512, SCRAM-SHA-256 or PLAIN) is found out; `mechanism` says it where a
+# password is good for one of them only.
+application: kafka-signed-in
+
+compositions:
+  main:
+    components:
+      cluster:
+        artifact: kafka-cluster@1.0.0
+        config:
+          clusters:
+            local: { title: Local, stage: development }
+          outside: &clusters
+            local:
+              tcp: ["127.0.0.1:19095", "127.0.0.1:19096"]
+              hosts: ["127.0.0.1:19095", "127.0.0.1:19096", "127.0.0.1:19097"]
+              # `true` where the brokers' certificates are from an authority that browsers trust. `own`: from your own, whose certificate appd was started with (--authority).
+              tls: own
+              user: console
+              # The password itself, or the name of a secret: no component sees it either way.
+              password: { $secret: kafka/console }
+      changes: kafka-changes@1.0.0
+      brokers: kafka-brokers@1.0.0
+      topics: kafka-topics@1.0.0
+      acls: kafka-acls@1.0.0
+      groups: kafka-groups@1.0.0
+      messages:
+        artifact: kafka-messages@1.0.0
+        limits: { steps: 20000, memory: 256 }
+        config: { outside: *clusters }

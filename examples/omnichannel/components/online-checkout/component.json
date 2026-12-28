@@ -1,0 +1,17 @@
+{
+  "name": "online-checkout",
+  "version": "1.0.0",
+  "counts": { "placed": "Orders finished" },
+  "requires": { "cart": "^1.0.0", "orders": "^1.0.0", "payments": "^1.0.0" },
+  "provides": {
+    "checkout": {
+      "version": "1.0.0",
+      "entrypoint": "Checkout",
+      "operations": { "fulfillment-method": { "phase": "offer", "hook": true } }
+    }
+  },
+  "routes": [
+    { "method": "GET", "path": "/checkout/:cartId/options", "entrypoint": "Options" },
+    { "method": "POST", "path": "/checkout/:cartId", "offline": "queue", "entrypoint": "PlaceOrder" }
+  ]
+}

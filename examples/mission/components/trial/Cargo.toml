@@ -1,0 +1,13 @@
+[package]
+name = "trial"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+appd = { workspace = true }
+pieces = { workspace = true }
+mission = { path = "../../pieces" }

@@ -1,0 +1,5 @@
+{
+  "name": "distant-doorkeeper",
+  "version": "1.0.0",
+  "provides": { "$name": { "version": "1.0.0", "entrypoint": "Door" } }
+}

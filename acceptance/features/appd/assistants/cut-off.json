@@ -1,0 +1,103 @@
+{
+  "asks": {
+    "method": "GET",
+    "path": "/signin-cut-off/_oauth/authorize?response_type=code&client_id=http%3A%2F%2Fassistant.localhost%3A8086%2Fassistant%2Fclient.json&redirect_uri=http%3A%2F%2Fassistant.localhost%3A8086%2Fassistant%2Fback&code_challenge=zyVHSrORvoRVP2LnZFvUsjduW_DeWB-SuL7rSiT1Bj4&code_challenge_method=S256&state=signin-cut-off&scope=read&resource=http%3A%2F%2F127.0.0.1%3A8787%2Fsignin-cut-off%2Fmain%2F_mcp%2Fdesk",
+    "keep": {
+      "asked": "request: \"([^\"]+)\""
+    }
+  },
+  "allowed": {
+    "method": "POST",
+    "path": "/signin-cut-off/_oauth/authorize",
+    "headers": {
+      "origin": "http://127.0.0.1:8787",
+      "authorization": "Bearer key-robin"
+    },
+    "body": {
+      "request": "{asked}",
+      "allow": true
+    },
+    "keep": {
+      "code": "[?&]code=([^&\"]+)"
+    }
+  },
+  "let-in": {
+    "path": "/signin-cut-off/_oauth/token",
+    "form": {
+      "grant_type": "authorization_code",
+      "code": "{code}",
+      "client_id": "http://assistant.localhost:8086/assistant/client.json",
+      "redirect_uri": "http://assistant.localhost:8086/assistant/back",
+      "code_verifier": "the-test-assistants-own-verifier-0123456789abcdef"
+    },
+    "keep": {
+      "access": "\"access_token\":\"([^\"]+)\"",
+      "refresh": "\"refresh_token\":\"([^\"]+)\""
+    }
+  },
+  "robin-sees": {
+    "method": "GET",
+    "path": "/signin-cut-off/main/assistants",
+    "headers": {
+      "authorization": "Bearer key-robin"
+    },
+    "keep": {
+      "id": "\"id\":\"([^\"]+)\""
+    }
+  },
+  "kim-cuts": {
+    "method": "DELETE",
+    "path": "/signin-cut-off/main/assistants/{id}",
+    "headers": {
+      "authorization": "Bearer key-kim"
+    }
+  },
+  "looks": {
+    "method": "POST",
+    "path": "/signin-cut-off/main/_mcp/desk",
+    "headers": {
+      "authorization": "Bearer {access}",
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/list"
+    }
+  },
+  "robin-cuts": {
+    "method": "DELETE",
+    "path": "/signin-cut-off/main/assistants/{id}",
+    "headers": {
+      "authorization": "Bearer key-robin"
+    }
+  },
+  "looks-again": {
+    "method": "POST",
+    "path": "/signin-cut-off/main/_mcp/desk",
+    "headers": {
+      "authorization": "Bearer {access}",
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/list"
+    }
+  },
+  "renews": {
+    "path": "/signin-cut-off/_oauth/token",
+    "form": {
+      "grant_type": "refresh_token",
+      "refresh_token": "{refresh}",
+      "client_id": "http://assistant.localhost:8086/assistant/client.json"
+    }
+  },
+  "robin-sees-again": {
+    "method": "GET",
+    "path": "/signin-cut-off/main/assistants",
+    "headers": {
+      "authorization": "Bearer key-robin"
+    }
+  }
+}

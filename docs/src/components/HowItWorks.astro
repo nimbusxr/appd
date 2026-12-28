@@ -1,0 +1,58 @@
+---
+// The drawing of "How appd works": what an application is made of, the way of a request, and a device beside it.
+---
+<figure class="drawing" tabindex="0" aria-label="What an application is made of">
+<svg viewBox="0 0 680 440" role="img" aria-labelledby="how-title how-text">
+	<title id="how-title">What an application is made of</title>
+	<desc id="how-text">The composition says which components there are, and the engine starts those that have what they need. A request comes in at the front, goes to the component that has its address, and from there to a record. A device holds copies of some components and records, answers by itself without a connection, and sends what was done afterwards.</desc>
+	<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="tip" d="M0 0L8 4L0 8z"/></marker></defs>
+
+	<rect class="box" x="1" y="36" width="124" height="54"/>
+	<text class="strong" x="13" y="59">Composition</text>
+	<text class="small" x="13" y="77">what it is made of</text>
+	<rect class="box" x="1" y="164" width="124" height="54"/>
+	<text class="strong" x="13" y="187">A request</text>
+	<text class="small" x="13" y="205">POST /loans</text>
+
+	<rect class="area" x="152" y="1" width="527" height="293"/>
+	<text class="small" x="166" y="21">An instance of appd</text>
+	<path class="line" d="M125 63H319" marker-end="url(#tip)"/>
+	<rect class="box" x="322" y="36" width="342" height="54"/>
+	<text class="strong" x="337" y="59">Engine</text>
+	<text class="small" x="337" y="77">starts each component that has all it needs</text>
+	<path class="line" d="M404 90V141" marker-end="url(#tip)"/>
+	<path class="line" d="M125 191H163" marker-end="url(#tip)"/>
+	<rect class="box" x="166" y="155" width="126" height="72"/>
+	<text class="strong" x="178" y="179">Front</text>
+	<text class="small" x="178" y="197">who is asking, and</text>
+	<text class="small" x="178" y="213">whose address it is</text>
+	<path class="line" d="M292 173H319" marker-end="url(#tip)"/>
+	<rect class="loans" x="322" y="144" width="164" height="54"/>
+	<text class="strong on-loans" x="337" y="167">loans</text>
+	<text class="small on-loans" x="337" y="185">asks each rule it has</text>
+	<rect class="holds" x="322" y="226" width="164" height="54"/>
+	<text class="strong on-holds" x="337" y="249">holds</text>
+	<text class="small on-holds" x="337" y="267">added a rule to loans</text>
+	<path class="line" d="M404 226V201" marker-end="url(#tip)"/>
+	<path class="line" d="M486 157H517" marker-end="url(#tip)"/>
+	<path class="line" d="M486 253H517" marker-end="url(#tip)"/>
+	<text class="small" x="520" y="134">Records, each by itself</text>
+	<rect class="box" x="520" y="144" width="144" height="26"/>
+	<text x="530" y="162">loan “middlemarch”</text>
+	<rect class="box" x="520" y="176" width="144" height="26"/>
+	<text x="530" y="194">loan “emma”</text>
+	<rect class="box" x="520" y="240" width="144" height="26"/>
+	<text x="530" y="258">hold “emma”</text>
+
+	<path class="line" d="M229 351V297" marker-end="url(#tip)"/>
+	<text class="small" x="241" y="328">sends afterwards what was done without a connection</text>
+	<rect class="away" x="152" y="351" width="527" height="86"/>
+	<text class="small" x="166" y="371">A device</text>
+	<rect class="loans" x="322" y="367" width="164" height="54"/>
+	<text class="strong on-loans" x="337" y="390">loans</text>
+	<text class="small on-loans" x="337" y="408">a copy, the same code</text>
+	<path class="line" d="M486 394H517" marker-end="url(#tip)"/>
+	<rect class="box" x="520" y="381" width="144" height="26"/>
+	<text x="530" y="399">copies of records</text>
+</svg>
+</figure>

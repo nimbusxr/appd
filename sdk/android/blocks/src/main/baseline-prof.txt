@@ -1,0 +1,3 @@
+# What Android compiles when it installs an app with this in it, before anybody has opened it: all that a screen of blocks goes through.
+HSPLdev/appd/blocks/**->**(**)**
+Ldev/appd/blocks/**;

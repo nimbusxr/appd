@@ -1,0 +1,7 @@
+{
+  "name": "news-desk",
+  "version": "1.0.0",
+  "requires": { "board": "^1.0.0" },
+  "claims": { "board": { "page": ["news"] } },
+  "activate": "Pin"
+}

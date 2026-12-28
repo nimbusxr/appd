@@ -1,0 +1,6 @@
+{
+  "name": "kafka-payment-beside",
+  "version": "1.2.0",
+  "requires": { "console.ui": "^1.0.0", "messages": "^1.0.0", "messages.words": "^1.0.0" },
+  "activate": "Face"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "returns",
+  "version": "1.0.0",
+  "counts": { "taken-back": "Things taken back" },
+  "embed": { "when": ["company-device"] },
+  "requires": { "orders": "^1.0.0", "payments": "^1.0.0", "store.inventory": "^1.0.0" },
+  "provides": { "returns": { "version": "1.0.0", "entrypoint": "Returns" } },
+  "routes": [ { "method": "POST", "path": "/returns", "entrypoint": "Return", "presented": "offline" } ]
+}

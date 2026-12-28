@@ -1,0 +1,6 @@
+{
+  "name": "library-web",
+  "version": "1.0.0",
+  "offline": true,
+  "build": "esbuild app.ts app.css index.html --bundle --minify --loader:.html=copy --outdir=dist --log-level=warning"
+}

@@ -1,0 +1,53 @@
+{
+  "name": "accounts",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "provides": {
+    "identity": {
+      "version": "1.0.0",
+      "entrypoint": "Identity",
+      "operations": {
+        "on-sign-in": {}
+      }
+    }
+  },
+  "entities": {
+    "account": {
+      "copy": { "when": ["company-device"] },
+      "schema": 1
+    },
+    "login": {
+      "copy": { "when": ["company-device"] },
+      "schema": 1
+    },
+    "session": {
+      "keep": "30d",
+      "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] },
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/accounts",
+      "entrypoint": "SignUp"
+    },
+    {
+      "method": "GET",
+      "path": "/account",
+      "entrypoint": "Me"
+    },
+    {
+      "method": "POST",
+      "path": "/sessions",
+      "entrypoint": "SignIn",
+      "open": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/sessions/current",
+      "entrypoint": "SignOut",
+      "open": true
+    }
+  ]
+}

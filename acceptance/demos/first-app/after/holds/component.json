@@ -1,0 +1,8 @@
+{
+  "name": "holds",
+  "version": "1.0.0",
+  "requires": { "loans": "^1.0.0" },
+  "activate": "Join",
+  "routes": [{ "method": "POST", "path": "/holds", "entrypoint": "Hold" }],
+  "entities": { "hold": { "schema": 1 } }
+}

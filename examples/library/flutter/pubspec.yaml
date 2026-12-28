@@ -1,0 +1,16 @@
+name: library_app
+description: The library, in Flutter.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter: { sdk: flutter }
+  appd_camera: { path: ../../../sdk/dart/camera }
+  appd_map: { path: ../../../sdk/dart/map }
+  appd_node: { path: ../../../sdk/dart/node }
+  appd_scene: { path: ../../../sdk/dart/scene }
+  appd_ui: { path: ../../../starters/flutter }
+
+flutter:
+  uses-material-design: true

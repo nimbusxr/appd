@@ -1,0 +1,15 @@
+[package]
+name = "appd-wasi-join"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Joins the WASI adapter to a component, so that what comes out asks the host for the five appd functions and nothing else."
+
+[dependencies]
+wasm-encoder = { version = "0.264", default-features = false, features = ["std", "wasmparser"] }
+wasmparser = { version = "0.264", default-features = false, features = ["std", "simd"] }
+
+[dev-dependencies]
+wat = "1"
+wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift"] }
+wasmparser = { version = "0.264", features = ["validate"] }

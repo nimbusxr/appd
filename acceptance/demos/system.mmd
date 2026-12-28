@@ -1,0 +1,14 @@
+flowchart LR
+  operator([operator]) --> supervisor
+  ada([ada]) --> router
+  maya([maya]) --> router
+  supervisor --> engine
+  router --> shop
+  router --> cart
+  router --> checkout
+  shop -.-> deals-ui
+  shop -.-> cart-ui
+  shop -.-> store-guide
+  cart --> pricing
+  pricing -.-> winter-sale
+  checkout -.-> store-pickup

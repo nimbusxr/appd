@@ -1,0 +1,15 @@
+[
+  {"again": true, "asks": {"op": "info"}},
+  {"again": true, "asks": {"op": "log", "message": "looked"}},
+  {"again": true, "asks": {"op": "subject"}},
+  {"again": true, "asks": {"op": "now", "to": 60000}},
+  {"again": true, "asks": {"op": "entity", "kind": "loan", "id": "1", "method": "get", "args": []}},
+  {"again": true, "asks": {"op": "call", "capability": "p0", "method": "look", "args": []}},
+  {"again": false, "asks": {"op": "now"}},
+  {"again": false, "asks": {"op": "now", "to": 0}},
+  {"again": false, "asks": {"op": "uuid"}},
+  {"again": false, "asks": {"op": "sequence", "name": "loans"}},
+  {"again": false, "asks": {"op": "hold", "name": "desk"}},
+  {"again": false, "asks": {"op": "release", "name": "desk"}},
+  {"again": false, "asks": {"op": "connect", "to": "printer"}}
+]

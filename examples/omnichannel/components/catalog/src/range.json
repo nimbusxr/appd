@@ -1,0 +1,446 @@
+{
+ "departments": [
+  {
+   "id": "clothing",
+   "name": "Clothing",
+   "blurb": "Made to be worn for years",
+   "picture": {
+    "key": "hero/style",
+    "alt": "Clothing",
+    "tint": "#978b8b"
+   }
+  },
+  {
+   "id": "home",
+   "name": "Home & kitchen",
+   "blurb": "For the rooms you live in",
+   "picture": {
+    "key": "products/lamp",
+    "alt": "Home & kitchen",
+    "tint": "#c6bcb6"
+   }
+  },
+  {
+   "id": "electronics",
+   "name": "Electronics",
+   "blurb": "Tools that stay out of the way",
+   "picture": {
+    "key": "products/keyboard",
+    "alt": "Electronics",
+    "tint": "#b8a791"
+   }
+  },
+  {
+   "id": "outdoors",
+   "name": "Outdoors",
+   "blurb": "Go further, carry less",
+   "picture": {
+    "key": "hero/outdoors",
+    "alt": "Outdoors",
+    "tint": "#a0a198"
+   }
+  }
+ ],
+ "products": [
+  {
+   "sku": "tee",
+   "name": "Everyday Crew Tee",
+   "price": 2500,
+   "department": "clothing",
+   "blurb": "Heavyweight organic cotton",
+   "description": "A tee that holds its shape. Knitted from 220 gsm organic cotton, garment-washed so it is soft from the first wear, with a ribbed collar that stays flat.",
+   "features": [
+    "100% organic cotton, 220 gsm",
+    "Garment-washed, pre-shrunk",
+    "Regular fit, true to size",
+    "Machine wash cold"
+   ],
+   "picture": {
+    "key": "products/tee",
+    "alt": "Everyday Crew Tee",
+    "tint": "#e6dedf"
+   },
+   "barcode": "0490001000015"
+  },
+  {
+   "sku": "poncho",
+   "name": "Open-Knit Poncho",
+   "price": 6400,
+   "department": "clothing",
+   "blurb": "Cotton knit, fringed hem",
+   "description": "A loose poncho in an open cotton knit, with a V neck and a fringe at the hem. It goes over a tee in spring and over a roll-neck when it turns cold.",
+   "features": [
+    "100% cotton, open knit",
+    "V neck, fringed hem",
+    "One size",
+    "Hand wash, dry flat"
+   ],
+   "picture": {
+    "key": "products/poncho",
+    "alt": "Open-Knit Poncho",
+    "tint": "#d1c8c2"
+   },
+   "barcode": "0490001000022"
+  },
+  {
+   "sku": "coat",
+   "name": "Wool Car Coat",
+   "price": 16800,
+   "department": "clothing",
+   "blurb": "Double-faced wool, unlined",
+   "description": "A knee-length coat in double-faced wool, cut straight with a notched lapel and two flap pockets. Unlined, so it hangs softly and layers without bulk.",
+   "features": [
+    "90% wool, 10% cashmere",
+    "Two-button front, flap pockets",
+    "Unlined, bound seams",
+    "Dry clean"
+   ],
+   "picture": {
+    "key": "products/coat",
+    "alt": "Wool Car Coat",
+    "tint": "#d69f9b"
+   },
+   "barcode": "0490001000039"
+  },
+  {
+   "sku": "sneakers",
+   "name": "Trail Runner Sneakers",
+   "price": 8900,
+   "department": "clothing",
+   "blurb": "Light mesh, flexible sole",
+   "description": "A light runner with a breathable mesh upper and a sole that bends where your foot does. Cushioned enough for a long day, grippy enough for a gravel path.",
+   "features": [
+    "Engineered mesh upper",
+    "Segmented flexible sole",
+    "Removable cushioned insole",
+    "Whole and half sizes 5 to 13"
+   ],
+   "picture": {
+    "key": "products/sneakers",
+    "alt": "Trail Runner Sneakers",
+    "tint": "#ddd4d7"
+   },
+   "barcode": "0490001000046"
+  },
+  {
+   "sku": "sunglasses",
+   "name": "Round Sunglasses",
+   "price": 5400,
+   "department": "clothing",
+   "blurb": "Wire frame, UV400",
+   "description": "Round wire frames with adjustable nose pads and tinted lenses that block all UVA and UVB. They come in a hard case with a cleaning cloth.",
+   "features": [
+    "Stainless steel frame",
+    "Tinted UV400 lenses",
+    "Adjustable nose pads",
+    "Hard case included"
+   ],
+   "picture": {
+    "key": "products/sunglasses",
+    "alt": "Round Sunglasses",
+    "tint": "#d5d5d3"
+   },
+   "barcode": "0490001000053"
+  },
+  {
+   "sku": "watch",
+   "name": "Minimal Watch",
+   "price": 14500,
+   "department": "clothing",
+   "blurb": "40 mm, leather strap",
+   "description": "A 40 mm watch with a face that tells the time and nothing else. Quartz movement, mineral crystal, and a leather strap that changes without tools.",
+   "features": [
+    "40 mm case",
+    "Mineral crystal",
+    "Splash resistant",
+    "Quick-release leather strap"
+   ],
+   "picture": {
+    "key": "products/watch",
+    "alt": "Minimal Watch",
+    "tint": "#b6b1ae"
+   },
+   "barcode": "0490001000060"
+  },
+  {
+   "sku": "mug",
+   "name": "Matte Stoneware Mug",
+   "price": 1200,
+   "department": "home",
+   "blurb": "Matte glaze, 12 oz",
+   "description": "A 12 oz mug in stoneware with a matte black glaze outside and a white one inside. The handle fits three fingers, and it goes in the dishwasher and the microwave.",
+   "features": [
+    "Glazed stoneware",
+    "Holds 12 oz",
+    "Dishwasher and microwave safe",
+    "Made in small batches"
+   ],
+   "picture": {
+    "key": "products/mug",
+    "alt": "Matte Stoneware Mug",
+    "tint": "#bebabf"
+   },
+   "barcode": "0490001000077"
+  },
+  {
+   "sku": "kettle",
+   "name": "Stovetop Kettle",
+   "price": 5800,
+   "department": "home",
+   "blurb": "Whistles when it boils",
+   "description": "A two-litre kettle in brushed stainless steel with a handle that stays cool and a whistle you can hear from the next room. Works on gas, electric and induction.",
+   "features": [
+    "Brushed stainless steel",
+    "Holds 2 litres",
+    "Stay-cool handle, whistling spout",
+    "Gas, electric and induction"
+   ],
+   "picture": {
+    "key": "products/kettle",
+    "alt": "Stovetop Kettle",
+    "tint": "#a6a3a5"
+   },
+   "barcode": "0490001000084"
+  },
+  {
+   "sku": "lamp",
+   "name": "Brass Arm Desk Lamp",
+   "price": 7200,
+   "department": "home",
+   "blurb": "Adjustable arm, warm light",
+   "description": "A desk lamp with a weighted base and a brass arm that stays where you put it. The shade throws a warm pool of light exactly where you are working.",
+   "features": [
+    "Powder-coated steel shade",
+    "Brass arm, weighted base",
+    "Takes an E26 bulb, up to 40 W",
+    "Cloth-covered cord, 6 ft"
+   ],
+   "picture": {
+    "key": "products/lamp",
+    "alt": "Brass Arm Desk Lamp",
+    "tint": "#c6bcb6"
+   },
+   "barcode": "0490001000091"
+  },
+  {
+   "sku": "candle",
+   "name": "Wood-Wick Jar Candle",
+   "price": 2200,
+   "department": "home",
+   "blurb": "50-hour burn",
+   "description": "Soy wax scented with cedar and vanilla, poured into a jar you will want to keep, with a wooden wick that crackles quietly as it burns.",
+   "features": [
+    "Soy wax, wooden wick",
+    "Cedar and vanilla",
+    "About 50 hours",
+    "8 oz jar with a lid"
+   ],
+   "picture": {
+    "key": "products/candle",
+    "alt": "Wood-Wick Jar Candle",
+    "tint": "#c7c3c1"
+   },
+   "barcode": "0490001000107"
+  },
+  {
+   "sku": "towels",
+   "name": "Cotton Bath Towels",
+   "price": 4800,
+   "department": "home",
+   "blurb": "Set of three, 600 gsm",
+   "description": "Three bath towels in long-staple cotton, woven thick and thirsty at 600 gsm. They get softer with every wash and dry faster than you would expect.",
+   "features": [
+    "100% long-staple cotton",
+    "Set of three bath towels",
+    "600 gsm",
+    "Machine wash warm, tumble dry"
+   ],
+   "picture": {
+    "key": "products/towels",
+    "alt": "Cotton Bath Towels",
+    "tint": "#8f868c"
+   },
+   "barcode": "0490001000114"
+  },
+  {
+   "sku": "planter",
+   "name": "Terracotta Planter",
+   "price": 2400,
+   "department": "home",
+   "blurb": "With saucer, cactus included",
+   "description": "A four-inch terracotta pot with a drainage hole and a saucer that fits, and a small cactus already in it. Water it once a month and leave it in the sun.",
+   "features": [
+    "Unglazed terracotta",
+    "4 inch opening, with saucer",
+    "Comes planted",
+    "For a sunny windowsill"
+   ],
+   "picture": {
+    "key": "products/planter",
+    "alt": "Terracotta Planter",
+    "tint": "#e9d4d1"
+   },
+   "barcode": "0490001000121"
+  },
+  {
+   "sku": "headphones",
+   "name": "Wireless Headphones",
+   "price": 14900,
+   "department": "electronics",
+   "blurb": "Over-ear, 40 hours",
+   "description": "Over-ear headphones with a sound that leaves the music alone. Forty hours on a charge, noise cancelling that can be turned off, and they fold flat for the bag.",
+   "features": [
+    "40 mm drivers",
+    "Active noise cancelling",
+    "40 hours, USB-C fast charge",
+    "Fold-flat design"
+   ],
+   "picture": {
+    "key": "products/headphones",
+    "alt": "Wireless Headphones",
+    "tint": "#eaeaeb"
+   },
+   "barcode": "0490001000138"
+  },
+  {
+   "sku": "speaker",
+   "name": "Pocket Speaker",
+   "price": 4900,
+   "department": "electronics",
+   "blurb": "Splashproof, 12 hours",
+   "description": "A speaker the size of a paperback that fills a room and shrugs off a splash. Twelve hours on a charge, and two of them pair in stereo.",
+   "features": [
+    "IPX5 splashproof",
+    "12 hours on a charge",
+    "Stereo pairing",
+    "USB-C"
+   ],
+   "picture": {
+    "key": "products/speaker",
+    "alt": "Pocket Speaker",
+    "tint": "#e4e4e5"
+   },
+   "barcode": "0490001000145"
+  },
+  {
+   "sku": "keyboard",
+   "name": "Wireless Keyboard",
+   "price": 9900,
+   "department": "electronics",
+   "blurb": "Slim, rechargeable",
+   "description": "A slim keyboard with quiet, low-travel keys and a battery that lasts a month. It pairs with three devices and switches between them with a key.",
+   "features": [
+    "Full-size layout, low-profile keys",
+    "Pairs with three devices",
+    "A month on a charge, USB-C",
+    "Aluminium body"
+   ],
+   "picture": {
+    "key": "products/keyboard",
+    "alt": "Wireless Keyboard",
+    "tint": "#b8a791"
+   },
+   "barcode": "0490001000152"
+  },
+  {
+   "sku": "camera",
+   "name": "35mm Film Camera",
+   "price": 22900,
+   "department": "electronics",
+   "blurb": "Refurbished, with 50 mm lens",
+   "description": "A mechanical 35mm camera, serviced and tested, with a 50 mm lens. Every control is a dial you can feel, and it works without a battery.",
+   "features": [
+    "Fully mechanical shutter",
+    "50 mm f/1.8 lens included",
+    "Serviced, new light seals",
+    "90-day warranty"
+   ],
+   "picture": {
+    "key": "products/camera",
+    "alt": "35mm Film Camera",
+    "tint": "#a7b3af"
+   },
+   "barcode": "0490001000169"
+  },
+  {
+   "sku": "backpack",
+   "name": "Everyday Backpack",
+   "price": 7800,
+   "department": "outdoors",
+   "blurb": "18 litres, vegan leather",
+   "description": "An 18-litre pack that carries a laptop, a water bottle and a jumper without looking like luggage. One main compartment, one front pocket, two straps you can adjust.",
+   "features": [
+    "Vegan leather",
+    "18 litres",
+    "Padded sleeve for a 14 inch laptop",
+    "Adjustable padded straps"
+   ],
+   "picture": {
+    "key": "products/backpack",
+    "alt": "Everyday Backpack",
+    "tint": "#aca4a5"
+   },
+   "barcode": "0490001000176"
+  },
+  {
+   "sku": "bottle",
+   "name": "Aluminium Bottle",
+   "price": 1800,
+   "department": "outdoors",
+   "blurb": "Light, 25 oz, with clip",
+   "description": "A 25 oz bottle in aluminium that weighs almost nothing empty. The screw cap cannot leak, and its clip hangs from a pack or a belt.",
+   "features": [
+    "Recyclable aluminium",
+    "Holds 25 oz",
+    "Leakproof screw cap with clip",
+    "Hand wash"
+   ],
+   "picture": {
+    "key": "products/bottle",
+    "alt": "Aluminium Bottle",
+    "tint": "#9f93a3"
+   },
+   "barcode": "0490001000183"
+  },
+  {
+   "sku": "mat",
+   "name": "Yoga Mat",
+   "price": 4200,
+   "department": "outdoors",
+   "blurb": "Grippy, 5 mm",
+   "description": "A 5 mm mat that grips better as you warm up. It rolls tight, comes with a carry strap, and wipes clean.",
+   "features": [
+    "Closed-cell foam",
+    "5 mm thick, 72 x 24 inches",
+    "Grips when damp",
+    "Carry strap included"
+   ],
+   "picture": {
+    "key": "products/mat",
+    "alt": "Yoga Mat",
+    "tint": "#dbfbfc"
+   },
+   "barcode": "0490001000190"
+  },
+  {
+   "sku": "boots",
+   "name": "Fell Walking Boots",
+   "price": 14900,
+   "department": "clothing",
+   "blurb": "Waterproof leather, a grippy sole",
+   "description": "A walking boot in waxed leather that keeps the rain out and breaks in quickly. The sole grips on wet rock and mud, and the padded collar stays comfortable over a long day.",
+   "features": [
+    "Waxed leather, waterproof lining",
+    "Lugged rubber sole",
+    "Padded collar and tongue",
+    "Whole and half sizes 4 to 12"
+   ],
+   "picture": {
+    "key": "products/boots",
+    "alt": "Fell Walking Boots",
+    "tint": "#b9a58f"
+   },
+   "barcode": "0490001000206"
+  }
+ ]
+}

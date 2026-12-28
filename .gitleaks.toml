@@ -1,0 +1,25 @@
+# What is looked for: gitleaks' own rules (lefthook.yml before a commit, .github/workflows/ci.yml for each pull request). What it may find is what is made up:
+# the keys and tokens of the examples and of the scenarios, which open nothing anywhere.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Keys of the acceptance scenarios and of the example's Kafka: made for these alone, trusted by nothing else (acceptance/keys/README.md, examples/kafka/README.md)"
+paths = ['''^acceptance/keys/''', '''^examples/kafka/keys/''']
+
+[[allowlists]]
+description = "Made-up people of the examples and scenarios: the names of their sessions, and the SHA-256 of those"
+regexTarget = "match"
+regexes = ['''key-(ada|maya|promo)-[0-9a-f]{8}''', '''keyHash"?: "?[0-9a-f]{64}''']
+
+[[allowlists]]
+description = "The sample nonce of RFC 6455, and a command's own word for where its secrets are"
+regexTarget = "match"
+regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''', '''secret> RELAY_BUCKETS=''']
+
+[[allowlists]]
+description = "A request to a node on one's own machine, as a page of ours shows it"
+condition = "AND"
+paths = ['''^docs/inside\.md$''']
+regexTarget = "match"
+regexes = ['''127\.0\.0\.1:8787''']

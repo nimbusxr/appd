@@ -1,0 +1,17 @@
+{
+  "name": "@appd/react-native-camera",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "What the camera at the back sees and reads there: a piece for a React Native app that shows an appd application.",
+  "exports": { ".": "./src/index.tsx", "./package.json": "./package.json" },
+  "types": "./src/index.tsx",
+  "peerDependencies": { "@appd/react-native": "*", "react": "*", "react-native": "*" },
+  "codegenConfig": {
+    "name": "AppdCameraSpec",
+    "type": "components",
+    "jsSrcsDir": "src",
+    "android": { "javaPackageName": "dev.appd.reactnative.camera" },
+    "ios": { "componentProvider": { "AppdCamera": "AppdCamera" } }
+  }
+}

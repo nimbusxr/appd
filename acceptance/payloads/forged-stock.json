@@ -1,0 +1,1 @@
+[{ "name": "mesh-forged/ecommerce/inventory/store-001/mug", "schema": 1, "doc": { "keys": { "onHand": { "as": "counter", "up": { "nobody": 1000 }, "down": {} } } } }]

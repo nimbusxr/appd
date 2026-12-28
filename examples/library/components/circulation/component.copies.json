@@ -1,0 +1,16 @@
+{
+  "name": "circulation",
+  "version": "1.1.0",
+  "embed": true,
+  "build": { "features": ["copies"] },
+  "requires": { "desk.ui": "^1.0.0", "card.ui": "^1.0.0", "books": "^1.0.0", "loans": "^1.0.0" },
+  "activate": "Screens",
+  "claims": { "desk.ui": { "screen": ["scan", "lend", "where"] } },
+  "entities": { "wait": { "class": "Wait", "schema": 1, "copy": true, "begin": true } },
+  "routes": [
+    { "method": "GET", "path": "/copies", "entrypoint": "Copy" },
+    { "method": "POST", "path": "/lend/:book", "entrypoint": "Lend" },
+    { "method": "POST", "path": "/waiting/:book", "entrypoint": "Wait" },
+    { "method": "DELETE", "path": "/waiting/:book", "entrypoint": "Leave" }
+  ]
+}

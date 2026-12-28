@@ -1,0 +1,10 @@
+{
+  "artifact": "campaign@1.0.0",
+  "name": "holiday",
+  "config": {
+    "promotions": [
+      { "name": "early-bird", "label": "Early bird", "percentOff": 10 },
+      { "name": "bundle-deal", "label": "Bundle deal", "percentOff": 20 }
+    ]
+  }
+}

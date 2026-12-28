@@ -1,0 +1,16 @@
+{
+  "name": "kafka-groups",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "changes": "^1.0.0" },
+  "optional": { "watch": "^1.0.0" },
+  "provides": { "groups": { "version": "1.0.0", "entrypoint": "Groups" } },
+  "activate": "Groups",
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/groups", "entrypoint": "list" },
+    { "method": "GET", "path": "/clusters/:cluster/groups/:group", "entrypoint": "get" },
+    { "method": "POST", "path": "/clusters/:cluster/groups/:group/offsets", "entrypoint": "move" },
+    { "method": "POST", "path": "/clusters/:cluster/groups/:group/back", "entrypoint": "back" },
+    { "method": "DELETE", "path": "/clusters/:cluster/groups/:group/offsets", "entrypoint": "forget" },
+    { "method": "DELETE", "path": "/clusters/:cluster/groups/:group", "entrypoint": "delete" }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "assurance",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "every": { "Look": { "each": "1m", "offline": "never" } },
+  "requires": { "work": "^1.0.0", "receiving": "^1.0.0", "shipments": "^1.0.0", "loading": "^1.0.0" },
+  "provides": { "assurance": { "version": "1.0.0", "entrypoint": "Assurance" } },
+  "entities": { "issues": { "schema": 1, "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] }, "merge": { "*": "fields" } } },
+  "routes": [
+    { "method": "GET", "path": "/issues", "entrypoint": "All" },
+    { "method": "POST", "path": "/issues/:id/take", "entrypoint": "Take" },
+    { "method": "POST", "path": "/issues/:id/close", "entrypoint": "Close" }
+  ],
+  "warm": ["/issues"]
+}

@@ -1,0 +1,52 @@
+name: built
+description: >-
+  What cargo, Go and Gradle built of what is not ours, from the last push to main that changed any of it. Pull requests read it and
+  write none. `save` keeps it, without what is ours: that is built anew each time, because a checkout gives every file a new date.
+inputs:
+  for:
+    description: The job it is for. Each has its own.
+    required: true
+  mode:
+    description: restore or save
+    default: restore
+outputs:
+  hit:
+    description: true if all of it was there
+    value: ${{ steps.restored.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        FILES: ${{ hashFiles('Cargo.lock', 'mise.toml', 'package-lock.json', '**/go.sum', 'sdk/kotlin/**/*.kts', '.github/actions/built/action.yml') }}
+      run: echo "key=built-${{ inputs.for }}-$(rustc -V | cut -d' ' -f2)-$FILES" >> "$GITHUB_OUTPUT"
+    - if: inputs.mode == 'restore'
+      id: restored
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cache/go-build
+          ~/go/pkg/mod
+          ~/.gradle/caches
+          target
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: built-${{ inputs.for }}-
+    - if: inputs.mode == 'save'
+      shell: bash
+      run: |
+        cargo clean --workspace
+        cargo clean --workspace --release --target wasm32-unknown-unknown
+        du -sh target ~/.cargo/registry ~/.cache/go-build ~/go/pkg/mod ~/.gradle/caches 2> /dev/null || true
+    - if: inputs.mode == 'save'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true # there is one with this key already
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cache/go-build
+          ~/go/pkg/mod
+          ~/.gradle/caches
+          target
+        key: ${{ steps.key.outputs.key }}

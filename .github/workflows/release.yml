@@ -1,0 +1,493 @@
+# SPDX-License-Identifier: Apache-2.0
+# Releases appd: a download for each system with its list of parts, install.sh and the checksums on the release, a formula in
+# nimbusxr/homebrew-tap, the servers' image at ghcr.io/nimbusxr/appd, and an attestation of where each was built. Everything
+# somebody installs comes from GitHub.
+#
+# By hand: "Run workflow" on main with the version that comes next (.github/release-please/by-hand.mjs says which that may be).
+# With release-please, which keeps a release PR: merging it tags the release, appd with a version that counts (v0.1.0), and the
+# SDKs and the starters with appd's major and minor and the day (sdk-v0.1.2026122701; CONTRIBUTING.md, "Releases"). That is on
+# where the APPD_PUBLISH repository variable is "true".
+#
+# Everything else is a dry run, a run by hand without a version too: it builds and tries all of it, publishes nothing, and
+# reports the release PR that release-please would open. A push to main that changes nothing of a download or the image
+# only does the last (.github/ci/needed.sh).
+#
+# What can fail comes first: everything is built and tried before anybody can see any of it. Then somebody approves (the
+# environment `release`), and only then are there a tag and a pre-release, the image and the formula. A release is marked as a
+# pre-release until it was installed from GitHub as anybody does: then it is the latest, which is what install.sh goes by.
+name: release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - release-please-config.json
+      - .release-please-manifest.json
+      - .github/release-please/**
+      - .github/workflows/release.yml
+      - .github/actions/apple-signing/**
+      - framework/cli/**
+      - framework/server/**
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release from main, such as 0.1.0 or 0.1.0-rc.1. Empty is a dry run
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  # A release that waits for its approval is not in the way of what is pushed meanwhile, nor replaced by it. Nor is a dry run
+  # by the next push: that one looks only at what it changed itself.
+  group: release-${{ inputs.version && 'by-hand' || github.event_name == 'push' && vars.APPD_PUBLISH != 'true' && github.sha || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-26.04
+    # Releasing reads the release app's key from the release-pr environment (main only). A dry run uses no environment.
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APPD_PUBLISH == 'true' && 'release-pr' || '' }}
+    permissions:
+      actions: read # who approves for an environment
+      contents: read
+      pull-requests: read
+    outputs:
+      dry-run: ${{ steps.mode.outputs.dry-run }}
+      # Whether appd is built.
+      appd: ${{ steps.mode.outputs.by == 'hand' || steps.rp.outputs.release_created == 'true' || steps.needed.outputs.download == 'true' }}
+      # What is built: the tag that release-please made, or the commit this runs on, which has no tag before everything was tried.
+      ref: ${{ steps.rp.outputs.tag_name }}
+      tag: ${{ steps.rp.outputs.tag_name || format('v{0}', inputs.version) }}
+      version: ${{ steps.rp.outputs.version || inputs.version || '0.0.1' }}
+    steps:
+      - id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PUBLISH: ${{ vars.APPD_PUBLISH }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ -n "$VERSION" ]]; then by=hand
+          elif [[ "$EVENT" == push && "$REF" == refs/heads/main && "$PUBLISH" == true ]]; then by=release-please
+          else by=nobody
+          fi
+          echo "by=$by" >> "$GITHUB_OUTPUT"
+          echo "dry-run=$([[ $by == nobody ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          if [[ $by == nobody ]]; then echo "::notice::Dry run: nothing is released. For a release, run this workflow on main with a version."; fi
+      # A GitHub App token (not GITHUB_TOKEN) so the release PR triggers CI.
+      - if: steps.mode.outputs.by == 'release-please'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Only what release-please needs: release PRs, labels, tags and releases.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - if: steps.mode.outputs.by == 'nobody'
+        id: needed
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # (As in ci.yml: what was on main before may be no ancestor of what is there now.)
+          if [[ "$EVENT" == push ]] && git fetch -q --depth 1 origin "$BEFORE" && git diff --name-only "$BEFORE" HEAD > "$RUNNER_TEMP/changed"; then
+            .github/ci/needed.sh < "$RUNNER_TEMP/changed"
+          else
+            .github/ci/needed.sh all
+          fi | grep '^download=' | tee -a "$GITHUB_OUTPUT"
+          if ! grep -q '^download=true$' "$GITHUB_OUTPUT"; then echo "::notice::Nothing of a download or the image was changed: they are not built."; fi
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node"
+          cache: false # this job also releases
+      - if: steps.mode.outputs.by == 'hand'
+        name: whether this version may be released
+        env:
+          REF: ${{ github.ref }}
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node .github/release-please/by-hand.mjs "$VERSION"
+          # GitHub waits for an approval only where the environment has somebody to ask.
+          if [[ -z "$(gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '.protection_rules[] | select(.type == "required_reviewers") | .reviewers[].type')" ]]; then
+            echo "::error::Nobody would be asked: the environment release has no required reviewer (Settings, Environments). Nothing was built."
+            exit 1
+          fi
+      - if: steps.mode.outputs.by != 'hand'
+        name: install release-please
+        working-directory: .github/release-please
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - if: steps.mode.outputs.by == 'release-please'
+        id: rp
+        working-directory: .github/release-please
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: node release.mjs release
+      - if: steps.mode.outputs.dry-run == 'true'
+        working-directory: .github/release-please
+        run: npm test
+      - if: steps.mode.outputs.dry-run == 'true'
+        name: release-please (dry run)
+        working-directory: .github/release-please
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # A pull request of this repository's: its branch. A fork's has no branch here.
+          TARGET_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || 'main' }}
+        run: |
+          node release.mjs dry-run | tee "$RUNNER_TEMP/said"
+          { echo "### release-please (dry run)"; echo; echo '```'; cat "$RUNNER_TEMP/said"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # What the program carries, and is the same for every system: the host, what an application starts with, and what a
+  # component or a web app is given when it is built.
+  carried:
+    needs: release-please
+    if: needs.release-please.outputs.appd == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-please.outputs.ref }}
+          persist-credentials: false
+      # No cache in what makes a release: one that was changed could be in it.
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust zig"
+          cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: node framework/cli/build.mjs carried
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: carried
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # A download for each system, built on one. On Linux on an old one: what it is linked with is there on every newer one.
+  download:
+    needs: [release-please, carried]
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.on }}
+    # Apple's secrets are in an environment of their own, for main only: signing is not publishing, and waits for nobody.
+    environment: ${{ needs.release-please.outputs.dry-run == 'false' && vars.APPD_SIGNS == 'true' && 'apple' || '' }}
+    timeout-minutes: 30
+    env:
+      SIGNS: ${{ startsWith(matrix.on, 'macos') && secrets.APPLE_DEVELOPER_ID_P12 != '' && secrets.APPLE_API_KEY_P8 != '' }}
+      VERSION: ${{ needs.release-please.outputs.version }}
+      # What workerd needs as well.
+      MACOSX_DEPLOYMENT_TARGET: "13.5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-please.outputs.ref }}
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust"
+          cache: false
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: carried
+          path: dist
+      - if: env.SIGNS == 'true'
+        id: apple
+        uses: ./.github/actions/apple-signing
+        with:
+          certificate: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          password: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          api-key: ${{ secrets.APPLE_API_KEY_P8 }}
+      - if: runner.os == 'macOS' && env.SIGNS != 'true'
+        run: echo "::notice::Not signed with a Developer ID, and not shown to Apple. Homebrew and install.sh do not need it. A download from a browser does, and Apple's secrets are not in this run (CONTRIBUTING.md, Releases)."
+      - run: node framework/cli/release.mjs archive out --version "$VERSION"
+        env:
+          APPD_CARRIED: "1"
+          APPD_SIGN_IDENTITY: ${{ steps.apple.outputs.identity }}
+      # Apple looks at what is in it, and remembers it: a Mac asks there when somebody opens a program from a browser.
+      - if: env.SIGNS == 'true'
+        name: Apple has seen it
+        env:
+          KEY: ${{ steps.apple.outputs.key-path }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          mkdir seen && tar -xzf out/*.tar.gz -C seen
+          ditto -c -k seen seen.zip
+          xcrun notarytool submit seen.zip --key "$KEY" --key-id "$KEY_ID" --issuer "$ISSUER" --wait --timeout 15m | tee said
+          grep -q 'status: Accepted' said
+      - if: always() && env.SIGNS == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: download-${{ matrix.on }}
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  # All that goes on the release, in one folder.
+  files:
+    needs: [release-please, download]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-please.outputs.ref }}
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node"
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: download-*
+          path: out
+          merge-multiple: true
+      - run: node framework/cli/release.mjs rest out --version "$VERSION" && cat out/checksums.txt && test "$(grep -c 'tar.gz$' out/checksums.txt)" = 4
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: out
+          if-no-files-found: error
+          retention-days: 30 # as long as an approval may take
+
+  # Each is installed on a machine that built nothing, with only what the system came with on its PATH, and has to run an
+  # application there. (These systems are the newest: the oldest are where they were built.)
+  tried:
+    needs: [release-please, files]
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-latest, macos-15-intel, ubuntu-26.04, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-please.outputs.ref }}
+          persist-credentials: false
+          sparse-checkout: framework/cli
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+          path: out
+      - run: sh framework/cli/tried.sh out
+      # The formula, from a tap that is only here, with the downloads that are here.
+      - if: runner.os == 'macOS'
+        name: Homebrew installs it
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          brew tap-new --no-git nimbusxr/tried
+          sed "s|https://github.com/nimbusxr/appd/releases/download/v$VERSION|file://$PWD/out|" out/appd.rb > "$(brew --repository nimbusxr/tried)/Formula/appd.rb"
+          brew install nimbusxr/tried/appd
+          brew test nimbusxr/tried/appd
+          brew uninstall appd
+
+  # What every server runs, for both kinds of processor, each built on its own. Our workerd in it takes an hour and a half to build:
+  # workerd.yml did that when our change to it was made.
+  image:
+    needs: [release-please, tried]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-26.04, arch: amd64 }
+          - { on: ubuntu-26.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DRY_RUN: ${{ needs.release-please.outputs.dry-run }}
+      IMAGE: ghcr.io/nimbusxr/appd:${{ needs.release-please.outputs.version }}-${{ matrix.arch }}
+      VERSION: ${{ needs.release-please.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-please.outputs.ref }}
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust zig"
+          cache: false
+      - uses: ./.github/actions/docker-hub-mirror
+      - run: npm ci --no-audit --no-fund
+      - id: named
+        run: echo "name=$(node framework/cli/workerd.mjs named)" >> "$GITHUB_OUTPUT"
+      # A dry run may have the one that workerd.yml only tried to build. A release never does.
+      - if: env.DRY_RUN == 'true'
+        id: tried
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .data/workerd
+          key: workerd-${{ steps.named.outputs.name }}-${{ matrix.arch }}
+      - id: workerd
+        env:
+          OURS: ghcr.io/nimbusxr/workerd:${{ steps.named.outputs.name }}
+          TOKEN: ${{ github.token }}
+          TRIED: ${{ steps.tried.outputs.cache-hit }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          if [[ "$TRIED" == true ]]; then
+            echo there=true >> "$GITHUB_OUTPUT"
+          elif docker pull --quiet "$OURS"; then
+            node framework/cli/workerd.mjs take "$OURS"
+            echo there=true >> "$GITHUB_OUTPUT"
+          elif [[ "$DRY_RUN" == true ]]; then
+            echo "::notice::The image was not built: $OURS is not there yet. The workflow workerd builds it, in an hour and a half."
+          else
+            echo "::error::$OURS is not there: run the workflow workerd with \"publish\" first, then the failed jobs of this one."
+            exit 1
+          fi
+      - if: steps.workerd.outputs.there == 'true'
+        run: |
+          node framework/cli/image.mjs --tag "$IMAGE" --version "$VERSION"
+          docker save "$IMAGE" | gzip -1 > "$RUNNER_TEMP/$(basename "$IMAGE" | tr : _).tar.gz"
+      # It is started as on somebody's server, and asked by what was downloaded, on each kind of processor.
+      - if: steps.workerd.outputs.there == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+          path: out
+      - if: steps.workerd.outputs.there == 'true'
+        run: sh framework/cli/tried.sh out "$IMAGE"
+      - if: steps.workerd.outputs.there == 'true' && env.DRY_RUN == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/appd_*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  # Everything is there and was tried, and somebody said yes. From here on others can have it.
+  publish:
+    needs: [release-please, tried, image]
+    if: needs.release-please.outputs.dry-run == 'false'
+    runs-on: ubuntu-26.04
+    # Main only, and whoever approves for it does so here, once for all of this.
+    environment: release
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      # A version with something behind it (0.1.0-rc.1) is for whoever asks for it by name, and moves nothing for the others.
+      WHOLE: ${{ !contains(needs.release-please.outputs.version, '-') }}
+      TAG: ${{ needs.release-please.outputs.tag }}
+      VERSION: ${{ needs.release-please.outputs.version }}
+    steps:
+      # What may be missing is asked for before anything is public. (Only administrators and this app may make a tag v….)
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: nimbusxr
+          repositories: appd
+          permission-contents: write
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: tap
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: nimbusxr
+          repositories: homebrew-tap
+          permission-contents: write
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: image-*
+          path: images
+          merge-multiple: true
+      - run: for one in images/*.tar.gz; do gunzip -c "$one" | docker load; done && docker image inspect "ghcr.io/nimbusxr/appd:$VERSION-amd64" "ghcr.io/nimbusxr/appd:$VERSION-arm64" > /dev/null
+      # A draft is seen by nobody else and has no tag yet. It is complete before it is a release.
+      - name: the tag, and the release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
+            || gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "$TAG" --notes "appd is in beta. Nothing says yet that what you write for one version works with the next." --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" out/*.tar.gz out/*.spdx.json out/checksums.txt out/install.sh --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --draft=false --prerelease --repo "$GITHUB_REPOSITORY"
+      - id: files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-checksums: out/checksums.txt
+      # The attestation beside them as well: what `gh attestation verify --bundle` checks without asking GitHub.
+      - run: |
+          jq -c . "$BUNDLE" > "out/appd_$VERSION.intoto.jsonl"
+          gh release upload "$TAG" "out/appd_$VERSION.intoto.jsonl" --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          BUNDLE: ${{ steps.files.outputs.bundle-path }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+      - id: image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          image=ghcr.io/nimbusxr/appd names=(--tag "ghcr.io/nimbusxr/appd:$VERSION")
+          if [[ "$WHOLE" == true ]]; then names+=(--tag "$image:${VERSION%.*}" --tag "$image:latest"); fi
+          docker push "$image:$VERSION-amd64" && docker push "$image:$VERSION-arm64"
+          docker buildx imagetools create "${names[@]}" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+          echo "digest=$(docker buildx imagetools inspect "$image:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-name: ghcr.io/nimbusxr/appd
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - if: env.WHOLE == 'true'
+        name: the formula, in nimbusxr/homebrew-tap
+        env:
+          GH_TOKEN: ${{ steps.tap.outputs.token }}
+        run: |
+          at=repos/nimbusxr/homebrew-tap/contents/Formula/appd.rb
+          was=$(gh api "$at" --jq .sha 2> /dev/null || true)
+          gh api --method PUT "$at" -f message="appd $VERSION" -f content="$(base64 -w 0 out/appd.rb)" ${was:+-f sha="$was"} --silent
+
+  # As somebody installs it, from GitHub. Then it is the latest, for install.sh and for the docs.
+  latest:
+    needs: [release-please, publish]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-please.outputs.ref }}
+          persist-credentials: false
+          sparse-checkout: framework/cli
+      - run: env -u GH_TOKEN sh framework/cli/tried.sh "$VERSION"
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}
+      - if: "!contains(needs.release-please.outputs.version, '-')"
+        run: gh release edit "$TAG" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
+      - if: "!contains(needs.release-please.outputs.version, '-')"
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main

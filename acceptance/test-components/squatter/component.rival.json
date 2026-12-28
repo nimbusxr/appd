@@ -1,0 +1,5 @@
+{
+  "name": "rival-pricing",
+  "version": "1.0.0",
+  "provides": { "pricing": { "version": "1.0.0", "entrypoint": "Hello" } }
+}

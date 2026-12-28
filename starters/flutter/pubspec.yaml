@@ -1,0 +1,17 @@
+name: appd_ui
+description: A whole app for one application, in Flutter. Its screens, the ways between them and what a person is told.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+dependencies:
+  flutter: { sdk: flutter }
+  appd: { path: ../../sdk/dart }
+  appd_blocks: { path: ../../sdk/dart/blocks }
+  appd_phone: { path: ../../sdk/dart/phone }
+dev_dependencies:
+  crypto: ^3.0.6
+  flutter_test: { sdk: flutter }
+flutter:
+  uses-material-design: true

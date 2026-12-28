@@ -1,0 +1,15 @@
+name: appd_camera
+description: What the camera at the back sees and reads, in a place that a component chose, for an appd app in Flutter.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+dependencies:
+  flutter: { sdk: flutter }
+  appd_blocks: { path: ../blocks }
+flutter:
+  plugin:
+    platforms:
+      ios: { pluginClass: AppdCameraPlugin }
+      android: { package: dev.appd.camera, pluginClass: AppdCameraPlugin }

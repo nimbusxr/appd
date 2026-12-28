@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nimbusxr/axx/main/schemas/v0/axx.schema.json
+# The profile `mise run accept` uses: the same scenarios, and the host is what runs in production: two regions, three
+# processes in each zone of the one it is at home in, load balancers, and buckets that have what it writes
+# (cloud/compose.yaml; it needs Docker).
+# Without the profile the host is one process on this machine, which is quicker to start for a
+# feature being worked on, and too slow for all of them at once: every scenario composes a store
+# of its own, and on a Mac that one process waits for the disk with every save.
+run:
+  tags: ""
+  # Nobody waits until everybody else is done. A scenario that breaks what its application runs in, or
+  # takes all of it, has a cloud of its own (cloud/own.mjs, five at a time), and a building with three
+  # servers is one anyway (three at a time).
+  exclusive: []
+  # Shuffled, and always in the same way. In the order of their files all that need a phone would come at once,
+  # and all that need a cloud, and would wait for each other. Any number will do, but where a building, which takes
+  # two minutes, begins last, everybody waits for it. This one was the best of seventy for the scenarios there
+  # were on 2026-12-27; with one more or one less it is another order for all of them.
+  order: random:68
+  # More at once are not done sooner: the machine is busy, each of them takes longer, and what has to
+  # answer within so many seconds does not. (16 take as long as 12.)
+  workers: 12
+services:
+  appd:
+    command: mise run cloud && exec docker compose -f acceptance/cloud/compose.yaml logs --follow --since 1s
+    shell: true
+    env:
+      COMPOSE_PROFILES: large
+    ready:
+      http:
+        url: ${sys:host.url}/_lb
+    # What is stopped is only what reads the log.
+    cleanup: docker compose -f acceptance/cloud/compose.yaml --profile "*" down -v -t 1
+  kafka:
+    # What happened in an application is read in the cloud's bucket: here there is one, and Kafka Connect to read it.
+    env:
+      COMPOSE_PROFILES: events
+    ready:
+      http:
+        url: ${sys:connect.url}/connectors

@@ -1,0 +1,154 @@
+/* The look comes from the logo: its dark, its gray and its blue, one typeface, flat blocks without lines around them, and one
+   thin gap between what stands side by side. Blue is what comes, goes or changes, and what can be pressed. */
+@font-face { font-family: 'Instrument Sans'; font-weight: 400 700; font-display: swap; src: url('../fonts/instrument-sans-ext.woff2') format('woff2'); unicode-range: U+100-130, U+132-151, U+154-17E, U+218-21B, U+1E80-1E85, U+1EF2-1EF3; }
+@font-face { font-family: 'Instrument Sans'; font-weight: 400 700; font-display: swap; src: url('../fonts/instrument-sans.woff2') format('woff2'); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-304, U+308, U+2013-2014, U+2018-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122, U+2191, U+2193, U+2212; }
+@font-face { font-family: 'Instrument Sans'; font-weight: 400 700; font-style: italic; font-display: swap; src: url('../fonts/instrument-sans-italic.woff2') format('woff2'); }
+@font-face { font-family: 'DM Mono'; font-weight: 400; font-display: swap; src: url('../fonts/dm-mono.woff2') format('woff2'); }
+@font-face { font-family: 'DM Mono'; font-weight: 500; font-display: swap; src: url('../fonts/dm-mono-500.woff2') format('woff2'); }
+
+:root {
+	--sl-font: 'Instrument Sans';
+	--sl-font-mono: 'DM Mono';
+	--sl-content-width: 46rem;
+	--sl-line-height: 1.65;
+	--sl-text-body: 1.0625rem;
+	--sl-text-h1: clamp(2.3rem, 5vw, 3.1rem);
+	--sl-text-h2: 1.85rem;
+	--sl-text-h3: 1.35rem;
+	--sl-text-h4: 1.1rem;
+	--sl-nav-height: 4.25rem;
+	--sl-nav-pad-x: 1.5rem;
+	--gap: 6px;
+
+	--sl-color-white: #f1f1ee;
+	--sl-color-gray-1: #e4e4e2;
+	--sl-color-gray-2: #c3c5cc;
+	--sl-color-gray-3: #a3a5ae;
+	--sl-color-gray-4: #5d606b;
+	--sl-color-gray-5: #34373f;
+	--sl-color-gray-6: #1b1d22;
+	--sl-color-black: #111216;
+	--sl-color-accent-low: #1d2752;
+	--sl-color-accent: #5f7dff;
+	--sl-color-accent-high: #afbeff;
+	--sl-color-text: var(--sl-color-gray-1);
+	--sl-color-bg-nav: var(--sl-color-black);
+	--sl-color-hairline: transparent;
+	--sl-color-hairline-shade: transparent;
+	--sl-color-hairline-light: transparent;
+	--sl-shadow-sm: none;
+	--sl-shadow-md: none;
+
+	--pane: #1b1d22;
+	--stage: #22252c;
+	--mark-left: #f1f1ee; --mark-right: #a3a5ae;
+	--ink-top: #ffffff; --ink-left: #d3d4d8; --ink-right: #92959f; --on-ink: #15161a;
+	--stone-top: #8d9099; --stone-left: #696c77; --stone-right: #4b4e58; --on-stone: #ffffff;
+	--blue-top: #afbeff; --blue-left: #5f7dff; --blue-right: #445ab8; --on-blue: #0d1330;
+	--plate-top: #3b404b; --plate-left: #30343d; --plate-right: #181a1f;
+}
+:root[data-theme='light'] {
+	--sl-color-white: #15161a;
+	--sl-color-gray-1: #24262c;
+	--sl-color-gray-2: #3b3d46;
+	--sl-color-gray-3: #5b5d66;
+	--sl-color-gray-4: #8d9099;
+	--sl-color-gray-5: #d4d5d7;
+	--sl-color-gray-6: #f3f3f0;
+	--sl-color-gray-7: #f3f3f0;
+	--sl-color-black: #ffffff;
+	--sl-color-accent-low: #dfe5ff;
+	--sl-color-accent: #2f55ff;
+	--sl-color-accent-high: #1f3ab8;
+
+	--pane: #f3f3f0;
+	--stage: #e9e9e5;
+	--mark-left: #6b6d77; --mark-right: #15161a;
+	--ink-top: #a4a7b0; --ink-left: #6b6d77; --ink-right: #15161a; --on-ink: #ffffff;
+	--stone-top: #dcdde1; --stone-left: #babcc4; --stone-right: #9396a1; --on-stone: #15161a;
+	--blue-top: #97aaff; --blue-left: #2f55ff; --blue-right: #1f3ab8; --on-blue: #ffffff;
+	--plate-top: #ffffff; --plate-left: #d9d9d4; --plate-right: #c6c6c1;
+}
+
+/* The blocks that src/lib/blocks.ts draws. */
+.block .top { fill: var(--top); } .block .left { fill: var(--left); } .block .right { fill: var(--right); }
+.ink { --top: var(--ink-top); --left: var(--ink-left); --right: var(--ink-right); }
+.stone { --top: var(--stone-top); --left: var(--stone-left); --right: var(--stone-right); }
+.blue { --top: var(--blue-top); --left: var(--blue-left); --right: var(--blue-right); }
+.plate { --top: var(--plate-top); --left: var(--plate-left); --right: var(--plate-right); }
+
+h1, h2, h3, h4 { letter-spacing: -0.022em; text-wrap: balance; }
+.sl-markdown-content { overflow-wrap: break-word; }
+.sl-markdown-content :is(h2, h3, h4):not(:where(.not-content *)) { font-weight: 500; }
+.sl-markdown-content h2:not(:where(.not-content *)) { margin-top: 3.25rem; }
+.sl-markdown-content h3:not(:where(.not-content *)) { margin-top: 2.25rem; }
+.sl-markdown-content :is(b, strong):not(:where(.not-content *)) { font-weight: 600; color: var(--sl-color-white); }
+.sl-markdown-content a:not(:where(.not-content *)) { text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+.sl-markdown-content a:hover:not(:where(.not-content *)) { text-decoration-thickness: 3px; }
+.sl-markdown-content code:not(:where(.not-content *, .expressive-code *)) { padding: 0.12em 0.36em; background: var(--pane); font-size: 0.92em; }
+.sl-markdown-content li::marker { color: var(--sl-color-gray-4); }
+
+/* A code block is a flat pane, and the name of its file a pane of its own above it, with the same gap as everywhere. */
+.expressive-code .frame.has-title .header { margin-bottom: calc(var(--gap) / 2); }
+.expressive-code .ec-line.del { opacity: 0.6; }
+.expressive-code .title { font-family: var(--sl-font-mono); }
+
+/* The menu is a block beside the page. The page one is on has the blue one. */
+@media (min-width: 50rem) { .sidebar-pane { inset-block-end: var(--gap) !important; margin-inline-start: var(--gap); background: var(--pane) !important; } }
+.sidebar-content { padding-top: 1.75rem !important; }
+.sidebar-content .large { font-weight: 500; font-size: var(--sl-text-base); }
+.sidebar-content ul ul li { margin-inline-start: 0; border: 0; padding-inline-start: 0; }
+.sidebar-content ul ul a { position: relative; padding-inline-start: 1.35rem; border-radius: 0; font-size: 0.95rem; }
+.sidebar-content a[aria-current='page'], .sidebar-content a[aria-current='page']:is(:hover, :focus) { background: none; color: var(--sl-color-white); font-weight: 600; }
+.sidebar-content a[aria-current='page']::before { content: ''; position: absolute; inset-inline-start: 0.35rem; top: 0.72em; width: 0.55rem; height: 0.55rem; background: var(--blue-left); }
+
+.right-sidebar { border: 0 !important; }
+.right-sidebar-panel h2 { font-weight: 500; font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); }
+.right-sidebar-panel a[aria-current='true'] { color: var(--sl-color-white) !important; box-shadow: inset 3px 0 var(--blue-left); }
+
+mobile-starlight-toc .toggle { border: 0 !important; border-radius: 0 !important; background: var(--pane) !important; }
+site-search button[data-open-modal] { border-radius: 0; border-color: transparent; background: var(--pane); }
+site-search button[data-open-modal] kbd { background: none; }
+site-search dialog { border-radius: 0; }
+
+/* A remark is a pane with a block beside its first words: gray for a note, blue for a tip. A warning says so in the logo's dark. */
+.starlight-aside { --sl-color-asides-text-accent: var(--sl-color-white) !important; border: 0; padding: 1.25rem 1.5rem 1.35rem; background: var(--pane) !important; color: inherit; }
+.starlight-aside__title { font-weight: 600; font-size: var(--sl-text-body); }
+.starlight-aside__icon { display: none; }
+.starlight-aside__title::before { content: ''; width: 0.7rem; height: 0.7rem; background: var(--stone-right); }
+.starlight-aside--tip .starlight-aside__title::before { background: var(--blue-left); }
+.starlight-aside--caution { background: var(--sl-color-white) !important; color: var(--sl-color-black); --sl-color-asides-text-accent: var(--sl-color-black) !important; }
+.starlight-aside--caution .starlight-aside__title::before { background: var(--blue-left); }
+.starlight-aside--caution :is(b, strong, a, code) { color: inherit !important; background: none !important; }
+
+.sl-markdown-content table:not(:where(.not-content *)) { border-collapse: separate; border-spacing: 0 calc(var(--gap) / 2); }
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) { border: 0; padding: 0.7rem 1rem; background: var(--pane); }
+.sl-markdown-content th:not(:where(.not-content *)) { background: none; color: var(--sl-color-gray-3); font-weight: 400; }
+
+.pagination-links { gap: var(--gap) !important; }
+.pagination-links a { border: 0; border-radius: 0; padding: 1.25rem 1.5rem; background: var(--pane); }
+.pagination-links a:hover { background: var(--sl-color-white); color: var(--sl-color-black); }
+.pagination-links a:hover .link-title { color: inherit; }
+.pagination-links .link-title { font-size: 1.35rem; font-weight: 500; letter-spacing: -0.02em; }
+
+/* One entry of a reference: its name, what it takes, and what it does. */
+.sl-markdown-content .takes { margin-top: 0.25rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+.sl-markdown-content .takes + * { margin-top: 0.5rem; }
+.sl-markdown-content :is(h3, h4) code:not(:where(.not-content *)) { padding-inline: 0; background: none; font-weight: 500; letter-spacing: -0.01em; }
+
+/* A picture of a page stands in a pane, so that one sees where it ends. */
+.sl-markdown-content img:not(:where(.not-content *)) { padding: clamp(0.6rem, 2vw, 1.25rem); background: var(--stage); }
+
+/* A drawing that is wider than a phone is scrolled by itself, not the page with it. */
+.drawing { margin-block: 1.75rem; padding: 1.5rem; background: var(--stage); overflow-x: auto; }
+.drawing svg { display: block; min-width: 34rem; width: 100%; height: auto; }
+.drawing .box { fill: var(--plate-top); }
+.drawing .area { fill: var(--pane); }
+.drawing .away { fill: var(--pane); stroke: var(--sl-color-gray-4); stroke-dasharray: 5 4; }
+.drawing .loans { fill: var(--sl-color-white); } .drawing .holds { fill: var(--blue-left); }
+.drawing .line { fill: none; stroke: var(--sl-color-gray-4); stroke-width: 1.5; }
+.drawing .tip { fill: var(--sl-color-gray-4); }
+.drawing text { fill: var(--sl-color-gray-1); font-family: var(--__sl-font); font-size: 14px; }
+.drawing .strong { fill: var(--sl-color-white); font-weight: 600; }
+.drawing .small { fill: var(--sl-color-gray-3); font-size: 12px; }
+.drawing .on-loans { fill: var(--sl-color-black); } .drawing .on-holds { fill: var(--on-blue); }

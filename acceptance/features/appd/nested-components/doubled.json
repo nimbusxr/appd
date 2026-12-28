@@ -1,0 +1,10 @@
+{
+  "artifact": "campaign@1.0.0",
+  "name": "doubled",
+  "config": {
+    "promotions": [
+      { "name": "flash", "label": "Flash sale", "percentOff": 10 },
+      { "name": "flash", "label": "Flash sale again", "percentOff": 15 }
+    ]
+  }
+}

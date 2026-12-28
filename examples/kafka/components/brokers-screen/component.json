@@ -1,0 +1,8 @@
+{
+  "name": "kafka-brokers-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "brokers": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/brokers", "cluster/broker", "cluster/broker/settings", "cluster/broker/setting"] } },
+  "routes": [{ "method": "QUERY", "path": "/clusters/:cluster/brokers/:broker/would/set", "entrypoint": "Would" }]
+}

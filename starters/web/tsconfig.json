@@ -1,0 +1,1 @@
+{ "extends": "../../sdk/web/tsconfig.json", "include": ["src"] }

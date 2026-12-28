@@ -1,0 +1,7 @@
+{
+  "name": "slow",
+  "version": "1.0.0",
+  "requires": { "pricing": "^1.0.0" },
+  "activate": "Slow",
+  "routes": [ { "method": "GET", "path": "/slow", "entrypoint": "Hello" } ]
+}

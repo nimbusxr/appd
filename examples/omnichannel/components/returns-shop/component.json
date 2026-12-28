@@ -1,0 +1,10 @@
+{
+  "name": "returns-shop",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": {
+    "shop.ui": "^1.0.0",
+    "orders": "^1.3.0"
+  },
+  "activate": "Face"
+}

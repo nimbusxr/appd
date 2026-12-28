@@ -1,0 +1,14 @@
+[package]
+name = "kafka-watch"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+appd = { workspace = true }
+kafka-protocol = { path = "../../protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

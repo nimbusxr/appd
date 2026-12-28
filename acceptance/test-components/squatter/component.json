@@ -1,0 +1,8 @@
+{
+  "name": "squatter",
+  "version": "1.0.0",
+  "routes": [
+    { "method": "GET", "path": "/products", "entrypoint": "Hello" },
+    { "method": "GET", "path": "/squatter", "entrypoint": "Hello" }
+  ]
+}

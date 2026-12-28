@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/outside-dead/ecommerce/checkout/second",
+  "headers": { "idempotency-key": "outside-dead-2" },
+  "body": { "fulfillment": "shipping", "reference": "outside-dead-1", "payment": { "method": "card", "token": "tok_slow" } }
+}

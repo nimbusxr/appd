@@ -1,0 +1,237 @@
+# Mission control: how things go for customers and for the people who work here, what the teams are
+# trying to make it better, and what it all rests on. For whoever answers for all of it, and for
+# the teams, each of which decides what is its own.
+#
+# An application like any other. It shares no component with the two it watches, and may run in
+# another cell and another region: it stays up when they do not. What it may see and do there is
+# their operators' to say, for each of its components (open.mjs does it):
+#
+#   appd let-in hartwell mission-control --component mission/main/hartwell --look 'ecommerce/*,store-001/*'
+#   appd let-in hartwell shipping-team --component mission/main/no-rush-first --steer ecommerce/shipping
+#
+# Three layers, each with its own people and its own pace. A team says which outcome of the layer
+# above its own is meant to move (`moves`, `serves`, `meant`), and nobody above has to know it.
+#
+# What is counted and measured is real. Two things are SAMPLE DATA, and every screen says so: the
+# business outcomes, which people would have to be asked for (`months`), and what is said of the time
+# before anything was heard (`before`).
+#
+# The numbers are embedded on the company's devices, so with no connection the last ones are still
+# there, and how old they are. The buttons (`decisions`) are not embedded: there are none then.
+application: mission
+
+compositions:
+  main:
+    components:
+      company-device: registered-device@1.0.0
+
+      office:
+        artifact: shell@1.0.0
+        web: mission-web@1.0.0
+        embed: { when: [company-device] }
+        config:
+          brand: Mission control
+          mark: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFoAAABaCAYAAAA4qEECAAADkUlEQVR4nOzcQUiTYRzH8d+zpQ6hpKAs56GESMVDXUq6BN4qyexSYAh1KKLoGBRBdupYHTrUJSQ61KGYGCWFhaeSoAJrS02CVuZFMKic5p7+b1p0MMd6n/0Yz/4feBjtcVv78vS+2+NaBIoiAkWhoUk0NImGJtHQJBqaREOTaGgSDU2ioUk0NImGJtHQJBqaZBlKxCTqqr6hos3C7DNAvVxVMz9jPlrYlIG9U4lMzyqMTaEADDw3gabqH8ieyQJHDExsqZ+V4NMS5GoZIheqMTQBh7wOnUZ9q0XkpgRekc/tJPgXOaZ2xvEmAUe8PEZbWUAf0NglT68n38iB4DZyH3fTaDhrHS1GL1e0RD4osW7AATl2H5aVfR0heRc6jcYWeVp9cHSilxU9G0F2dxzJhwiBcuiw1sZkXJYxIuO7jGEZF4Pr4ZiEOQmHr6ZkJZZlYY4jpIKvaIm5TS66ZWxaZDopo8MY8wIOBK8wZpEdl6fl+HlZWwEbX43kOP4TY0XvwuKRAw0y9sARidzuPnLAmAxMG0JghN6fY34nHJHDxgEUiLzR2YsQGO8M1+eYr4c7m1EwthkhMEJX5JivgjvOT66u7rtk9jocmEYIXr0zlLPgZxRI2Pv2KrScDF+iQOS+UwjBsxVtn6BAZEU/QAhehY5gLlSMpUSR1dC/1WA4Jf/E++CYbJsm1iH1HiF4t01avmHtKSyLzsERiZwxmDmBkPw6Gcq+ypqxR7dXXuuKwhHZbj1ai9E0QvJtRf/aV6k81I7l544hLFnN52vxuhsOMHbvbK6fkd07J38PeajgJdifDazpRD8mO0/LL6a+Ih/Br7IMsh21SPXCEW9WtESulIuNf18Xa2tB9VACsdYdyENvBJEml5EDvq3ofz7WzMBzZB4PYqrryn15sDq5Kr4w9Ulu9E4uB6Ow/TVIDqAASia068fKl35SiURDk2hoEg1NoqFJNDSJhibR0CQamkRDk2hoEg1NoqFJNDSJhibR0CQamkRDk2hoEg1NoqFJNDSJhibR0CQamoQR+m2O+WcoAYzQt3LM30MJYHz2rlwunsrYssj0KxlbjTEzcKCkP3u3EHG7jEsyRjD/HyNHF/7c7CpysfPqi1H006RKQ7NoaBINTaKhSTQ0iYYm8S100e6r+Ba6aPdVfHtnSNtXyZdf30BTxPsq3n9Rd7HQVx0kGppEQ5NoaBINTaKhSTQ0iYYm+QkAAP//EzTspwAAAAZJREFUAwA8DPUqt/UJPQAAAABJRU5ErkJggg==
+          accent: "#111111"
+          tagline: Software is there for the people it serves
+          signIn: sign-in
+      staff-sign-in-office: 1.0.0
+      # How the screen to sign in looks: the login team's component, and the letters and buttons it names, come from Hartwell's teams.
+      look: 1.0.0
+      drawing: 1.0.0
+      accounts:
+        artifact: accounts@1.0.0
+        config:
+          kind: staff
+          rounds: 60000
+          people:
+            - { id: staff_2f8d61b0c94e7a35, login: "1001", name: Amara Osei, salt: 8d7b9ed2-4fab-4e56-b2da-7152cee92ab7, hash: bc4acd3ddcfedbfba412f47ccbde0657d93e13da8caa5ed7c2389d99c706f7e7, keyHash: 0fb8b762425955b85ce0498ab8ceb2d95e14ad3d6d71fbf65a202900aa7d5ffd }
+            - { id: staff_7c05e9d3a1b6f482, login: "2002", name: Noor Haddad, salt: 5526c7ec-b396-4677-b941-c5e063d74261, hash: f44f9b4b164f0117b2e7de873316a657d20903ae179ce20f6d574648a78ae189, keyHash: 1e4c4142b4523ee4b87a5d289298a839fce2793b0baecc055816bb6336c4a9ee }
+            - { id: staff_5e19c4a08d72b3f6, login: "3003", name: Teo Lindgren, salt: 19c2a3d7-496e-4ac3-9e5a-736f3b56ab09, hash: 81c9bafe5a9281f4f1c909a3e9e2529b2e02f117b187f3959f9ea698c0282be5, keyHash: 9d387565ea41ebaa7e83cac12f3f8b33cee3eb1177d6f6bd92c48e8a652e7c51 }
+
+      # Mission control's own team: the screens that hold it together. They know no application, no
+      # team and no outcome.
+      outcomes:
+        artifact: outcomes@1.0.0
+        config: { note: "The business outcomes, and all charts before this week, are sample data." }
+
+      # The two that are watched. Each is asked once, for everything below that is about it.
+      hartwell:
+        artifact: watched@1.0.0
+        config:
+          title: Shop
+          order: 10
+          places: [{ title: Mission Street, scope: store-001, text: Store }]
+          outside: { watched: { url: "http://appd.localhost:8787/hartwell/_steer", auth: signed } }
+      distribution:
+        artifact: watched@1.0.0
+        config:
+          title: Distribution
+          order: 20
+          places: [{ title: Reno, scope: reno, text: Distribution center }, { title: Columbus, scope: columbus, text: Distribution center }]
+          outside: { watched: { url: "http://appd.localhost:8787/distribution/_steer", auth: signed } }
+
+      # ---- business outcomes: leaders, month by month -------------------------------------------------
+      leaders:
+        artifact: member@1.0.0
+        config: { people: [staff_2f8d61b0c94e7a35] }
+      leaders-decide:
+        artifact: decisions@1.0.0
+        when: [leaders]
+        config: { about: [business/come-back] }
+
+      what-they-came-for:
+        artifact: business-outcome@1.0.0
+        config: { order: 10, first: true, title: Customers get what they came for, whose: customers, unit: of 100, months: [78, 78, 79, 79.4, 79.3, 80, 79.9, 80.4, 80.9, 81.2, 81.8, 82], aim: 88, review: Leaders look at it again on 5 January. }
+      good-shift:
+        artifact: business-outcome@1.0.0
+        config: { order: 20, first: true, title: Team members have a good shift, whose: team, unit: of 100, months: [63, 64.2, 64.3, 64.2, 65, 65.9, 67.1, 67.4, 67.5, 70.2, 69.8, 71], aim: 80, review: Leaders look at it again on 5 January. }
+      come-back:
+        artifact: business-outcome@1.0.0
+        config: { order: 30, title: Customers come back, whose: customers, unit: of 100, months: [30, 30, 30.1, 30.2, 30.2, 30.5, 30.4, 30.6, 30.7, 30.8, 31, 31], aim: 34, next: [36, 34], by: Leaders, review: Before 31 December. }
+      profit:
+        artifact: business-outcome@1.0.0
+        config: { order: 40, title: Profit, unit: "% of plan", months: [97, 97.4, 98, 97.9, 98.6, 99, 99.1, 99.7, 100, 100.2, 100.8, 101], aim: 100, review: It follows from the others. }
+
+      # ---- product outcomes: each team its own, week by week -------------------------------------------
+      # For customers.
+      finish-order:
+        artifact: product-outcome@1.0.0
+        config:
+          { order: 10, title: Finish their order, team: Checkout, whose: customers, app: hartwell, moves: [what-they-came-for], aim: 66, before: [62, 61.8, 61.9, 61.7, 62, 62.1, 61.9, 62.2, 62, 62.3, 62.1],
+            outcome: { of: ecommerce/online-checkout, count: placed, per: { of: ecommerce/cart, count: started } } }
+      same-day:
+        artifact: product-outcome@1.0.0
+        config:
+          { order: 20, title: Have it the same day, team: Pickup, whose: customers, app: hartwell, moves: [what-they-came-for, come-back], aim: 30, before: [14, 14.6, 15.1, 15, 16.2, 16.8, 17, 17.9, 18.4, 18.8, 19.5],
+            outcome: { of: store-001/store-pickup, count: chosen, per: { of: ecommerce/online-checkout, count: placed } } }
+      on-promise:
+        artifact: product-outcome@1.0.0
+        config:
+          { order: 30, title: Have it when we promised, team: Outbound, whose: customers, app: distribution, moves: [what-they-came-for, come-back], aim: 97, before: [92, 92.1, 92.6, 92.4, 93, 93.1, 93.3, 93.2, 93.6, 93.9, 94],
+            outcome: { of: [reno/shipments, columbus/shipments], count: on-time, per: { of: [reno/shipments, columbus/shipments], count: left } } }
+      no-rush:
+        artifact: product-outcome@1.0.0
+        config:
+          { order: 40, title: Choose no-rush delivery, team: Shipping, whose: customers, app: hartwell, moves: [what-they-came-for], aim: 30, before: [2, 2.1, 2.4, 3, 3.2, 3.1, 3.9, 4.2, 4.8, 5, 5.3],
+            outcome: { of: ecommerce/shipping, count: no-rush, per: { of: ecommerce/shipping, count: chosen } } }
+      # For the people who work here.
+      next-job:
+        artifact: product-outcome@1.0.0
+        config:
+          { order: 50, title: Know what to do next, team: Work, whose: team, app: distribution, moves: [good-shift], aim: 95, before: [80, 80.4, 81.2, 82, 82.1, 83, 84.4, 85, 85.8, 87, 87.6],
+            outcome: { of: [reno/work, columbus/work], count: given, per: { of: [reno/work, columbus/work], count: asked } } }
+      in-its-place:
+        artifact: product-outcome@1.0.0
+        config:
+          { order: 60, title: Find it where it should be, team: Picking, whose: team, app: distribution, moves: [good-shift], aim: 99, before: [95, 95.2, 95.1, 95.6, 96, 96.1, 96.4, 96.3, 96.8, 97, 97.1],
+            outcome: { of: [reno/picking, columbus/picking], count: found, per: { of: [reno/picking, columbus/picking], count: picks } } }
+      keep-up:
+        artifact: product-outcome@1.0.0
+        config:
+          { order: 70, title: Keep up with the work, team: Assurance, whose: team, app: distribution, moves: [good-shift], aim: 95, before: [84, 84.6, 85, 85.2, 86, 86.4, 87.1, 87, 88, 88.4, 89],
+            outcome: { of: [reno/work, columbus/work], count: in-time, per: { of: [reno/work, columbus/work], count: done } } }
+      dock-clear:
+        artifact: product-outcome@1.0.0
+        config:
+          { order: 80, title: Clear the dock within the hour, team: Inbound, whose: team, app: distribution, moves: [good-shift], aim: 98, before: [88, 88.5, 89, 90.2, 90, 91, 91.8, 92, 92.7, 93.5, 94],
+            outcome: { of: [reno/putaway, columbus/putaway], count: within-the-hour, per: { of: [reno/putaway, columbus/putaway], count: pallets } } }
+
+      # What is being tried. A trial has a length and a limit that were agreed before it began, so that
+      # nobody has to be nervous after an hour of it.
+      in-shipping-team:
+        artifact: member@1.0.0
+        config: { people: [staff_7c05e9d3a1b6f482] }
+      shipping-decides:
+        artifact: decisions@1.0.0
+        when: [in-shipping-team]
+        config: { about: [trial/no-rush-first] }
+      no-rush-first:
+        artifact: trial@1.0.0
+        config:
+          title: No-rush delivery first
+          team: Shipping
+          by: The Shipping team
+          order: 10
+          app: hartwell
+          component: ecommerce/shipping
+          variant: next
+          days: 14
+          meant: [no-rush, finish-order]
+          customers:
+            outcome: { of: ecommerce/online-checkout, count: placed, per: { of: ecommerce/cart, count: started } }
+            says: "{n} of 100 finish their order. Without it, {m} do."
+          crew:
+            outcome: { of: ecommerce/shipping, count: no-rush, per: { of: ecommerce/shipping, count: chosen } }
+            says: "{n} of 100 parcels can wait until morning. Without it, {m} can."
+          unknown: Do customers come back? Known in 90 days.
+          limit: { least: 50, after: 20 }
+          says: { better: "Calmer evenings, and more customers finish", same: "Calmer evenings, and customers do not mind", worse: "Calmer evenings, but more customers give up" }
+          outside: { watched: { url: "http://appd.localhost:8787/hartwell/_steer", auth: signed } }
+      say-when-ready:
+        artifact: trial@1.0.0
+        config:
+          title: Say when it is ready
+          team: Pickup
+          by: The Pickup team
+          order: 20
+          app: hartwell
+          component: store-001/store-pickup
+          variant: next
+          days: 14
+          meant: [same-day, finish-order]
+          customers:
+            outcome: { of: store-001/store-pickup, count: chosen, per: { of: ecommerce/cart, count: started } }
+            says: "{n} of 100 have it the same day. Without it, {m} do."
+          unknown: Is the store ready for that many on a Saturday?
+          says: { better: "More people have it the same day", same: "As many people pick it up as before", worse: "Fewer people pick it up" }
+          outside: { watched: { url: "http://appd.localhost:8787/hartwell/_steer", auth: signed } }
+
+      # The way of an order, through all the teams it goes through.
+      order-to-door:
+        artifact: value-stream@1.0.0
+        config:
+          title: Of every 100 orders begun
+          steps:
+            - { name: Choose, app: hartwell, of: ecommerce/cart, count: started, customers: They find something and begin to fill a bag., team: Nobody has to step in. }
+            - { name: Order, app: hartwell, of: ecommerce/online-checkout, count: placed, customers: "They say how they want it, and pay.", team: Nobody has to step in. }
+            - { name: Send, app: hartwell, of: [ecommerce/shipping, store-001/store-pickup], count: [sent, ready], customers: "They hear that it is on its way, or waiting for them.", team: The warehouse or the store puts it together. }
+            - { name: Arrive, app: hartwell, of: [ecommerce/shipping, store-001/store-pickup], count: [arrived, picked-up], customers: They have it., team: "At the store somebody hands it over, also with no connection." }
+            - { name: Keep, app: hartwell, of: [ecommerce/shipping, store-001/store-pickup], count: [arrived, picked-up], less: { of: store-001/returns, count: taken-back }, customers: "They keep it, or bring it back to any store.", team: Returns are taken back at the counter. }
+
+      # ---- technical outcomes: whoever is on call, minute by minute -----------------------------------
+      on-call-for-checkout:
+        artifact: member@1.0.0
+        config: { people: [staff_5e19c4a08d72b3f6] }
+      checkout-on-call:
+        artifact: decisions@1.0.0
+        when: [on-call-for-checkout]
+        config: { about: [technical/checkout-in-time, technical/orders-go-through] }
+
+      checkout-in-time:
+        artifact: promise@1.0.0
+        config: { order: 10, title: Checkout answers within a second, team: Checkout, by: "Checkout, on call", app: hartwell, of: ecommerce/online-checkout, within: 1000, target: 99.9, serves: [finish-order], before: { answers: 410000, missed: 197 }, outside: { watched: { url: "http://appd.localhost:8787/hartwell/_steer", auth: signed } } }
+      orders-go-through:
+        artifact: promise@1.0.0
+        config: { order: 20, title: Orders go through, team: Payments, by: "Checkout, on call", app: hartwell, of: ecommerce/online-checkout, target: 99.95, serves: [finish-order], before: { answers: 410000, missed: 82 }, outside: { watched: { url: "http://appd.localhost:8787/hartwell/_steer", auth: signed } } }
+      bag-in-time:
+        artifact: promise@1.0.0
+        config: { order: 30, title: The bag answers within a second, team: Cart, by: "Cart, on call", app: hartwell, of: ecommerce/cart, within: 1000, target: 99.5, serves: [finish-order], before: { answers: 1200000, missed: 2100 } }
+      pages-in-time:
+        artifact: promise@1.0.0
+        config: { order: 40, title: Pages are there within a second, team: Design system, by: "Design system, on call", app: hartwell, of: ecommerce/shop, within: 1000, target: 99.5, serves: [finish-order, no-rush, same-day], before: { answers: 5600000, missed: 11200 } }
+      pickup-in-time:
+        artifact: promise@1.0.0
+        config: { order: 50, title: The store answers within a second, team: Pickup, by: "Pickup, on call", app: hartwell, of: [store-001/store-pickup, store-001/store-fulfillment], within: 1000, target: 99, serves: [same-day], before: { answers: 38000, missed: 171 } }
+      next-job-in-time:
+        artifact: promise@1.0.0
+        config: { order: 60, title: The next job shows within a second, team: Work, by: "Work, on call", app: distribution, of: [reno/work, columbus/work], within: 1000, target: 99.5, serves: [next-job, keep-up, in-its-place], before: { answers: 960000, missed: 1824 } }
+      offline-work-arrives:
+        artifact: promise@1.0.0
+        config: { order: 70, title: Offline work arrives within 5 minutes, team: Work, by: "Work, on call", app: distribution, of: [reno/work, columbus/work], late: 300000, target: 99, serves: [next-job, keep-up], before: { answers: 22000, missed: 143 } }
+      receiving-in-time:
+        artifact: promise@1.0.0
+        config: { order: 80, title: A pallet is booked in within a second, team: Inbound, by: "Inbound, on call", app: distribution, of: [reno/receiving, columbus/receiving], within: 1000, target: 99.5, serves: [dock-clear], before: { answers: 61000, missed: 146 } }
+      loading-in-time:
+        artifact: promise@1.0.0
+        config: { order: 90, title: Loading a truck never waits, team: Transport, by: "Transport, on call", app: distribution, of: [reno/loading, columbus/loading], within: 1000, target: 99.9, serves: [on-promise], before: { answers: 44000, missed: 13 } }

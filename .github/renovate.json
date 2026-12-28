@@ -1,0 +1,12 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits"],
+  "schedule": ["before 6am on monday"],
+  "packageRules": [
+    {"description": "Every minor, patch and digest update in one pull request a week.", "matchUpdateTypes": ["minor", "patch", "digest"], "groupName": "all non-major dependencies", "groupSlug": "all-non-major"},
+    {"matchUpdateTypes": ["major"], "dependencyDashboardApproval": true},
+    {"matchManagers": ["github-actions"], "matchUpdateTypes": ["major"], "groupName": "GitHub Actions (major)"},
+    {"description": "appd has a change to workerd, made for one version of it: a new one takes a person, who brings the change along (AGENTS.md, `framework/relay/`).", "matchPackageNames": ["workerd", "@cloudflare/workers-types", "cloudflare/workerd"], "groupName": "workerd", "groupSlug": "workerd", "dependencyDashboardApproval": true, "automerge": false},
+    {"description": "What an example shows is a person's to look at.", "matchFileNames": ["examples/**"], "groupName": "the examples' dependencies", "groupSlug": "examples"}
+  ]
+}

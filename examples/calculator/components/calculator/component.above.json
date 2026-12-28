@@ -1,0 +1,16 @@
+{
+  "name": "calculator",
+  "version": "1.1.0",
+  "embed": true,
+  "build": { "features": ["above"] },
+  "requires": { "calculator.ui": "^1.0.0" },
+  "activate": "Screens",
+  "claims": { "calculator.ui": { "screen": ["keys"] } },
+  "entities": { "calculation": { "class": "Calculation", "schema": 1, "copy": true, "begin": true } },
+  "routes": [
+    { "method": "POST", "path": "/keys", "entrypoint": "Press" },
+    { "method": "POST", "path": "/history/:id", "entrypoint": "Use" },
+    { "method": "DELETE", "path": "/history/:id", "entrypoint": "Forget" },
+    { "method": "DELETE", "path": "/history", "entrypoint": "ForgetAll" }
+  ]
+}

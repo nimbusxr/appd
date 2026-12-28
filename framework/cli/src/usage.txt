@@ -1,0 +1,92 @@
+usage: appd <command>
+
+  dev [<composition.yaml>] [--as <app>] [--port <n>] [--fresh] [--data <dir>] [--secrets <file>] [--authority <file>] [--threads <n>]
+                                                  run the application in this folder while you write it: builds the components and web apps below
+                                                  it, runs a host with them as the composition says (the one in this folder, unless named), and
+                                                  brings it up to date whenever you save a file. Leave the versions as they are meanwhile
+  serve [<path>...] [--port <n>] [--fresh] [--data <dir>] [--no-publish] [--secrets <file>] [--authority <file>] [--threads <n>]
+                                                  run the host, and publish what appd comes with, and the components and web apps that it
+                                                  builds from what is at these paths ("apps/*/components")
+                                                  --port: where it listens, instead of at 8787 or where APPD_URL says; it is managed one
+                                                  port below. The other commands find it there where APPD_URL says so
+                                                  --authority: who vouches for the systems outside that a composition says `tls: own` of: a
+                                                  file with the certificates of your own authorities (PEM), or several, with commas
+                                                  --threads: how many of this machine's cores it uses (four, or as many as APPD_THREADS says)
+  build <path>...                                 build components into .appd/artifacts
+  publish <path>... [--built] [--key <file>] [--only <a,b>]
+                                                  build components and publish them to the running host, signed with a team's key: the one
+                                                  given, or the one in APPD_KEY; --built: publish what was built before, as it is. What appd comes
+                                                  with has a name instead of a path: `appd publish shell`
+  keygen <file>                                   make a key pair for a team, an operator or a node, and print its public half
+  trust <app> --key <operator file> --team <name>=<key file or public key> ... [--version <n>]
+                                                  say which teams the application trusts; from then on it runs only what they signed
+  token [--minutes <n>] [--look-only] [--app <app>]
+                                                  a token for what cannot sign, good for a quarter of an hour, or as long as given and an hour at
+                                                  most; --look-only: it changes nothing; --app: only for this application
+  asked [<app>]                                   what was asked of the management API: of an application, or of the host
+  enrol <app> <node> (--key <public key> | --node <edge host url>) --scopes <a,b> [--offline-for <8s|30m|12h|7d>]
+                                                  register a device: let it hold those scopes' components and data. It goes on by itself for
+                                                  seven days, or as long as given, after it last reached the origin; then it locks until it has
+  unenrol <app> <node> [--by <who>]               remove a device (lost, or sold): it is given nothing any more, and when it next connects it
+                                                  deletes what it had. What was done on it and not sent yet is kept for a person to look at
+  secret (<name> <value> | --from <file>)         keep a secret at the origin, for configurations that name it; --from: each in a
+                                                  JSON file of them, { "<name>": "<value>" }
+  counts <app> [--minutes <n>] [--step <minutes>]
+                                                  what its components counted (an hour, unless said), by version and by what is split
+  times <app> [--within <ms>] [--minutes <n>] [--step <minutes>]
+                                                  how long its components' answers took (an hour, unless said): how many in all and
+                                                  within each step of time, by version, address, region and by what is split
+  let-in <app> <name> --component <app/scope/component> [--key <its host's public key>] [--look <a/b,a/*>] [--steer <a/b>] [--nodes <a,b>]
+                                                  let a component of another application look at releases here, and steer them, and
+                                                  see the devices enrolled for these scopes: when each was last heard, and whether it
+                                                  has what runs now
+  shut-out <app> <name>                           and no longer
+  steerers <app>                                  who is let in
+  claims <app> [--again (<claim id> | --component <[scope/]name>)]
+                                                  what was done at a node while it was cut off and could not be applied here; --again: carry one
+                                                  of them out after all, or everything that this component broke down over, now that it is
+                                                  repaired: once, as whoever made it, in the order they were made
+  settle <app> <claim id> [--by <who>]            say a claim has been dealt with: it stays on record and is no longer waiting
+  withdraw <app> (--subject <account> | --node <device's key>) [--by <who>]
+                                                  withdraw the passes of an account, or of a lost device
+  apply [<composition.yaml|json>] [--as <app>] [--stop <a,b>] [--force] [--json]
+                                                  make an application what its composition says (the one in this folder, unless named), and touch
+                                                  only what is different; --as: call it something else than the composition does. A change by
+                                                  which a component that runs now would stop is refused, and says why; --stop: these may, and
+                                                  wait until what they require is there; --force: though a version cannot read every record
+                                                  that may be stored: one that it cannot read then answers with an error, and all others work
+  composition <composition.yaml>                  print it as the management API takes it, with its short forms written out
+  install <app> <scope> <name@version> [--as <name>] [--config <json>] [--percent <n>] [--subjects <a,b>] [--stop <a,b>] [--force] [--json]
+                                                  add a published component to a scope of a running application; --as: under another name;
+                                                  --percent, --subjects: only for so many in a hundred of the people who use it, and for these;
+                                                  --stop and --force, here and wherever another version is named: as for apply;
+                                                  --json, here and wherever it can be said: what the host answered, as it is
+  replace <app> <scope> <name> <version> [--config <json>] [--stop <a,b>] [--force] [--json]
+                                                  another version of it; what is not said of it stays as it is
+  remove <app> <scope> <name> [--force] [--json]
+                                                  take a component out, and with it all it added; what requires it stops, and waits; --force:
+                                                  without waiting for what it has still to finish
+  variant <app> <scope> <name> <variant> <name@version> [--percent <n>] [--subjects <a,b>] [--config <json>] [--stop <a,b>] [--force] [--json]
+                                                  run another version beside a component, for part of the traffic
+  promote <app> <scope> <name> <variant> [--stop <a,b>] [--json]
+                                                  make that variant the component
+  unvariant <app> <scope> <name> <variant> [--json]
+                                                  take it away again
+  assignment <app> [--subject <id>]               which variant of each split component a subject gets
+  status <app>                                    what runs, what does not and why, and what happened last
+  structure <app>                                 what it is made of now, whatever happened before, with a fingerprint to compare
+  artifacts                                       what is published on this host
+  embeds <app> [components | enrolled | own | <node>] [--json]
+                                                  what is embedded where: where each component is embedded, the nodes the operator
+                                                  enrolled and the people's own that asked, what a node of each holds, and what it
+                                                  cannot do while it is cut off; with a word or a node's name, every component
+  carry <app> <file>                              write what of an application somebody's own device is given into a file, for an app that
+                                                  brings it along and does everything by itself
+  wiring <app> [<scope> [<component>]] [--waiting] [--json]
+                                                  how the components hook into each other: what each uses and from whom, what it
+                                                  put in whose table, what it owns, what it serves; --waiting: only what is not
+                                                  there yet, and what it waits for
+
+The host is at {url} (set APPD_URL to change it, for `appd serve` too), and is managed one port below, unless APPD_ADMIN_URL
+says where. What it has is in the folder `.appd` where it was started, or where --data says, and so are what was built and the key it
+is managed with: run the other commands there, or anywhere below, or name the file of an operator's or a team's key in APPD_KEY.

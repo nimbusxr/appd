@@ -1,0 +1,25 @@
+---
+// Two people ask the same record at the same moment, and it does one after the other.
+const ways = { a: 'M90 84V124H186V156', b: 'M310 84V124H214V156' };
+---
+<svg id="one-at-a-time" viewBox="0 0 400 236" role="img" aria-label="Ada and Ben ask for the last one at the same moment. The record takes one after the other: Ada gets it, and Ben is told that it is gone.">
+	<path class="thin" d={ways.a} data-way="a" /><path class="thin" d={ways.b} data-way="b" />
+	{[[90, 'Ada'], [310, 'Ben']].map(([x, name]) => <g transform={`translate(${x},0)`}><rect class="card" x="-26" y="34" width="52" height="50" /><circle class="somebody" cy="53" r="8.5" /><path class="somebody" d="M-15 84c0-12 6-17 15-17s15 5 15 17z" /><text y="24" text-anchor="middle">{name}</text></g>)}
+	<rect class="does" x="112" y="156" width="176" height="66" /><text class="on ink" x="200" y="183" text-anchor="middle">1 left</text><text class="on ink q" x="200" y="205" text-anchor="middle" data-does>does what Ada asks</text>
+	<text class="q" x="78" y="112" text-anchor="end" data-a></text><text class="q" x="322" y="112" data-b></text>
+	<rect class="dot" x="-6" y="-6" width="12" height="12" data-dot="a" /><rect class="dot" x="-6" y="-6" width="12" height="12" data-dot="b" />
+</svg>
+<script>
+	const root = document.getElementById('one-at-a-time')!, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const one = <T extends Element>(q: string) => root.querySelector<T>(q)!, said = root.querySelectorAll('text.on')[0];
+	const put = (which: string, far: number) => { const way = one<SVGPathElement>(`[data-way="${which}"]`), p = way.getPointAtLength(way.getTotalLength() * Math.max(0, Math.min(1, far))); one(`[data-dot="${which}"]`).setAttribute('transform', `translate(${p.x},${p.y})`); };
+	const go = (t: number) => {
+		const s = still ? 6.5 : (t / 1000) % 8;
+		put('a', s < 3 ? s / 1.4 : 1 - (s - 3) / 1.2); put('b', s < 4.6 ? Math.min(s / 1.4, 0.93) : 1 - (s - 4.6) / 1.2);
+		said.textContent = s < 2.9 ? '1 left' : 'none left';
+		one('[data-does]').textContent = s < 1.4 ? 'waits' : s < 2.9 ? 'does what Ada asks' : s < 4.5 ? 'does what Ben asks' : 'waits';
+		one('[data-a]').textContent = s > 4.1 ? 'has it' : ''; one('[data-b]').textContent = s > 5.7 ? 'is told' : '';
+		if (!still) requestAnimationFrame(go);
+	};
+	requestAnimationFrame(go);
+</script>

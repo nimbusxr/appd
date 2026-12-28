@@ -1,0 +1,86 @@
+# A small Kafka that is only there to be broken: two brokers, and what they are reached through (Toxiproxy), for the scenarios of the console (features/examples/kafka).
+# A run of axx starts it for those that are tagged `@kafka`, and takes it away afterwards. By hand: `docker compose up --wait` here, `docker compose down` when done.
+# With the profile `events` there is Kafka Connect as well, with our connector (examples/kafka/connector): a run against the cloud has it, whose bucket there is to read.
+#
+# Kafka tells everybody where its brokers are, and gives another address to whoever came another way in. So there is a way in for each thing that goes wrong, by its name, to
+# both brokers, at kafka.localhost:19301 to 19310 for broker 1, and 19311 to 19320 for broker 2 (ways.json). 19292 and 19293 lead to the brokers themselves.
+name: appd-kafka-acceptance
+
+x-broker: &broker
+  image: apache/kafka-native:4.4.0
+  mem_limit: 350m
+  healthcheck: { test: ["CMD", "nc", "-z", "localhost", "9092"], interval: 1m, start_period: 2m, start_interval: 500ms }
+x-environment: &environment
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: INSIDE
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INSIDE:PLAINTEXT,CONTROLLER:PLAINTEXT,DIRECT:PLAINTEXT,SLOW:PLAINTEXT,TORN:PLAINTEXT,HANGS:PLAINTEXT,GONE:PLAINTEXT,BACK:PLAINTEXT,HALF:PLAINTEXT,SEEN:PLAINTEXT,SCREENGONE:PLAINTEXT,SCREENAWAY:PLAINTEXT,SCREENHALF:PLAINTEXT
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker-1:9093
+  CLUSTER_ID: 4kXw9sBqTn2mLr6Yd1CeZg
+  KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 4
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 2
+  KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 4
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+  KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "true"
+  KAFKA_SUPER_USERS: User:ANONYMOUS
+  KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE: 4194304
+  KAFKA_OPTS: -Xmx160m
+  # (`auto.create.topics.enable` is as Kafka has it, on: whoever only looks may not make a topic.)
+
+services:
+  broker-1:
+    <<: *broker
+    ports: ["127.0.0.1:19292:19292"]
+    environment:
+      <<: *environment
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INSIDE://:9092,CONTROLLER://:9093,DIRECT://:19292,SLOW://:9301,TORN://:9302,HANGS://:9303,GONE://:9304,BACK://:9305,HALF://:9306,SEEN://:9307,SCREENGONE://:9308,SCREENAWAY://:9309,SCREENHALF://:9310
+      KAFKA_ADVERTISED_LISTENERS: INSIDE://broker-1:9092,DIRECT://kafka.localhost:19292,SLOW://kafka.localhost:19301,TORN://kafka.localhost:19302,HANGS://kafka.localhost:19303,GONE://kafka.localhost:19304,BACK://kafka.localhost:19305,HALF://kafka.localhost:19306,SEEN://kafka.localhost:19307,SCREENGONE://kafka.localhost:19308,SCREENAWAY://kafka.localhost:19309,SCREENHALF://kafka.localhost:19310
+  broker-2:
+    <<: *broker
+    ports: ["127.0.0.1:19293:19293"]
+    environment:
+      <<: *environment
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker
+      KAFKA_LISTENERS: INSIDE://:9092,DIRECT://:19293,SLOW://:9301,TORN://:9302,HANGS://:9303,GONE://:9304,BACK://:9305,HALF://:9306,SEEN://:9307,SCREENGONE://:9308,SCREENAWAY://:9309,SCREENHALF://:9310
+      KAFKA_ADVERTISED_LISTENERS: INSIDE://broker-2:9092,DIRECT://kafka.localhost:19293,SLOW://kafka.localhost:19311,TORN://kafka.localhost:19312,HANGS://kafka.localhost:19313,GONE://kafka.localhost:19314,BACK://kafka.localhost:19315,HALF://kafka.localhost:19316,SEEN://kafka.localhost:19317,SCREENGONE://kafka.localhost:19318,SCREENAWAY://kafka.localhost:19319,SCREENHALF://kafka.localhost:19320
+  ways:
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    command: [-host=0.0.0.0, -config=/ways.json]
+    volumes: ["./ways.json:/ways.json:ro"]
+    ports: ["127.0.0.1:8475:8474", "127.0.0.1:19301-19310:19301-19310", "127.0.0.1:19311-19320:19311-19320"]
+    depends_on: { broker-1: { condition: service_healthy }, broker-2: { condition: service_healthy } }
+  connect:
+    profiles: [events]
+    build: ../../examples/kafka/connector
+    image: appd-kafka-connect
+    mem_limit: 500m
+    init: true
+    command: [/opt/kafka/bin/connect-distributed.sh, /connect.properties]
+    environment: { KAFKA_HEAP_OPTS: -Xmx160m }
+    configs: [{ source: connect, target: /connect.properties }]
+    ports: ["127.0.0.1:18085:8083"]
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8083/connectors"], interval: 1m, start_period: 2m, start_interval: 1s }
+    depends_on: { broker-1: { condition: service_healthy }, broker-2: { condition: service_healthy } }
+
+configs:
+  connect:
+    content: |
+      bootstrap.servers=broker-1:9092,broker-2:9092
+      group.id=connect
+      plugin.path=/plugins
+      plugin.discovery=service_load
+      key.converter=org.apache.kafka.connect.storage.StringConverter
+      value.converter=org.apache.kafka.connect.storage.StringConverter
+      config.storage.topic=connect-configs
+      offset.storage.topic=connect-offsets
+      status.storage.topic=connect-status
+      config.storage.replication.factor=2
+      offset.storage.replication.factor=2
+      offset.storage.partitions=4
+      status.storage.replication.factor=2
+      rest.advertised.host.name=connect

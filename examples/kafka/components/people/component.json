@@ -1,0 +1,11 @@
+{
+  "name": "kafka-people",
+  "version": "1.0.0",
+  "provides": { "identity": { "version": "1.0.0", "entrypoint": "Identity" } },
+  "entities": { "session": { "schema": 1, "keep": "30d" }, "guesses": { "schema": 1, "keep": "1h" } },
+  "routes": [
+    { "method": "POST", "path": "/sessions", "entrypoint": "SignIn", "open": true },
+    { "method": "DELETE", "path": "/sessions/current", "entrypoint": "SignOut", "open": true },
+    { "method": "GET", "path": "/account", "entrypoint": "Me" }
+  ]
+}

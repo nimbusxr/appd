@@ -1,0 +1,86 @@
+# Contributing to appd
+
+Thanks for having a look. appd is in beta and changes quickly, so please talk to us before you put days into something.
+
+## Setup
+
+Install [mise](https://mise.jdx.dev), then from the repository root:
+
+```sh
+mise install          # Node, Rust, Go, Java, Gradle and Zig, at the versions the repository pins
+npm install
+lefthook install      # looks for secrets before each commit
+mise run test         # everything that needs no server; what is for Flutter and React Native only where they are there
+```
+
+What each folder is, and how to run it, is in [docs/inside.md](docs/inside.md). The scenarios need
+[axx](https://axx.nimbusxr.us), and a cloud on your machine needs Docker: [acceptance/README.md](acceptance/README.md).
+
+## Making a change
+
+1. **Open an issue first** for anything bigger than a bug fix, so we can agree on the approach. A change to what others
+   build on (a manifest, a composition, the building blocks' schema, an SDK, the `appd` command, what is stored) needs a
+   decision record in [`docs/adrs/`](docs/adrs/README.md).
+2. **appd knows no domain.** Nothing in `framework/`, `sdk/` or `starters/` has a word for a customer, a role, a kind of
+   device or a place, nor names a file of `examples/` or `acceptance/`. `mise run test` fails where something does.
+3. **It has to hold with no connection too.** Whatever you add, say what becomes of it on a device that is cut off.
+4. **A promise is a scenario.** What appd promises is shown in `acceptance/features/`, black-box, with components that know
+   no example. `docs/` claims nothing that no scenario shows.
+5. **Generated files are committed and checked.** `mise run bindings` after a change to a Rust type the host sees,
+   `mise run types` after one to the building blocks' schema.
+6. **Conventional commits.** Pull requests are squash-merged and the title becomes the commit message, e.g.
+   `feat(sdk-go): …` or `fix(edge): …`. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
+   `chore`; add `!` for breaking changes.
+
+[AGENTS.md](AGENTS.md) has the rest of the rules, by what you touch, with the test to run after each.
+
+## Coding style
+
+| Language | Style | What checks it |
+| --- | --- | --- |
+| Rust | As the code around it, and no warnings of the compiler | `mise run test` |
+| TypeScript | Strict, with no `any` that is not needed | `mise run check`, and `mise run test` |
+| Go | gofmt | Your editor |
+| Feature files | The one layout `axx fmt` writes | `axx fmt`, before `axx run` |
+| Every other file | [`.editorconfig`](.editorconfig) | Your editor |
+
+## Developer Certificate of Origin
+
+Every commit must be signed off (`git commit -s`), certifying the
+[Developer Certificate of Origin](https://developercertificate.org/). This applies equally to changes written with AI
+assistance: a human contributor reviews the change and signs off, and the PR template asks you to tick "AI-assisted" when
+it applies.
+
+## Releases
+
+Releases are automated with release-please: merged conventional commits accumulate in a release PR, and merging that PR tags
+the version. While appd is `0.x`, breaking changes bump the minor version.
+
+**appd leads.** Its versions count: `0.1.0`, `0.1.1`, `0.2.0`. An SDK or a starter takes appd's major and minor, and then the
+day and which release of that day it is: `0.1.2026122701`. So a version says which appd it is for, and its third number is
+none to match. When appd moves to another minor, the same release PR releases all of them for it. A `feat` or `fix` releases
+the parts whose files it changes. `.github/release-please` holds the plugin that gives release-please these versions, with
+its tests.
+
+**A release of appd** is built, tried and published by `release.yml`: a download for each system, `install.sh`, checksums and an
+attestation on the release, a formula in `nimbusxr/homebrew-tap`, and `ghcr.io/nimbusxr/appd`. Every release begins as a
+pre-release. appd's own stops being one when it was installed from GitHub as anybody does it; those of the SDKs and the starters
+stay one.
+
+**By hand**, which is how it is done while `main` is one commit: Actions, `release`, "Run workflow" on `main` with the version that
+comes next, `0.1.0`, or a pre-release of it, `0.1.0-rc.1`. It builds everything, installs each download on a machine that built
+nothing, and runs an application there and on the image. Then it waits until somebody approves for the environment `release`, and only after that
+is anything public. Leave `main` as it is until then: the tag goes to the commit the run began with. Afterwards write the version
+into `.release-please-manifest.json`, or the next one is refused.
+
+`node framework/cli/release.mjs archive out --version 0.0.1` makes the download for your machine, and with `rest` in the place of
+`archive` what goes beside it. Then `sh framework/cli/tried.sh out` tries it, and `sh framework/cli/tried.sh out <image>`
+tries it with a server that runs this image.
+
+With `APPD_SIGNS` set to `true`, and Apple's five secrets in an environment `apple`, the downloads for a Mac are signed and shown to
+Apple. Without them the run says so, and Homebrew and the script install them all the same. The image has our workerd in it, which
+`workerd.yml` builds, in an hour and a half, or takes from an earlier run of it that built the same. Run it with `publish` when our change to workerd or its version changed, before the release.
+
+release-please is on where the `APPD_PUBLISH` repository variable is `true`. Every run of `release.yml` that is neither its nor one with a
+version is a dry run, which builds and tries all of it. So is each push to main, where something was changed
+that is in a download or in the image (`.github/ci/needed.sh`).

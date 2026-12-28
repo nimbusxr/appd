@@ -1,0 +1,58 @@
+# The console for Kafka (examples/kafka), for the small Kafka that the scenarios break (compose.yaml): each way in is a cluster of its own here, so that what goes wrong for one scenario does so for no other.
+application: level
+
+compositions:
+  main:
+    components:
+      cluster:
+        artifact: kafka-cluster@1.0.0
+        config:
+          clusters:
+            direct: { title: As it is }
+            slow: { title: Slow }
+            torn: { title: Cut off in the middle of an answer }
+            hangs: { title: Says nothing any more }
+            gone: { title: A broker is gone }
+            back: { title: A broker is gone and comes back }
+            half: { title: A broker says nothing more while something is changed }
+            seen: { title: All of it is gone }
+            # The same for whoever looks at a screen.
+            screen-gone: { title: A broker is gone }
+            screen-away: { title: All of it is gone }
+            screen-half: { title: A broker says nothing more }
+          outside:
+            direct: &direct { tcp: ["kafka.localhost:19292", "kafka.localhost:19293"], hosts: ["kafka.localhost:19292", "kafka.localhost:19293"] }
+            slow: &slow { tcp: ["kafka.localhost:19301", "kafka.localhost:19311"], hosts: ["kafka.localhost:19301", "kafka.localhost:19311"] }
+            torn: &torn { tcp: ["kafka.localhost:19302", "kafka.localhost:19312"], hosts: ["kafka.localhost:19302", "kafka.localhost:19312"] }
+            hangs: &hangs { tcp: ["kafka.localhost:19303", "kafka.localhost:19313"], hosts: ["kafka.localhost:19303", "kafka.localhost:19313"] }
+            gone: &gone { tcp: ["kafka.localhost:19304", "kafka.localhost:19314"], hosts: ["kafka.localhost:19304", "kafka.localhost:19314"] }
+            back: &back { tcp: ["kafka.localhost:19305", "kafka.localhost:19315"], hosts: ["kafka.localhost:19305", "kafka.localhost:19315"] }
+            half: &half { tcp: ["kafka.localhost:19306", "kafka.localhost:19316"], hosts: ["kafka.localhost:19306", "kafka.localhost:19316"] }
+            seen: &seen { tcp: ["kafka.localhost:19307", "kafka.localhost:19317"], hosts: ["kafka.localhost:19307", "kafka.localhost:19317"] }
+            screen-gone: &screen-gone { tcp: ["kafka.localhost:19308", "kafka.localhost:19318"], hosts: ["kafka.localhost:19308", "kafka.localhost:19318"] }
+            screen-away: &screen-away { tcp: ["kafka.localhost:19309", "kafka.localhost:19319"], hosts: ["kafka.localhost:19309", "kafka.localhost:19319"] }
+            screen-half: &screen-half { tcp: ["kafka.localhost:19310", "kafka.localhost:19320"], hosts: ["kafka.localhost:19310", "kafka.localhost:19320"] }
+      changes: kafka-changes@1.0.0
+      team-stays:
+        artifact: kafka-protects@1.0.0
+        config: { what: [topics.delete, topics.empty], on: ["kept.*"], team: Records, says: Topics of the records team are emptied and deleted by the records team only }
+      brokers: kafka-brokers@1.0.0
+      topics: kafka-topics@1.0.0
+      groups: kafka-groups@1.0.0
+      watch: kafka-watch@1.0.0
+      where: kafka-where@1.0.0
+      failed: { artifact: kafka-failed@1.0.0, config: { topics: ["*.dlt"], headers: { why: [error], topic: [original-topic] } } }
+      messages:
+        artifact: kafka-messages@1.0.0
+        limits: { steps: 20000, memory: 256 }
+        config: { outside: { direct: *direct, slow: *slow, torn: *torn, hangs: *hangs, gone: *gone, back: *back, half: *half, seen: *seen, screen-gone: *screen-gone, screen-away: *screen-away, screen-half: *screen-half } }
+
+      # What somebody looks at.
+      console: { artifact: shell@1.0.0, web: kafka-web@1.0.0, config: { brand: Level, home: clusters } }
+      clusters-screen: kafka-clusters-screen@1.0.0
+      attention-screen: kafka-attention-screen@1.0.0
+      topics-screen: kafka-topics-screen@1.0.0
+      messages-screen: kafka-messages-screen@1.0.0
+      groups-screen: kafka-groups-screen@1.0.0
+      failed-screen: kafka-failed-screen@1.0.0
+      changes-screen: kafka-changes-screen@1.0.0

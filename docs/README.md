@@ -1,0 +1,70 @@
+# The website, and our notes
+
+**The website** is for people who build an application with appd, and for those who run one: `src/content/docs/`, in Astro
+Starlight, laid out as the docs of axx are. They know neither our decisions nor our history, so a page names no
+ADR, and its sample is a library with books and loans.
+
+```sh
+cd docs
+npm ci                      # once
+npm run dev                 # the site on http://localhost:4321, as it is written
+npm run build               # into dist/; it fails where a link leads nowhere
+npm test                    # builds it, and checks that every page can be found, that a scenario shows each thing the page on
+                            # security says appd does, and that nothing is loaded from anywhere else. Part of `mise run test`
+npm run check:commands      # follows the tutorial and each guide word for word, from an empty folder and with what is committed:
+                            # a minute or two, and it installs packages as a reader does
+npm run check:commands -- --in <folder> guides/records   # one guide only: some seconds, once the tutorial was followed in that folder
+npm run check:commands -- guides/servers                 # the one that starts containers, which is followed only when it is named
+APPD_SIMULATOR=<id of an iPhone that runs> ANDROID_SERIAL=<an emulator, as adb lists it> npm run check:commands -- tutorials/screens   # what is for the phones as well (what is for Flutter it does wherever there is one, and what is for React Native where this checkout has it)
+```
+
+| | |
+|---|---|
+| `src/content/docs/tutorials/`, `guides/`, `explanations/` | Written by hand. The code and the output in the tutorial and the guides are what `check:commands` ran. A guide begins where the tutorial ends, and says what changes in a file as a `diff`. Other pages show pieces of the tutorial (`src/lib/fences.mjs`) |
+| `index.mdx` | The front page. It speaks of appd and names no single kind of application as what it is for. Its drawings are in `src/components/front/`, how it is laid out in `src/styles/front.css` |
+| `references/` | Made by `scripts/gen.mjs` out of the source: what `appd` prints about itself, and the comments in `framework/engine/src/types.rs` and in the SDKs for Rust, Go, Kotlin and the web. Correct it there |
+
+**How it looks** follows from the logo (`src/components/Mark.astro`, `public/favicon.svg`): its dark, its gray and its blue, flat blocks, and one thin gap between them. The colors are in
+`src/styles/custom.css`, light and dark, and what is drawn is put together from the blocks in `src/lib/blocks.ts`. Blue is what comes, goes or changes, or can be pressed. The
+typefaces are Instrument Sans and DM Mono, both under the Open Font License, in `src/fonts/`. `public/og.png` is what a shared link shows, with the front page's first words in it: whoever changes these
+makes it again.
+
+**Its videos** are made by running what they show: `acceptance/demos/`, `mise run video <name>` (`acceptance/README.md` says what that needs). None is in git. A page names its video at
+its top (`video:`, with what it shows in words), and `src/components/Video.astro` draws it from `<name>.mp4` and `.jpg` at https://videos.appd.nimbusxr.us ([ADR 145](adrs/0145-the-videos-have-an-address-of-their-own-that-never-costs-more.md)), and its captions from `/videos/<name>.vtt` at the site's own. All three lie in a bucket of their own, so that putting the site there never removes them. Each
+is 3840 by 2160, and begins with the logo: the blue cube falls into its place, and then comes the title. The logo is in the recording already, and its first picture is what a page shows before somebody presses play. Out of what
+the task leaves in `acceptance/.axx/demo/<name>/`, these three are made with
+
+```sh
+mkdir -p web
+ffmpeg -i <name>.mp4 -map 0:v -map 0:a -map_chapters -1 -vf fps=30 -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart web/<name>.mp4
+ffmpeg -i web/<name>.mp4 -frames:v 1 -q:v 3 web/<name>.jpg
+ffmpeg -i <name>.srt web/<name>.vtt
+```
+
+and put there, by somebody who may, with
+
+```sh
+aws s3 cp web/ s3://nimbusxr-appd-videos/videos/ --recursive --exclude '*' --include '<name>.*' --cache-control 'public, max-age=600, s-maxage=86400'
+aws cloudfront create-invalidation --distribution-id <the videos'> --paths '/<name>.*'
+aws cloudfront create-invalidation --distribution-id <the site's> --paths '/videos/<name>.vtt'
+```
+
+Then `src/videos.json` gets something new for that name, which is what its address ends in: a browser that kept the recording before asks for this one. Out of the files, it is `cat web/<name>.* | shasum -a 256 | cut -c1-10`.
+
+**The film** at the top of the front page is no recording of an application: it was made elsewhere, and only what was made out of it for the web is there, as `launch.mp4` (4K), `launch-small.mp4` (for narrow screens), `launch.jpg` and
+`launch.vtt`. The README's picture of it is `.github/film.jpg`.
+
+**Where it is**: https://appd.nimbusxr.us, an S3 bucket behind CloudFront ([ADR 142](adrs/0142-the-website-and-its-videos-are-two-buckets-behind-one-address.md)). `.github/workflows/docs.yml` builds it from `main` and puts it there with `scripts/deploy.sh`;
+`cloudfront/router.js` is what CloudFront does with an address (the page, its Markdown for whoever asks for that, or where it moved), and `cloudfront/router_test.mjs` tries it.
+
+**Our notes** are for those who work on appd. What a page of the site says is not said here again.
+
+| | |
+|---|---|
+| [`inside.md`](inside.md) | What is where in this repository, how to run it, and how each part does what it does |
+| [`adrs/`](adrs/README.md) | The decisions, one file each, in the order they were made |
+| [`durable-objects.md`](durable-objects.md) | What is recommended for durable objects, what appd does of it and which test holds that, and where it does something else |
+| [`on-workerd.md`](on-workerd.md) | What appd does itself although workerd has a way of its own: what goes, what waits for workerd, and what stays and why |
+| [`deploying.md`](deploying.md) | How appd is put on servers, in a cloud and in a building |
+| [`limitations.md`](limitations.md) | Which properties are shown and how, and the details behind [what appd does not do yet](src/content/docs/explanations/limits.md) |
+| [`findings.md`](findings.md) | What was learned about workerd, and what came of the twenty experiments all of this began with |

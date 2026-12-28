@@ -1,0 +1,13 @@
+{
+  "name": "cloakroom",
+  "version": "2.0.0",
+  "embed": true,
+  "entities": {
+    "hook": { "schema": 2, "copy": true },
+    "box": { "schema": 1, "copy": true, "keep": "3s" }
+  },
+  "routes": [
+    { "method": "GET", "path": "/cloakroom/:kind/:id", "entrypoint": "Look" },
+    { "method": "PUT", "path": "/cloakroom/:kind/:id/:thing", "entrypoint": "Leave" }
+  ]
+}

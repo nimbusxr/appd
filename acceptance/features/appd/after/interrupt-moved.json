@@ -1,0 +1,11 @@
+{
+  "method": "POST",
+  "path": "/after-moved/main/rows/a/tip",
+  "headers": {
+    "idempotency-key": "after-moved-1"
+  },
+  "body": {
+    "of": 6,
+    "ms": 1500
+  }
+}

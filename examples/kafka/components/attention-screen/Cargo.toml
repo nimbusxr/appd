@@ -1,0 +1,12 @@
+[package]
+name = "kafka-attention-screen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+appd = { workspace = true }
+kafka-pieces = { path = "../../pieces" }

@@ -1,0 +1,7 @@
+{
+  "name": "kafka-changes-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "changes": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/changes", "cluster/change"] } }
+}

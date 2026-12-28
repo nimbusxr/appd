@@ -1,0 +1,6 @@
+{
+  "name": "holder",
+  "version": "1.0.0",
+  "embed": true,
+  "provides": { "identity": { "version": "1.0.0", "entrypoint": "Who" } }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "inventory-ui",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": {
+    "shop.ui": "^1.0.0",
+    "inventory": "^1.0.0",
+    "catalog": "^1.1.0"
+  },
+  "optional": {
+    "look.ui": "*"
+  },
+  "activate": "Face"
+}

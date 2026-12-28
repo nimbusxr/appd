@@ -1,0 +1,379 @@
+# A Kafka cluster on this machine that looks like one somebody works with: `docker compose up -d --wait` here, `docker compose down` when done.
+#
+# Three brokers, at 127.0.0.1:19092 to 19094. At 19095 to 19097 are the same three for whoever signs in, over an encrypted connection: as `console`, with a made-up
+# password that is in this file, and with a certificate of a made-up authority (keys/). `seed` makes the topics and fills them, once. What runs on afterwards is what makes it look alive:
+# `shop` writes new orders, payments and page views, and the groups read: some keep up, one is too slow, one waits for a member that does not
+# come, one is stopped.
+#
+# A Schema Registry is at 127.0.0.1:18081 and Kafka Connect at 127.0.0.1:18083, with subjects, messages written by them, and connectors: one runs, one is paused, and one's
+# task has failed over a message that is no JSON (`contracts` says all of it).
+name: kafka-example
+
+# (Kafka itself is the native build, which needs a third of the memory. Its tools need Java. What a broker reads and writes stays in memory for as long as nobody else needs
+# that, which is what `mem_limit` is for.)
+x-broker: &broker
+  image: apache/kafka-native:4.4.0
+  mem_limit: 350m
+  configs: [{ source: broker, target: /keys/broker.pem }]
+  healthcheck: { test: ["CMD", "nc", "-z", "localhost", "9092"], interval: 1m, start_period: 2m, start_interval: 1s }
+x-environment: &environment
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: INSIDE
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INSIDE:PLAINTEXT,OUTSIDE:PLAINTEXT,CONTROLLER:PLAINTEXT,SIGNED:SASL_SSL
+  KAFKA_LISTENER_NAME_SIGNED_SSL_KEYSTORE_TYPE: PEM
+  KAFKA_LISTENER_NAME_SIGNED_SSL_KEYSTORE_LOCATION: /keys/broker.pem
+  KAFKA_LISTENER_NAME_SIGNED_SASL_ENABLED_MECHANISMS: SCRAM-SHA-512,SCRAM-SHA-256,PLAIN
+  KAFKA_LISTENER_NAME_SIGNED_SCRAM___SHA___512_SASL_JAAS_CONFIG: org.apache.kafka.common.security.scram.ScramLoginModule required;
+  KAFKA_LISTENER_NAME_SIGNED_SCRAM___SHA___256_SASL_JAAS_CONFIG: org.apache.kafka.common.security.scram.ScramLoginModule required;
+  KAFKA_LISTENER_NAME_SIGNED_PLAIN_SASL_JAAS_CONFIG: org.apache.kafka.common.security.plain.PlainLoginModule required user_console="made-up-for-this-example";
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker-1:9093,2@broker-2:9093,3@broker-3:9093
+  CLUSTER_ID: 9mQx2kTbR1uYw7Zc4VhLsA
+  KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 12
+  KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 12
+  KAFKA_SHARE_COORDINATOR_STATE_TOPIC_NUM_PARTITIONS: 12
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+  KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "true"
+  KAFKA_SUPER_USERS: User:ANONYMOUS;User:console
+  KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE: 4194304
+  KAFKA_OPTS: -Xmx192m
+x-java: &java { KAFKA_HEAP_OPTS: -Xmx40m, KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=24m -Xss256k", PATH: "/opt/kafka/bin:/opt/java/openjdk/bin:/usr/local/bin:/usr/bin:/bin", AT: "broker-1:9092,broker-2:9092,broker-3:9092" }
+x-tools: &tools
+  image: apache/kafka:4.4.0
+  depends_on: { seed: { condition: service_completed_successfully } }
+  environment: *java
+  init: true
+
+services:
+  broker-1:
+    <<: *broker
+    ports: ["127.0.0.1:19092:19092", "127.0.0.1:19095:19095"]
+    environment: { <<: *environment, KAFKA_NODE_ID: 1, KAFKA_BROKER_RACK: a, KAFKA_LISTENERS: "INSIDE://:9092,OUTSIDE://:19092,SIGNED://:19095,CONTROLLER://:9093", KAFKA_ADVERTISED_LISTENERS: "INSIDE://broker-1:9092,OUTSIDE://127.0.0.1:19092,SIGNED://127.0.0.1:19095" }
+  broker-2:
+    <<: *broker
+    ports: ["127.0.0.1:19093:19093", "127.0.0.1:19096:19096"]
+    environment: { <<: *environment, KAFKA_NODE_ID: 2, KAFKA_BROKER_RACK: b, KAFKA_LISTENERS: "INSIDE://:9092,OUTSIDE://:19093,SIGNED://:19096,CONTROLLER://:9093", KAFKA_ADVERTISED_LISTENERS: "INSIDE://broker-2:9092,OUTSIDE://127.0.0.1:19093,SIGNED://127.0.0.1:19096" }
+  broker-3:
+    <<: *broker
+    ports: ["127.0.0.1:19094:19094", "127.0.0.1:19097:19097"]
+    environment: { <<: *environment, KAFKA_NODE_ID: 3, KAFKA_BROKER_RACK: c, KAFKA_LISTENERS: "INSIDE://:9092,OUTSIDE://:19094,SIGNED://:19097,CONTROLLER://:9093", KAFKA_ADVERTISED_LISTENERS: "INSIDE://broker-3:9092,OUTSIDE://127.0.0.1:19094,SIGNED://127.0.0.1:19097" }
+
+  seed:
+    <<: *tools
+    depends_on: { broker-1: { condition: service_healthy }, broker-2: { condition: service_healthy }, broker-3: { condition: service_healthy } }
+    environment: { <<: *java, KAFKA_HEAP_OPTS: -Xmx96m }
+    configs: [{ source: topics, target: /seed/topics }, { source: records, target: /seed/records.awk }]
+    command:
+      - bash
+      - -ec
+      - |
+        kafka-topics.sh --bootstrap-server $$AT --list | grep -q '^orders.placed$$' && { echo "It is filled already."; exit 0; }
+        grep -v '^#' /seed/topics | while read name partitions copies settings; do
+          options=""; for one in $$settings; do options="$$options --config $$one"; done
+          echo "--create --topic $$name --partitions $$partitions --replication-factor $$copies $$options"
+        done | xargs -P 6 -I{} sh -c "kafka-topics.sh --bootstrap-server $$AT {}" > /dev/null
+        began=$$(date +%s)
+        write() { kafka-console-producer.sh --bootstrap-server $$AT --topic $$1 --reader-property parse.key=true --reader-property parse.headers=true --reader-property null.marker=NULL \
+          --reader-property headers.delimiter=\| --reader-property key.separator=\| --compression-codec $${2:-none} --command-property linger.ms=20 --command-property batch.size=131072 > /dev/null; }
+        # name, how many records, how they are compressed
+        fill() { awk -v kind=$$1 -v many=$$2 -v seed=$$2 -v began=$$began -f /seed/records.awk | write $$1 $$3; }
+        # (What comes later in the life of an order is written later.)
+        fill orders.placed 400000 & fill web.pageviews 1500000 & fill inventory.levels 250000 & wait
+        fill payments.authorized 380000 & fill warehouse.scans 300000 & fill mobile.events 200000 zstd & fill search.queries 150000 lz4 & wait
+        fill payments.captured 90000 & fill customers.changed 20000 & fill catalog.products 12000 & fill email.outbox 8000 snappy & fill fraud.alerts 77 & wait
+        fill shipping.labels 30000 & fill shipping.labels.dlt 31 & fill orders.cancelled 900 & wait
+        # What was put aside is the message as it was, and says where it was.
+        kafka-console-consumer.sh --bootstrap-server $$AT --topic payments.authorized --from-beginning --max-messages 380000 --timeout-ms 20000 --formatter-property print.key=true --formatter-property print.partition=true --formatter-property print.offset=true 2> /dev/null \
+          | awk -v kind=payments.authorized.dlt -v many=214 -f /seed/records.awk | write payments.authorized.dlt & fill returns.requested 1200 gzip & wait
+        # Groups that were stopped: two are far behind, one a little, one got to the end.
+        read_some() { kafka-console-consumer.sh --bootstrap-server $$AT --topic $$2 --group $$1 --from-beginning --max-messages $$3 --timeout-ms 20000 --formatter-property print.value=false > /dev/null 2>&1 || true; }
+        read_some order-archive orders.placed 120000 & read_some pageview-report web.pageviews 200000 & read_some returns-desk returns.requested 1200 & read_some label-reprint shipping.labels 29000 & wait
+        kafka-configs.sh --bootstrap-server $$AT --alter --entity-type groups --entity-name label-printers --add-config share.auto.offset.reset=earliest > /dev/null
+        for by in SCRAM-SHA-256 SCRAM-SHA-512; do kafka-configs.sh --bootstrap-server $$AT --alter --entity-type users --entity-name console --add-config "$$by=[password=made-up-for-this-example]" > /dev/null; done
+        kafka-acls.sh --bootstrap-server $$AT --add --allow-principal User:shop --producer --topic orders. --resource-pattern-type prefixed > /dev/null
+        kafka-acls.sh --bootstrap-server $$AT --add --allow-principal User:payment-capture --consumer --topic payments.authorized --group payment-capture > /dev/null
+        kafka-acls.sh --bootstrap-server $$AT --add --deny-principal User:report --operation Write --topic '*' > /dev/null
+        echo "Filled."
+
+  # New orders, payments and page views, for as long as this runs.
+  shop:
+    <<: *tools
+    configs: [{ source: records, target: /seed/records.awk }]
+    command:
+      - bash
+      - -c
+      - |
+        write() { echo "kafka-console-producer.sh --bootstrap-server $$AT --topic $$1 --reader-property parse.key=true --reader-property parse.headers=true --reader-property null.marker=NULL --reader-property headers.delimiter='|' --reader-property key.separator='|' --command-property buffer.memory=4194304 > /dev/null"; }
+        flow() { awk -v kind=$$1 -v many=100000000 -v seed=$$RANDOM -v now=1 -v pause=$$2 -f /seed/records.awk | sh -c "$$(write $$1)"; }
+        # A number is used once: the next one is as many as there are.
+        last=$$(kafka-get-offsets.sh --bootstrap-server $$AT --topic orders.placed | awk -F: '{ all += $$3 } END { print all }')
+        flow web.pageviews 0.04 & flow warehouse.scans 0.1 & awk -v kind=shop -v last=$$last -v now=1 -v pause=0.5 -v orders="$$(write orders.placed)" -v payments="$$(write payments.authorized)" -f /seed/records.awk & wait
+
+  # These two keep up. The second one goes by the newer protocol for groups (KIP-848).
+  fulfilment: { <<: *tools, command: kafka-console-consumer.sh --bootstrap-server broker-1:9092 --include "orders.placed|orders.cancelled" --group fulfilment --formatter-property print.value=false }
+  ledger: { <<: *tools, command: kafka-console-consumer.sh --bootstrap-server broker-1:9092 --include "payments\\..*d" --group ledger --command-property group.protocol=consumer --formatter-property print.value=false }
+  # It is slower than what comes in.
+  payment-capture:
+    <<: *tools
+    command: ["bash", "-c", "kafka-console-consumer.sh --bootstrap-server $$AT --topic payments.authorized --group payment-capture --from-beginning --command-property max.poll.records=20 --command-property max.poll.interval.ms=900000 | while read line; do sleep 0.8; done"]
+  # A second member comes, and the first does not answer, busy as it is: the group is rebalancing until it does.
+  picking:
+    <<: *tools
+    command: ["bash", "-c", "kafka-console-consumer.sh --bootstrap-server $$AT --topic warehouse.scans --group picking --from-beginning --command-property max.poll.interval.ms=86400000 --command-property client.id=picking-1 | sleep 1000000 & sleep 20; kafka-console-consumer.sh --bootstrap-server $$AT --topic warehouse.scans --group picking --command-property max.poll.interval.ms=86400000 --command-property client.id=picking-2 > /dev/null; wait"]
+  # A share group (KIP-932): several take labels from the same partitions.
+  label-printers: { <<: *tools, command: ["bash", "-c", "kafka-console-share-consumer.sh --bootstrap-server $$AT --topic shipping.labels --group label-printers | while read line; do sleep 0.05; done"] }
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:8.4.1
+    mem_limit: 400m
+    ports: ["127.0.0.1:18081:8081"]
+    depends_on: { seed: { condition: service_completed_successfully } }
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://broker-1:9092,PLAINTEXT://broker-2:9092,PLAINTEXT://broker-3:9092
+      SCHEMA_REGISTRY_HEAP_OPTS: -Xmx96m
+      SCHEMA_REGISTRY_LOG4J_ROOT_LOGLEVEL: WARN
+    healthcheck: { test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8081/subjects')"], interval: 1m, start_period: 2m, start_interval: 2s }
+  # (With the connector that reads what happened in an application of appd: connector/.)
+  connect:
+    <<: *tools
+    build: connector
+    image: kafka-example-connect
+    mem_limit: 500m
+    ports: ["127.0.0.1:18083:8083"]
+    environment: { <<: *java, KAFKA_HEAP_OPTS: -Xmx160m }
+    configs: [{ source: connect, target: /seed/connect.properties }]
+    command: connect-distributed.sh /seed/connect.properties
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8083/connectors"], interval: 1m, start_period: 2m, start_interval: 2s }
+
+  # What the messages look like, and what is copied from where to where. (Said again, it is all the same.)
+  contracts:
+    image: confluentinc/cp-schema-registry:8.4.1
+    depends_on: { schema-registry: { condition: service_healthy }, connect: { condition: service_healthy } }
+    environment: { SCHEMA_REGISTRY_HEAP_OPTS: -Xmx96m, AT: "broker-1:9092,broker-2:9092,broker-3:9092" }
+    configs: [{ source: contracts, target: /seed/contracts.py }]
+    command:
+      - bash
+      - -ec
+      - |
+        python3 /seed/contracts.py
+        [ -e /tmp/written ] && exit 0
+        write() { "kafka-$$1-console-producer" --bootstrap-server $$AT --topic $$2 --reader-property schema.registry.url=http://schema-registry:8081 --reader-property value.schema.id=$$(python3 /seed/contracts.py $$2-value) "$${@:3}" > /dev/null 2>&1; }
+        python3 /seed/contracts.py messages fraud.scores | write avro fraud.scores
+        python3 /seed/contracts.py messages email.bounced | write protobuf email.bounced
+        python3 /seed/contracts.py messages loyalty.points | write json-schema loyalty.points --reader-property parse.key=true --reader-property key.separator='|' --reader-property key.serializer=org.apache.kafka.common.serialization.StringSerializer
+        touch /tmp/written
+
+configs:
+  broker: { file: keys/broker.pem }
+  connect:
+    content: |
+      bootstrap.servers=broker-1:9092,broker-2:9092,broker-3:9092
+      group.id=connect
+      plugin.path=/opt/kafka/libs/connect-file-4.4.0.jar,/plugins
+      # (A plugin says itself that it is one. To search all of Kafka's libraries for some takes four times the memory.)
+      plugin.discovery=service_load
+      key.converter=org.apache.kafka.connect.storage.StringConverter
+      value.converter=org.apache.kafka.connect.json.JsonConverter
+      value.converter.schemas.enable=false
+      config.storage.topic=connect-configs
+      offset.storage.topic=connect-offsets
+      status.storage.topic=connect-status
+      offset.flush.interval.ms=10000
+      rest.advertised.host.name=connect
+  contracts:
+    content: |
+      # Without a word: tells the registry and Connect what there is. With a subject: the id of its latest schema. "messages <topic>": some to write to it.
+      import json, random, sys, time, urllib.request
+      def ask(method, url, body=None):
+          request = urllib.request.Request(url, None if body is None else json.dumps(body).encode(), {"content-type": "application/json"}, method=method)
+          with urllib.request.urlopen(request) as answer: return json.load(answer)
+      R, C = "http://schema-registry:8081", "http://connect:8083"
+      def record(name, *fields): return {"type": "record", "name": name, "namespace": "shop", "fields": [{"name": f[0], "type": f[1], **({"default": f[2]} if len(f) > 2 else {}), **({"doc": f[3]} if len(f) > 3 else {})} for f in fields]}
+      placed = [("order", "string"), ("customer", "string"), ("placedAt", {"type": "long", "logicalType": "timestamp-millis"}), ("total", "double")]
+      line = record("Line", ("sku", "string"), ("quantity", "int"), ("price", "double"))
+      scored = [("order", "string"), ("score", "double"), ("decision", {"type": "enum", "name": "Decision", "symbols": ["PASS", "LOOK", "STOP"]})]
+      points = {"$$schema": "http://json-schema.org/draft-07/schema#", "title": "Points", "type": "object", "properties": {"customer": {"type": "string"}, "points": {"type": "integer"}, "reason": {"enum": ["order", "return", "gift"]}}, "required": ["customer", "points"], "additionalProperties": False}
+      money = 'syntax = "proto3";\npackage shop.v1;\n\nmessage Money {\n  int64 cents = 1;\n  string currency = 2;\n}\n'
+      label = 'syntax = "proto3";\npackage shop.v1;\n\nimport "shop/v1/money.proto";\n\nmessage Label {\n  string order = 1;\n  string carrier = 2;\n  Money postage = 3;\n}\n'
+      bounced = 'syntax = "proto3";\npackage shop.v1;\n\nmessage Bounced {\n  enum Why {\n    UNKNOWN = 0;\n    NO_SUCH_ADDRESS = 1;\n    MAILBOX_FULL = 2;\n  }\n  string address = 1;\n  Why why = 2;\n  repeated string tried = 3;\n  int64 at = 4;\n}\n'
+      SUBJECTS = [  # each version in turn
+          ("orders.placed-value", "AVRO", [record("Placed", *placed), record("Placed", *placed, ("currency", "string", "EUR")), record("Placed", *placed, ("currency", "string", "EUR", "ISO 4217"), ("lines", {"type": "array", "items": line}, []))], []),
+          ("payments.authorized-value", "AVRO", [record("Authorized", ("order", "string"), ("amount", "double")), record("Authorized", ("order", "string"), ("amount", "double"), ("method", ["null", "string"], None))], []),
+          ("fraud.scores-value", "AVRO", [record("Score", *scored), record("Score", *scored, ("reasons", {"type": "array", "items": "string"}, []), ("reviewer", ["null", "string"], None))], []),
+          ("loyalty.points-value", "JSON", [points], []),
+          ("shop/v1/money.proto", "PROTOBUF", [money], []),
+          ("shipping.labels-value", "PROTOBUF", [label], [{"name": "shop/v1/money.proto", "subject": "shop/v1/money.proto", "version": 1}]),
+          ("email.bounced-value", "PROTOBUF", [bounced], []),
+          ("customers.changed-value", "AVRO", [record("Customer", ("name", "string"), ("tier", "string"))], []),
+      ]
+      file = {"connector.class": "org.apache.kafka.connect.file.FileStreamSinkConnector", "tasks.max": "1"}
+      CONNECTORS = [
+          ("returns-to-archive", {**file, "topics": "returns.requested", "file": "/tmp/returns.txt"}),
+          ("labels-to-archive", {**file, "tasks.max": "2", "topics": "shipping.labels,shipping.labels.dlt", "file": "/tmp/labels.txt"}),
+          ("customers-to-archive", {**file, "topics": "customers.changed", "file": "/tmp/customers.txt"}),
+      ]
+      if sys.argv[1:2] == ["messages"]:
+          random.seed(4)
+          for n in range(1, 601):
+              order = f"order-{88000 + n:06d}"
+              if sys.argv[2] == "fraud.scores":
+                  # (Whom it stops, is cancelled: `suspected` in records.awk.)
+                  score = 0.93 if n % 1177 == 5 else round(0.8 * random.random() ** 3, 3); decision = "STOP" if score > .8 else "LOOK" if score > .5 else "PASS"
+                  print(json.dumps({"order": order, "score": score, "decision": decision, "reasons": random.sample(["new card", "night", "other country", "many in an hour"], 2) if score > .5 else [], "reviewer": {"string": random.choice(["mateo", "ines"])} if score > .5 else None}))
+              elif sys.argv[2] == "email.bounced": print(json.dumps({"address": f"customer-{random.randrange(8000):06d}@example.com", "why": random.choice(["NO_SUCH_ADDRESS", "MAILBOX_FULL"]), "tried": ["mx1.example.com", "mx2.example.com"][:random.randint(1, 2)], "at": str(int(time.time() - (600 - n) * 41) * 1000)}))
+              else: customer, reason = f"customer-{random.randrange(8000):06d}", random.choice(["order", "order", "return", "gift"]); print(customer + "|" + json.dumps({"customer": customer, "points": random.randrange(5, 200) * (-1 if reason == "return" else 1), "reason": reason}))
+      elif sys.argv[1:]: print(ask("GET", f"{R}/subjects/{sys.argv[1]}/versions/latest")["id"])
+      else:
+          for subject, kind, versions, references in SUBJECTS:
+              for schema in versions: ask("POST", f"{R}/subjects/{subject.replace('/', '%2F')}/versions", {"schemaType": kind, "schema": schema if isinstance(schema, str) else json.dumps(schema), "references": references})
+          ask("PUT", f"{R}/config/payments.authorized-value", {"compatibility": "FULL_TRANSITIVE"})
+          for name, config in CONNECTORS: ask("PUT", f"{C}/connectors/{name}/config", config)
+          urllib.request.urlopen(urllib.request.Request(f"{C}/connectors/customers-to-archive/pause", method="PUT"))
+  topics:
+    content: |
+      # name, partitions, copies, settings
+      orders.placed 12 3 retention.ms=2592000000
+      orders.cancelled 6 3
+      orders.placed.dlt 3 3 retention.ms=-1
+      payments.authorized 12 3 min.insync.replicas=2
+      payments.captured 12 3 min.insync.replicas=2
+      payments.refunded 6 3
+      payments.authorized.dlt 3 3 retention.ms=-1
+      shipping.labels 6 3
+      shipping.labels.dlt 1 3 retention.ms=-1
+      shipping.tracking 6 3
+      inventory.levels 24 3 cleanup.policy=compact
+      inventory.reservations 12 3 cleanup.policy=compact,delete retention.ms=86400000
+      customers.changed 6 3 cleanup.policy=compact
+      customers.consents 3 3 cleanup.policy=compact
+      catalog.products 6 3 cleanup.policy=compact
+      catalog.prices 6 3 cleanup.policy=compact
+      catalog.images 3 3 max.message.bytes=5242880
+      search.queries 6 2 retention.ms=259200000
+      search.suggestions 3 2
+      web.pageviews 24 2 retention.bytes=1073741824
+      web.errors 3 2
+      mobile.events 12 2 retention.ms=259200000
+      mobile.crashes 3 2
+      fraud.scores 6 3
+      fraud.alerts 1 3
+      email.outbox 3 3
+      email.bounced 1 3
+      returns.requested 3 3
+      returns.received 3 3
+      loyalty.points 6 3 cleanup.policy=compact
+      pricing.rules 1 3 cleanup.policy=compact
+      warehouse.scans 12 2 retention.ms=172800000
+      warehouse.picks 6 2
+      warehouse.robots 1 1
+      connect-configs 1 3 cleanup.policy=compact
+      connect-offsets 25 3 cleanup.policy=compact
+      connect-status 5 3 cleanup.policy=compact
+      order-totals-orders-by-day-repartition 12 3 retention.ms=-1
+      order-totals-totals-store-changelog 12 3 cleanup.policy=compact
+      test-jonas 1 1
+      tmp.load-test-2026-11 48 1 retention.ms=3600000
+  records:
+    content: |
+      # One record a line, as kafka-console-producer reads it: headers|key|value. `now`: written while somebody waits, one each `pause` seconds.
+      function r(n) { return int(rand() * n) }
+      function pick(list,   a, n) { n = split(list, a, " "); return a[1 + r(n)] }
+      function id(what, n) { return what "-" sprintf("%06d", n) }
+      function euro(cents) { return int(cents / 100) "." sprintf("%02d", cents % 100) }
+
+      # All of an order follows from its number: who ordered what, how it is paid, and what becomes of it. So every topic tells the same of it. The first is order-088001.
+      # (`of`: a number below `most` that looks like chance and is the same each time; `what` says for what.)
+      function of(n, what, most,   x) { x = sin(n * 12.9898 + what * 78.233) * 43758.5453; x -= int(x); return int((x < 0 ? x + 1 : x) * most) }
+      function one(n, what, list,   a, many) { many = split(list, a, " "); return a[1 + of(n, what, many)] }
+      function cost(product) { return 495 + 500 * of(product, 1, 30) }
+      function left(n) { return n % 20 == 7 }                                 # whoever ordered never paid
+      function cancelled(n) { return n % 107 == 5 }
+      function suspected(n) { return n % 1177 == 5 }                          # and that is why
+      function stuck(n) { return n % 449 == 4 && !left(n) && !cancelled(n) }  # the bank did not answer when the money was to be taken
+      function paid(n) { return !left(n) && !cancelled(n) && !stuck(n) }
+      function broken(n) { return n % 967 == 12 && paid(n) }                  # nobody can read its label
+      function happens(kind, n) {
+        if (kind == "orders.cancelled") return cancelled(n)
+        if (kind == "fraud.alerts") return suspected(n)
+        if (kind == "payments.authorized") return !left(n)
+        if (kind == "payments.captured") return paid(n)
+        if (kind == "shipping.labels") return paid(n) && !broken(n)
+        if (kind == "shipping.labels.dlt") return broken(n)
+        if (kind == "returns.requested") return paid(n) && !broken(n) && n % 25 == 3
+        return 1
+      }
+      # When something was, so many seconds after the order. They came as fast as they do now, and the 400,000th when all of this was filled.
+      function at(n, after) { return now ? systime() * 1000 : (began - (400000 - n) / 2 + after) * 1000 }
+      function product(n, line) { return of(n, 10 + line, 5000) }
+      function sku(n, line) { return sprintf("%05d-%03d", product(n, line), of(n, 20 + line, 4)) }
+      function order(n,   j, many) {
+        customer = of(n, 2, 8000); total = grams = 0; lines = ""
+        for (j = 1; j <= 1 + of(n, 3, 4); j++) {
+          many = of(n, 30 + j, 5) ? 1 : 2; total += many * cost(product(n, j)); grams += many * (150 + of(product(n, j), 4, 900))
+          lines = lines (j > 1 ? "," : "") "{\"sku\":\"" sku(n, j) "\",\"quantity\":" many ",\"price\":" euro(cost(product(n, j))) "}"
+        }
+      }
+      function address(c,   country) {
+        country = one(c, 5, "DE DE AT NL FR")
+        return "{\"country\":\"" country "\",\"postcode\":\"" (country == "AT" ? sprintf("%04d", 1010 + of(c, 6, 8900)) : country == "NL" ? sprintf("%04d %s%s", 1011 + of(c, 6, 8900), one(c, 7, "A B C D E G H"), one(c, 8, "J K L M N P R")) : sprintf("%05d", 1067 + of(c, 6, 94000))) "\"}"
+      }
+      function said(kind, n,   key, from, bad) {
+        order(n); key = id("order", 88000 + n); from = sprintf("trace:%08x%08x,source:", of(n, 40, 2147483647), of(n, 41, 2147483647))
+        if (kind == "orders.placed") return from one(n, 42, "web app store") "|" key "|{\"order\":\"" key "\",\"customer\":\"" id("customer", customer) "\",\"placedAt\":" at(n, 0) ",\"currency\":\"EUR\",\"total\":" euro(total) ",\"lines\":[" lines "]}"
+        if (kind == "orders.cancelled") return from "store|" key "|{\"order\":\"" key "\",\"customer\":\"" id("customer", customer) "\",\"currency\":\"EUR\",\"total\":" euro(total) ",\"why\":\"" (suspected(n) ? "suspected fraud" : of(n, 43, 4) ? "the customer changed their mind" : "sold out") "\",\"at\":" at(n, 900 + of(n, 44, 2700)) "}"
+        if (kind == "fraud.alerts") return from "fraud-watch|" key "|{\"order\":\"" key "\",\"customer\":\"" id("customer", customer) "\",\"score\":0." 81 + of(n, 45, 18) ",\"at\":" at(n, 20) "}"
+        if (kind ~ /^payments/) return from "checkout|" key "|{\"order\":\"" key "\",\"amount\":" euro(total) ",\"currency\":\"EUR\",\"method\":\"" one(n, 46, "card card card paypal invoice") "\",\"at\":" at(n, kind == "payments.captured" ? 3600 + of(n, 47, 7200) : 1 + of(n, 48, 4)) "}"
+        if (kind == "email.outbox") return from "store|" key "|{\"order\":\"" key "\",\"to\":\"" id("customer", customer) "@example.com\",\"template\":\"order-confirmed\",\"at\":" at(n, 5) "}"
+        if (kind == "returns.requested") return from "service|" key "|{\"order\":\"" key "\",\"customer\":\"" id("customer", customer) "\",\"sku\":\"" sku(n, 1) "\",\"reason\":\"" one(n, 49, "too-small too-large not-as-shown damaged") "\",\"at\":" at(n, 144000 + of(n, 50, 28800)) "}"
+        from = from "label-service|" key "|"
+        if (kind == "shipping.labels") return from "{\"order\":\"" key "\",\"carrier\":\"" one(n, 51, "dhl ups dpd") "\",\"weight\":" sprintf("%.1f", grams / 1000) ",\"to\":" address(customer) ",\"at\":" at(n, 11000 + of(n, 52, 2400)) "}"
+        # Its label is broken, each in its own way.
+        bad = made % 5
+        if (bad == 0) return from "{\"order\":\"" key "\",\"carrier\":\"dhl\",\"weig"
+        if (bad == 1) return from "<html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>"
+        return from (bad == 2 ? "" : bad == 3 ? "NULL" : "undefined")
+      }
+      function name(c) { return one(c, 53, "Ada Grace Linus Barbara Edsger Margaret") " " one(c, 54, "Weber Novak Rossi Silva Jansen") }
+
+      BEGIN {
+        srand(seed)
+        # A shop that is open: orders, and a little later their payments.
+        if (kind == "shop") for (n = last + 1; ; n++) {
+          print said("orders.placed", n) | orders; fflush(orders)
+          if (n - 5 > last && happens("payments.authorized", n - 5)) { print said("payments.authorized", n - 5) | payments; fflush(payments) }
+          system("sleep " pause)
+        }
+        # Of all payments those that got stuck: partition, offset, key and value of each are read.
+        if (kind == "payments.authorized.dlt") {
+          while (made < many && (getline line) > 0) {
+            split(line, m, "\t"); n = substr(m[3], 7) - 88000
+            if (stuck(n) && n < 102000) { made++; sub(/^[^:]*:/, "", m[1]); sub(/^[^:]*:/, "", m[2]); print "error:java.net.http.HttpTimeoutException: request timed out,original-topic:payments.authorized,original-partition:" m[1] ",original-offset:" m[2] "|" m[3] "|" m[4] }
+          }
+          exit
+        }
+        if (kind ~ /^(orders|payments|shipping|fraud|email|returns)/) {
+          for (n = 1; made < many; n++) if (happens(kind, n)) {
+            # (No text can have a zero in it, so that is written by itself.)
+            if (kind == "shipping.labels.dlt" && made % 5 == 2) printf "%s%c%c%c%c%c%c%s\n", said(kind, n), 0, 0, 0, 8, 41, 2, "order without its schema"
+            else print said(kind, n)
+            made++
+          }
+          exit
+        }
+        for (i = 1; i <= many; i++) {
+          t = now ? systime() * 1000 : (began - (many - i) / many * 172800) * 1000; c = r(8000); p = r(5000)
+          if (kind == "inventory.levels") print "NULL|" sprintf("%05d-%03d", p, r(4)) "|{\"site\":\"" pick("reno columbus leipzig") "\",\"onHand\":" r(400) ",\"reserved\":" r(20) "}"
+          else if (kind == "customers.changed") print "NULL|" id("customer", c) "|" (r(40) ? "{\"name\":\"" name(c) "\",\"tier\":\"" pick("basic plus gold") "\",\"changedAt\":" int(t) "}" : "NULL")
+          else if (kind == "catalog.products") print "NULL|" sprintf("%05d", p) "|{\"title\":\"" one(p, 55, "Wool Linen Cotton Canvas") " " one(p, 56, "coat shirt bag cap trousers") "\",\"price\":" euro(cost(p)) ",\"active\":" (r(9) ? "true" : "false") "}"
+          else if (kind == "warehouse.scans") print "NULL|" pick("reno columbus leipzig") "|{\"scanner\":\"" id("scanner", r(180)) "\",\"code\":\"" sprintf("%013d", r(2147483647)) "\",\"at\":" int(t) "}"
+          else {
+            k = sprintf("trace:%08x%08x,source:", r(2147483647), r(2147483647)) pick("web ios android") "|" id("session", r(90000)) "|"
+            if (kind == "search.queries") print k "{\"words\":\"" pick("wool linen cotton canvas") " " pick("coat shirt bag cap trousers") "\",\"found\":" r(60) ",\"at\":" int(t) "}"
+            else print k "{\"path\":\"/" pick("shoes coats bags sale search cart checkout account") "/" r(9000) "\",\"ms\":" r(1800) ",\"agent\":\"" pick("Safari Chrome Firefox Edge") "\",\"at\":" int(t) "}"
+          }
+          if (now) { fflush(); system("sleep " pause) }
+        }
+      }

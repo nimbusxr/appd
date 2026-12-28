@@ -1,0 +1,8 @@
+{
+  "name": "borrower",
+  "version": "1.0.0",
+  "requires": { "shop.ui": "^1.0.0" },
+  "routes": [
+    { "method": "POST", "path": "/borrow", "entrypoint": "Borrow" }
+  ]
+}

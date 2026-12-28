@@ -1,0 +1,7 @@
+{
+  "name": "allocation",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "stock": "^1.0.0", "holds": "^1.0.0" },
+  "provides": { "allocation": { "version": "1.0.0", "entrypoint": "Allocation" } }
+}

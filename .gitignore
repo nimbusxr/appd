@@ -1,0 +1,40 @@
+.DS_Store
+# IntelliJ's own settings.
+.idea/
+node_modules/
+dist/
+target/
+.data/
+acceptance/.axx/
+acceptance/compositions/
+acceptance/cloud/.env
+examples/omnichannel/ios/build/
+examples/calculator/ios/build/
+acceptance/test-ios/build/
+acceptance/test-android/build/
+examples/omnichannel/android/build/
+sdk/android/build/
+sdk/android/*/build/
+starters/compose/build/
+sdk/react-native/android/build/
+examples/library/ios/build/
+examples/library/react-native/ios/build/
+examples/library/react-native/android/build/
+examples/library/react-native/android/app/build/
+.cxx/
+examples/*/components/*/build/
+acceptance/test-components/*/build/
+sdk/kotlin/build/
+sdk/conformance/*/build/
+# The film `axx demo` renders (acceptance/README.md).
+/appd.mp4
+.gradle/
+.kotlin/
+.build/
+
+# What agents keep here for themselves: settings, skills (`axx skills install` writes some), working copies.
+.agents/
+.claude/
+# Private keys made by `appd keygen`.
+.keys/
+__pycache__/

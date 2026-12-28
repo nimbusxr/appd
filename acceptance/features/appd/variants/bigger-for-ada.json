@@ -1,0 +1,5 @@
+{
+  "artifact": "promotion@1.0.0",
+  "config": { "label": "Sale, bigger", "percentOff": 25 },
+  "audience": { "subjects": ["ada"] }
+}

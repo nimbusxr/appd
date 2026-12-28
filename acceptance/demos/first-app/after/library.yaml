@@ -1,0 +1,4 @@
+application: library
+components:
+  loans: 1.0.0
+  holds: 1.0.0

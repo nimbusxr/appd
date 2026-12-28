@@ -1,0 +1,9 @@
+{
+  "name": "blackboard",
+  "version": "1.0.0",
+  "requires": { "desk.ui": "^1.0.0" },
+  "activate": "Put",
+  "entities": { "board": { "schema": 1 } },
+  "routes": [{ "method": "POST", "path": "/wiped", "entrypoint": "Wipe" }],
+  "claims": { "desk.ui": { "screen": ["board"] } }
+}

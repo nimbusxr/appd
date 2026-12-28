@@ -1,0 +1,12 @@
+{
+  "name": "kafka-messages-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "messages": "^1.0.0" },
+  "provides": { "messages.words": { "version": "1.0.0", "entrypoint": "Words", "operations": { "reader": {} } } },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/topic/message"] } },
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/topics/:topic/rows", "entrypoint": "Rows" },
+    { "method": "GET", "path": "/clusters/:cluster/topics/:topic/counts", "entrypoint": "Counts" }
+  ]
+}

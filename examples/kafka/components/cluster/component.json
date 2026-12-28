@@ -1,0 +1,12 @@
+{
+  "name": "kafka-cluster",
+  "version": "1.0.0",
+  "provides": {
+    "kafka": { "version": "1.0.0", "entrypoint": "Kafka" },
+    "kafka.changes": { "version": "1.0.0", "entrypoint": "Changes" }
+  },
+  "routes": [
+    { "method": "GET", "path": "/clusters", "entrypoint": "list" },
+    { "method": "GET", "path": "/clusters/:cluster", "entrypoint": "get" }
+  ]
+}

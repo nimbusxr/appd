@@ -1,0 +1,12 @@
+{
+  "name": "payments",
+  "version": "2.0.0",
+  "build": { "features": ["v2"] },
+  "provides": { "payments": { "version": "1.1.0", "entrypoint": "Payments" } },
+  "entities": { "payment": { "schema": 1 } },
+  "routes": [
+    { "method": "POST", "path": "/payments", "entrypoint": "Charge" },
+    { "method": "GET", "path": "/payments/:id", "entrypoint": "GetPayment" },
+    { "method": "POST", "path": "/payments/:id/refund", "entrypoint": "Refund" }
+  ]
+}

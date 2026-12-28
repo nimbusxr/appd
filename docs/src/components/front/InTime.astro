@@ -1,0 +1,44 @@
+---
+// Three components of an application, when each of them was there, and what is there at the moment one looks at. Which
+// application is up to the reader: these are components of the examples, and what one adds to another is what it adds there.
+const apps = [
+	{ name: 'A store', ink: 'pricing', blue: 'loyalty', adds: 'its discount', gives: 'gives it a discount for members', stone: 'wishlist' },
+	{ name: 'A warehouse', ink: 'work', blue: 'sampling', adds: 'its checks', gives: 'brings a new kind of work: some cartons are checked', stone: 'counting' },
+	{ name: 'A control plane', ink: 'api', blue: 'deployments', adds: 'its controller', gives: 'hears of every change from now on', stone: 'scheduler' },
+	{ name: 'A Kafka console', ink: 'changes', blue: 'protects', adds: 'its rule', gives: 'adds a rule: nobody deletes these topics', stone: 'schemas' },
+];
+const X = (v: number) => 136 + v * 4.44, start = apps[0], moments = [8, 24, 40, 60, 80];
+const bars: [row: number, from: number, to: number, look: string, words: string][] = [
+	[0, 24, 100, 'ink', ''], [1, 8, 24, 'waits', 'waits'], [1, 24, 80, 'blue', ''], [2, 24, 80, 'light', ''], [3, 40, 60, 'stone', '1.0.0'], [3, 60, 100, 'stone', '1.1.0'],
+];
+const low = (row: number) => [22, 74, 112, 164][row];
+---
+<div class="stage time" id="in-time">
+	<div class="pick" role="group" aria-label="Which application">{apps.map((app, i) => <button class="b small" type="button" aria-pressed={i === 0 ? 'true' : 'false'} data-app={JSON.stringify(app)}>{app.name}</button>)}</div>
+	<svg viewBox="0 0 588 264" role="img" aria-label="A timeline. One component is installed first and waits, because it needs another. When that comes, both start, and the first adds something to it. A third comes and is replaced. When the first is removed, what it added goes too.">
+		{moments.map((v) => <path class="when" d={`M${X(v)} 10V214`} />)}
+		{(['ink', 'blue', 'adds', 'stone'] as const).map((part, row) => <text class:list={{ q: part === 'adds' }} data-name={part} x={part === 'adds' ? 14 : 0} y={low(row) + 20}>{start[part]}</text>)}
+		{bars.map(([row, from, to, look, words]) => <g data-from={from} data-to={to}><rect class={`bar ${look}`} x={X(from) + 1.5} y={low(row)} width={X(to) - X(from) - 3} height="30" />{words && <text class={`on ${look}`} x={X(from) + 10} y={low(row) + 20}>{words}</text>}</g>)}
+		<path class="thin" d={`M${X(24) + 24} 72V56`} marker-end="url(#in-time-tip)" /><text class="q" x={X(24) + 33} y="68">needs</text>
+		<g data-line><path class="now" d="M0 4V214" /><rect class="now" x="-24" y="214" width="48" height="26" /><text class="on now" x="0" y="231" text-anchor="middle">now</text></g>
+		<defs><marker id="in-time-tip" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="tip" d="M0 0L8 4L0 8z" /></marker></defs>
+	</svg>
+	<input type="range" min="0" max="100" value="46" aria-label="The moment you look at" />
+	<p class="say" data-then></p>
+</div>
+<script define:vars={{ start, from: X(0), step: X(1) - X(0) }} is:inline>
+{
+	const root = document.getElementById('in-time'), slider = root.querySelector('input'), line = root.querySelector('[data-line]'), then = root.querySelector('[data-then]'); let app = start, mine = false;
+	const said = ({ ink, blue, adds, gives, stone }) => [[0, 'Nothing is installed yet.'], [8, `${blue} is installed. It needs ${ink}, which is not there, so it waits.`], [24, `${ink} comes, and both start. ${blue} ${gives}.`], [40, `${stone} comes. The others are not touched.`], [60, `${stone} is replaced by a new version. What it stored stays.`], [80, `${blue} is removed, and ${adds} with it. Nobody changed anything in ${ink}.`]];
+	const show = () => {
+		const v = +slider.value; line.setAttribute('transform', `translate(${from + v * step})`); then.textContent = said(app).findLast(([at]) => at <= v)[1];
+		for (const bar of root.querySelectorAll('[data-from]')) bar.style.opacity = v >= +bar.dataset.from && (v < +bar.dataset.to || bar.dataset.to === '100') ? 1 : 0.22;
+	};
+	for (const b of root.querySelectorAll('[data-app]')) b.onclick = () => {
+		app = JSON.parse(b.dataset.app); for (const o of root.querySelectorAll('[data-app]')) o.setAttribute('aria-pressed', o === b);
+		for (const t of root.querySelectorAll('[data-name]')) t.textContent = app[t.dataset.name]; show();
+	};
+	slider.oninput = () => { mine = true; show(); }; show();
+	if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (mine || document.hidden) return; slider.value = (+slider.value + 1) % 101; show(); }, 160);
+}
+</script>

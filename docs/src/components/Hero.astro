@@ -1,0 +1,73 @@
+---
+// The first screen of the front page: what appd is, and beside it the same components in three places, whose lines can be cut.
+// The rest of the page is src/content/docs/index.mdx.
+import '../styles/front.css';
+import { at, block, type Kind } from '../lib/blocks';
+
+const { title, tagline, actions = [] } = Astro.locals.starlightRoute.entry.data.hero!;
+const U = 38, LEFT = 190;
+// From the bottom to the top: how wide its ground is, how low it lies, and which components are there, where.
+const places: { name: string; wide: number; low: number; has: [Kind, number, number][] }[] = [
+	{ name: 'A phone', wide: 2.7, low: 528, has: [['ink', 0.35, 1.5], ['blue', 1.5, 0.35]] },
+	{ name: 'A building', wide: 3.7, low: 334, has: [['ink', 0.4, 2.45], ['stone', 2.45, 0.4], ['blue', 2.45, 2.45]] },
+	{ name: 'The cloud', wide: 4.9, low: 114, has: [['ink', 0.6, 0.6], ['stone', 3.45, 0.6], ['ink', 0.6, 3.45], ['blue', 3.45, 3.45]] },
+];
+const drawn = places.map(({ wide, low, has }) => {
+	const from = [LEFT, low - (wide / 2) * U] as [number, number];
+	return block('plate', [0, 0, -0.22], [wide, wide, 0.22], U, from) + [...has].sort((a, b) => a[1] + a[2] - b[1] - b[2]).map(([kind, x, y]) => block(kind, [x, y, 0], [0.86, 0.86, 0.86], U, from)).join('');
+});
+const edge = places.map(({ wide, low }) => ({ top: low - (wide / 2) * U, bottom: low + (wide / 2) * U + 0.22 * U, right: at([wide, 0, 0], U, [LEFT, low - (wide / 2) * U]) }));
+---
+<div class="front first">
+	<div class="pane says">
+		<h1 id="_top">{title}</h1>
+		<p class="lead" set:html={tagline} />
+		<div class="acts">{actions.map(({ link, text, variant }) => <a class:list={['b', { main: variant !== 'minimal' }]} href={link}>{text}</a>)}</div>
+	</div>
+	<figure class="stage" id="places">
+		<svg viewBox="0 0 520 590" role="img" aria-label="The same components run in the cloud, on a building's server and on a phone. What is done on the phone travels up. When a line is cut, whoever is below it goes on and keeps what was done until the line is back.">
+			<g set:html={drawn[2]} />
+			{[1, 0].map((i) => <><path class="way" data-way={i} d={`M${LEFT} ${edge[i].top}V${edge[i + 1].bottom}`} /><g set:html={drawn[i]} /></>)}
+			{[0, 1].map((i) => <path class="cut" data-cut={i} hidden d={`M${LEFT - 9} ${(edge[i].top + edge[i + 1].bottom) / 2 - 9}l18 18m0-18l-18 18`} />)}
+			{places.map(({ name }, i) => <g transform={`translate(${edge[i].right.map(Math.round).join()})`}><path class="thin" d="M4-2L20-15H34" /><text x="41" y="-11">{name}</text><text class="q" x="41" y="7" data-does={i}>{['works', 'passes it on', 'decides'][i]}</text></g>)}
+			<g data-going />
+		</svg>
+		<div class="under"><p class="say" data-said>Somebody works on a phone. Each change goes up, and the cloud has the last word. Cut a line and see what happens.</p>
+			<div class="acts"><button class="b" type="button" data-flip="1" aria-pressed="false">Cut the building off</button><button class="b" type="button" data-flip="0" aria-pressed="false">Cut the phone off</button></div></div>
+	</figure>
+</div>
+<script define:vars={{ LEFT, ends: [0, 1].map((i) => [edge[i].top, edge[i + 1].bottom + 8]), piles: [0, 1].map((i) => edge[i].right) }} is:inline>
+{
+	const root = document.getElementById('places'), one = (q) => root.querySelector(q), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const cut = [false, false], kept = [0, 0]; let going = [], next = 0, last = 0;
+	const changes = (n) => (n === 1 ? '1 change' : `${n} changes`);
+	const small = (x, y) => `<g class="block ink" transform="translate(${x},${y.toFixed(1)})"><polygon class="left" points="-7,-4 0,0 0,8 -7,4"/><polygon class="right" points="7,-4 0,0 0,8 7,4"/><polygon class="top" points="0,-8 7,-4 0,0 -7,-4"/></g>`;
+	const tell = () => {
+		for (const i of [0, 1]) {
+			one(`[data-way="${i}"]`).style.opacity = cut[i] ? 0.25 : 1;
+			one(`[data-cut="${i}"]`).toggleAttribute('hidden', !cut[i]);
+			one(`[data-does="${i}"]`).textContent = kept[i] ? `keeps ${changes(kept[i])}` : cut[i] ? 'goes on by itself' : ['works', 'passes it on'][i];
+			const b = one(`[data-flip="${i}"]`), what = ['phone', 'building'][i];
+			b.textContent = cut[i] ? `Connect the ${what} again` : `Cut the ${what} off`; b.setAttribute('aria-pressed', cut[i]);
+		}
+		one('[data-said]').textContent = cut[0] && cut[1] ? 'Both go on by themselves, each with its own copy of the components.' : cut[0] ? 'The phone has no connection. It goes on all the same, with the same code, and keeps what was done.' : cut[1] ? 'The building has lost its line. Everybody in it goes on, and its server keeps what was done.' : 'Somebody works on a phone. Each change goes up, and the cloud has the last word. Cut a line and see what happens.';
+	};
+	const arrive = (i) => { if (i > 1) return; if (cut[i]) { kept[i]++; tell(); } else going.push({ i, y: ends[i][0] }); };
+	const flip = (i) => {
+		cut[i] = !cut[i];
+		if (cut[i]) { kept[i] += going.filter((g) => g.i === i).length; going = going.filter((g) => g.i !== i); }
+		else { for (let k = 0; k < Math.min(kept[i], 9); k++) going.push({ i, y: ends[i][0] + k * 18 }); kept[i] = 0; }
+		tell();
+	};
+	for (const b of root.querySelectorAll('[data-flip]')) b.onclick = () => flip(+b.dataset.flip);
+	const frame = (t) => {
+		const d = Math.min(t - last, 60), up = []; last = t;
+		if (t > next) { next = t + 1600; arrive(0); }
+		going = going.filter((g) => { g.y -= still ? 999 : d * 0.055; if (g.y > ends[g.i][1]) return true; up.push(g.i + 1); return false; });
+		up.forEach(arrive);
+		one('[data-going]').innerHTML = going.filter((g) => g.y <= ends[g.i][0]).map((g) => small(LEFT, g.y)).join('') + kept.map((n, i) => Array.from({ length: Math.min(n, 8) }, (_, k) => small(piles[i][0] + 48 + k * 17, piles[i][1] + 22)).join('')).join('');
+		requestAnimationFrame(frame);
+	};
+	requestAnimationFrame(frame);
+}
+</script>

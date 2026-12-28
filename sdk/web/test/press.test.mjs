@@ -1,0 +1,446 @@
+// What somebody hears of what they pressed, in each case there is: node sdk/web/test/press.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { App, asked, drawn, goes, hurried, kept, opened, said, says, screen, soon } from "./browser.mjs";
+
+/** A library's desk: a button that lends, one that only takes note, and one of which each press counts. */
+const LEND = { label: "Lend", method: "POST", path: "/loans", body: { book: { $value: "book" }, to: { name: { $value: "reader" } }, desk: "one" }, done: "{book} is lent" };
+const desk = (text = "home", ...more) => screen("home", { id: "said", blocks: [{ text }, { action: LEND }, { action: { label: "1", method: "POST", path: "/keys", body: { key: 1 }, each: true } }, { items: [{ title: "Emma", remove: { label: "Remove", method: "DELETE", path: "/loans/emma" } }] }, ...more] });
+const lend = (it) => it.view.panels[0].pieces[1].action, one = (it) => it.view.panels[0].pieces[2].action, remove = (it) => it.view.panels[0].pieces[3].items[0].remove;
+const REFUSED = { error: { code: "REFUSED", message: "That does not work", why: "held", fields: { book: "Nobody has it", "to.name": "Who is that?", due: "Not before today" } } };
+const keyOf = () => Object.values(JSON.parse(kept.get("appd:app/main/desk:unanswered") ?? "{}")).map((one) => one.key);
+
+test("a button is what the component said, and can be pressed", async () => {
+  const { home } = await opened(desk());
+  assert.deepEqual(JSON.parse(JSON.stringify(lend(home))), LEND);
+  assert.deepEqual([lend(home).sending, lend(home).underway, lend(home).outcome], [false, false, undefined]);
+});
+
+test("done: the words, the answer and the screen come at once, and only the button that was pressed is another", async () => {
+  const { app, home } = await opened(desk()), other = remove(home), pressed = lend(home).press({ book: "Emma", reader: "Ada" });
+  assert.deepEqual([lend(home).sending, lend(home).underway, home.updates], [true, true, 1]);
+  assert.equal(remove(home), other);
+  await soon();
+  assert.deepEqual(asked[0].body, { book: "Emma", to: { name: "Ada" }, desk: "one" });
+  assert.match(asked[0].then, /^desk\?have=/);
+  await asked[0].with({ book: "Emma" }, desk("One is lent"));
+  assert.deepEqual(await pressed, { what: "done", said: "Emma is lent", answer: { book: "Emma" }, go: undefined, change: undefined });
+  assert.deepEqual([drawn(home), lend(home).sending, lend(home).underway, lend(home).outcome.what, home.updates], ["One is lent", false, false, "done", 2]);
+  assert.equal(app.view.notice.said, "Emma is lent");
+  assert.equal(asked.length, 1);
+  assert.deepEqual(keyOf(), []);
+});
+
+test("refused: in words, as a word, and a reason for each input by the name it was handed over by", async () => {
+  const { app, home } = await opened(desk()), pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  await asked[0].with(REFUSED, desk("Somebody was quicker"), 422);
+  const outcome = await pressed;
+  assert.deepEqual(outcome, { what: "refused", said: "That does not work", why: "held", status: 422, fields: { book: "Nobody has it", reader: "Who is that?", due: "Not before today" } });
+  assert.equal(lend(home).outcome, outcome);
+  assert.deepEqual([drawn(home), lend(home).underway, app.view.notice.what], ["Somebody was quicker", false, "refused"]);
+  void lend(home).press({ book: "Persuasion", reader: "Ada" });
+  assert.equal(lend(home).outcome, undefined, "pressed again, what was said of the last time is gone");
+});
+
+test("a component that breaks down has answered: pressed again, it is another change", async () => {
+  const { home } = await opened(desk()), pressed = lend(home).press(); await soon();
+  await asked[0].with({ error: { code: "COMPONENT_ERROR", message: "it broke" } }, null, 502);
+  const { what, status, said, why, fields } = await pressed;
+  assert.deepEqual([what, status, said, why, fields], ["refused", 502, "it broke", undefined, {}]);
+  await soon(); await asked[1].says(desk());
+  void lend(home).press(); await soon();
+  assert.notEqual(asked[2].key, asked[0].key);
+});
+
+test("kept: whoever pressed hears so at once, and later what the origin decided", async () => {
+  const { app, home } = await opened(desk());
+  let outcome;
+  await hurried(async () => {
+    const pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+    await asked[0].with({ pending: true, id: "c1" }, desk(), 202, { "x-appd-pending": "c1" });
+    outcome = await pressed;
+    assert.deepEqual([outcome.what, outcome.change.id, lend(home).sending, lend(home).underway, app.view.notice.what], ["kept", "c1", false, true, "kept"]);
+    // The same request, under the same key: that is how this device is asked what became of it.
+    assert.deepEqual([asked[1].path, asked[1].key, asked[1].body], [asked[0].path, asked[0].key, asked[0].body]);
+    void asked[1].with({ pending: true, id: "c1" }, desk(), 202); await soon();
+    void asked[2].with(REFUSED, desk("Not lent"), 409); await soon();
+  });
+  const settled = await outcome.change.settled;
+  assert.deepEqual([settled.what, settled.status, settled.fields.reader], ["refused", 409, "Who is that?"]);
+  assert.deepEqual([lend(home).outcome, lend(home).underway, drawn(home)], [settled, false, "Not lent"]);
+});
+
+test("done on this device: what the origin makes of it is asked when somebody wants to know", async () => {
+  const { home } = await opened(desk()), pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  await asked[0].with({ book: "Emma" }, desk(), 200, { "x-appd-pending": "c2", "x-appd-offline": "true" });
+  const { what, change } = await pressed; await soon();
+  assert.deepEqual([what, change.id], ["done", "c2"]);
+  assert.ok(!asked.some((a) => a.path.endsWith("/_changes")));
+  const settled = change.settled; await soon();
+  await asked.find((a) => a.path === "/app/main/_changes").says({ changes: [{ id: "c2", state: "refused", status: 409, reason: "Ada has it", answer: { error: { fields: { book: "Lent", "to.name": "Not this one" } } } }] });
+  assert.deepEqual(await settled, { what: "refused", said: "Ada has it", why: undefined, status: 409, fields: { book: "Lent", reader: "Not this one" } });
+});
+
+test("what became of a change is asked as whoever is signed in, and somebody else is told nothing of it", async () => {
+  const { app, home } = await opened(desk());
+  await app.signed("ada"); await soon();
+  const done = async (id) => {
+    const pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+    await asked.findLast((a) => a.method === "POST" && a.path.endsWith("/loans")).with({ book: "Emma" }, desk(), 200, { "x-appd-pending": id, "x-appd-offline": "true" });
+    return (await pressed).change;
+  };
+  const list = () => asked.filter((a) => a.path === "/app/main/_changes").at(-1);
+  const first = (await done("c1")).settled; await soon();
+  assert.equal(list().by, "Bearer ada");
+  await list().says({ changes: [{ id: "c1", state: "applied", status: 201, answer: { book: "Emma" } }] });
+  assert.deepEqual(await first, { what: "done", answer: { book: "Emma" } });
+  const second = (await done("c2")).settled; await soon();
+  await list().says({ changes: [] });
+  assert.deepEqual(await second, { what: "unreachable" });
+});
+
+test("unreachable: pressed again it is the same change, and what waited behind it was never sent", async () => {
+  const { app, home } = await opened(desk());
+  navigator.onLine = false;
+  const first = lend(home).press({ book: "Emma", reader: "Ada" }), second = remove(home).press(); await soon();
+  assert.equal(asked.length, 1);
+  await asked[0].breaks();
+  assert.deepEqual([(await first).what, (await second).what, remove(home).outcome.what, app.view.notice.what], ["unreachable", "unreachable", "unreachable", "unreachable"]);
+  navigator.onLine = true; await soon();
+  assert.deepEqual(asked.map((a) => a.method), ["POST", "GET"], "the screen is asked for, and nothing else");
+  void lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  assert.equal(asked[2].key, asked[0].key);
+  await asked[2].with({ book: "Emma" }, desk());
+  void lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  assert.notEqual(asked.at(-1).key, asked[0].key, "it was answered: from now on it is another");
+});
+
+test("what answers in appd's place is nobody: it is asked again, and is still that change", async () => {
+  const { home } = await opened(desk()), pressed = lend(home).press({ book: "Emma", reader: "Ada" });
+  await soon();
+  await hurried(async () => {
+    // A proxy's page with status 200, a firewall, and a page to sign in to a network that is JSON besides.
+    await asked[0].instead("<p>Back soon</p>"); await asked[1].instead("no", 403); await asked[2].instead('{ "status": 200, "answer": {} }');
+  });
+  assert.deepEqual(asked.map((a) => a.key), Array(4).fill(asked[0].key));
+  assert.deepEqual([lend(home).sending, lend(home).outcome], [true, undefined]);
+  await asked[3].with({ book: "Emma" }, desk());
+  assert.equal((await pressed).what, "done");
+  void lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  assert.notEqual(asked.at(-1).key, asked[0].key, "it was answered: from now on it is another");
+});
+
+test("unreachable: what this device cannot do without a connection, in its words", async () => {
+  const { home } = await opened(desk()), pressed = lend(home).press(); await soon();
+  await asked[0].says({ error: { code: "OFFLINE", message: "not without a connection" } }, 503);
+  assert.deepEqual(await pressed, { what: "unreachable", said: "not without a connection" });
+});
+
+test("pressed twice before anything came of it, it is one change; with other values it is another, and comes after it", async () => {
+  const { home } = await opened(desk()), emma = { book: "Emma", reader: "Ada" };
+  const all = [lend(home).press(emma), lend(home).press(emma), lend(home).press({ ...emma, book: "Persuasion" })]; await soon();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].then, undefined, "others wait: the last of them asks for the screen");
+  await asked[0].says({ book: "Emma" });
+  assert.deepEqual([asked.length, asked[1].body.book, lend(home).sending], [2, "Persuasion", true]);
+  assert.ok(asked[1].then);
+  await asked[1].with({ book: "Persuasion" }, desk());
+  assert.deepEqual((await Promise.all(all)).map((o) => o.answer.book), ["Emma", "Emma", "Persuasion"]);
+  assert.deepEqual([asked.length, lend(home).underway], [2, false]);
+});
+
+test("whoever changes their mind and back has what they pressed last, also with no connection", async () => {
+  const size = (is) => ({ size: { label: is, method: "POST", path: "/size", body: { is } } }), PICK = { label: "Size", method: "POST", path: "/size", body: { is: { $value: "is" } } };
+  const page = () => screen("home", { id: "said", blocks: [{ text: "home" }, size("small"), size("large"), { pick: PICK }] });
+  const { app, home } = await opened(page()), small = () => home.view.panels[0].pieces[1].size, large = () => home.view.panels[0].pieces[2].size, pick = () => home.view.panels[0].pieces[3].pick;
+  for (const press of [() => [small(), large(), small()].map((it) => it.press()), () => ["small", "large", "small"].map((is) => pick().press({ is }))]) {
+    asked.length = 0; const all = press();
+    for (let i = 0; i < 3; i++) { await soon(); await (i < 2 ? asked[i].says({ n: i }) : asked[i].with({ n: i }, page())); }
+    assert.deepEqual([asked.map((a) => a.body.is), (await Promise.all(all)).map((o) => o.answer.n)], [["small", "large", "small"], [0, 1, 2]]);
+  }
+  asked.length = 0; const last = () => asked.findLast((a) => a.method === "POST"), keys = [];
+  for (const it of [small, large, small]) { const pressed = it().press(); await soon(); keys.push(last().key); await last().with({ pending: true, id: last().key }, null, 202); assert.equal((await pressed).what, "kept"); }
+  assert.deepEqual([new Set(keys).size, keyOf()], [3, [keys[2]]]);
+  app.ask = () => new Promise(() => {}); // (Nothing comes of a page that is closed.)
+});
+
+test("where each press counts, ten quick ones are ten, in their order, and the screen comes with the last", async () => {
+  const { home } = await opened(desk()), all = Array.from({ length: 10 }, () => one(home).press());
+  for (let i = 0; i < 10; i++) {
+    await soon();
+    assert.equal(asked.length, i + 1, "one at a time");
+    assert.equal(!!asked[i].then, i === 9);
+    void (i === 9 ? asked[i].with({ n: i }, desk("ten")) : asked[i].says({ n: i }));
+  }
+  assert.deepEqual((await Promise.all(all)).map((o) => o.answer.n), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(new Set(asked.map((a) => a.key)).size, 10);
+  assert.deepEqual([drawn(home), one(home).underway], ["ten", false]);
+});
+
+test("what is done aside waits for its turn, and nobody waits for it", async () => {
+  const LONG = { label: "Count the shelf", method: "POST", path: "/counts", aside: true, done: "{n} books" }, { app, home } = await opened(desk("home", { action: LONG })), count = () => home.view.panels[0].pieces[4].action;
+  const first = one(home).press(), long = count().press(), next = one(home).press(); await soon();
+  assert.deepEqual(asked.map((a) => a.path), ["/app/main/keys"], "it waits for what was pressed before it");
+  await asked[0].says({ n: 1 }); await first;
+  assert.deepEqual(asked.map((a) => a.path), ["/app/main/keys", "/app/main/counts", "/app/main/keys"], "and nobody waits for it");
+  assert.deepEqual([asked[1].then, !!asked[2].then], [undefined, true]);
+  await asked[2].with({ n: 2 }, desk("two", { action: LONG })); await next;
+  assert.deepEqual([drawn(home), count().sending, one(home).underway, asked.length], ["two", true, false, 3]);
+  void count().press(); await soon(); assert.equal(asked.length, 3, "it is one change until it has an answer");
+  await asked[1].says({ n: 90 });
+  assert.equal((await long).said, "90 books");
+  assert.deepEqual([count().sending, count().underway, app.view.notice.said, asked[3].path], [false, true, "90 books", "/app/main/desk"]);
+  await asked[3].says(desk("ninety", { action: LONG }));
+  assert.deepEqual([drawn(home), count().underway], ["ninety", false]);
+});
+
+test("what is done aside and is not answered takes nothing else with it", async () => {
+  const LONG = { label: "Count the shelf", method: "POST", path: "/counts", aside: true }, { home } = await opened(desk("home", { action: LONG }));
+  const long = home.view.panels[0].pieces[4].action.press(), next = one(home).press(), last = one(home).press(); await soon();
+  await asked[0].says({ error: { code: "OFFLINE", message: "not without a connection" } }, 503);
+  assert.equal((await long).what, "unreachable");
+  await asked[1].says({ n: 1 }); await asked.findLast((a) => a.path.endsWith("/keys")).with({ n: 2 }, desk("two", { action: LONG }));
+  assert.deepEqual([(await next).what, (await last).what], ["done", "done"]);
+});
+
+test("what only looks with a body has what is handed over in that, and nothing of it in its address", async () => {
+  const CHECK = { label: "Check", method: "QUERY", path: "/would?of=book", body: { text: { $value: "text" } }, done: "{n} parts" }, { app, home } = await opened(desk("home", { action: CHECK })), check = () => home.view.panels[0].pieces[4].action;
+  const lent = lend(home).press({ book: "Emma", reader: "Ada" }), long = "a".repeat(200_000); await soon();
+  assert.deepEqual([check().looks, lend(home).looks], [true, false], "whoever empties inputs once something is done leaves what was typed for it");
+  const first = check().press({ text: "{" }), last = check().press({ text: long }); await soon();
+  assert.deepEqual(asked.slice(1).map((a) => [a.method, a.url, a.body, a.key, a.then, a.watch]), ["{", long].map((text) => ["QUERY", "/app/main/would?of=book", { text }, undefined, undefined, undefined]));
+  await asked[2].says({ n: 2 }); await asked[1].says({ error: { message: "No", fields: { text: "It ends too soon" } } }, 400);
+  assert.deepEqual([(await last).said, (await first).fields.text, check().outcome], ["2 parts", "It ends too soon", await last]);
+  await soon(); assert.equal(asked.length, 3, "nobody waited for the change, and no screen is asked for again");
+  await asked[0].with({ book: "Emma" }, desk("One is lent", { action: CHECK })); assert.equal((await lent).what, "done");
+});
+
+test("what only looks: what is handed over goes into its address, and it waits for nobody and changes nothing", async () => {
+  const MORE = { label: "More", method: "GET", path: "/books?shelf=3", body: { after: { $value: "after" }, no: null }, done: "{books.length} more" }, { app, home } = await opened(desk("home", { action: MORE })), more = () => home.view.panels[0].pieces[4].action;
+  const lent = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  const first = more().press({ after: "a b", find: ["x", "y"] }), same = more().press({ after: "a b", find: ["x", "y"] }), last = more().press({ after: 7 }); await soon();
+  assert.deepEqual(asked.slice(1).map((a) => [a.method, a.url, a.body, a.key, a.then, a.watch]), [
+    ["GET", "/app/main/books?shelf=3&find=%5B%22x%22%2C%22y%22%5D&after=a+b", undefined, undefined, undefined, undefined], ["GET", "/app/main/books?shelf=3&after=7", undefined, undefined, undefined, undefined]]);
+  assert.deepEqual([more().sending, lend(home).sending], [true, true]);
+  await asked[2].says({ books: ["Emma", "Persuasion"] });
+  assert.deepEqual([(await last).answer.books.length, more().sending, app.view.notice.said], [2, true, "2 more"]);
+  await asked[1].says(REFUSED, 422);
+  assert.deepEqual([(await first).fields.book, await same, more().sending], ["Nobody has it", await first, false]);
+  assert.equal(more().outcome, await last, "it was answered first, and pressed last");
+  await soon(); assert.equal(asked.length, 3, "no screen is asked for again");
+  await asked[0].with({ book: "Emma" }, desk("One is lent", { action: MORE })); assert.equal((await lent).what, "done");
+  assert.deepEqual([asked.length, keyOf()], [3, []]);
+});
+
+test("a press is the same function while it does the same, so that what is run when it changes is run once", async () => {
+  const more = (it) => it.view.panels[0].pieces[0].more, list = (label, path = "books") => screen("home", { id: "list", blocks: [{ more: { method: "GET", path, label } }] });
+  const { home } = await opened(list("More")), had = more(home), { press } = had;
+  const pressed = press(); await soon();
+  assert.ok(more(home) !== had && more(home).sending && more(home).press === press);
+  await asked[0].says({ rows: [1] }); await pressed;
+  assert.ok(more(home).outcome && more(home).press === press);
+  void home.load(); await soon(); await asked.at(-1).says(list("More books"));
+  assert.ok(more(home).label === "More books" && more(home).press === press);
+  void home.load(); await soon(); await asked.at(-1).says(list("More books", "books?of=ada"));
+  assert.notEqual(more(home).press, press);
+  void more(home).press(); await soon();
+  assert.match(asked.at(-1).url, /books\?of=ada$/);
+});
+
+test("what only looks is given up when the person leaves the screen, and when somebody else is there", async () => {
+  const MORE = { label: "More", method: "GET", path: "/books" }, page = desk("home", { action: MORE }), { app, home } = await opened(page), more = (it) => it.view.panels[0].pieces[4].action;
+  await app.signed("ada");
+  const left = more(home).press(); await soon();
+  const next = goes(app, home, "tickets"); await soon();
+  assert.deepEqual([asked[0].given, (await left).what, app.view.notice], [true, "unreachable", null]);
+  const back = goes(app, next, app.home); await soon(); await asked.at(-1).says(page);
+  assert.deepEqual([more(back).sending, more(back).outcome], [false, undefined]);
+  const from = asked.length, hers = more(back).press(); await soon();
+  app.tell("done", "For Ada");
+  await app.signed("emma"); await soon(); await asked.at(-1).says(page);
+  assert.deepEqual([asked[from].given, (await hers).what, more(back).outcome, app.view.notice], [true, "unreachable", undefined, null]);
+});
+
+test("a button says what came of its last press, though one before it is answered later", async () => {
+  const LONG = { label: "Count", method: "POST", path: "/counts", aside: true, body: { shelf: { $value: "shelf" } } }, { home } = await opened(desk("home", { action: LONG })), count = () => home.view.panels[0].pieces[4].action;
+  const first = count().press({ shelf: 1 }), last = count().press({ shelf: 2 }); await soon();
+  await asked[1].says({ n: 20 }); await last; await asked[0].says({ n: 10 });
+  assert.deepEqual([(await first).answer.n, count().outcome.answer.n, count().sending], [10, 20, false]);
+});
+
+test("what is being removed stays under way until a screen without it is there", async () => {
+  const { home } = await opened(desk()), gone = remove(home).press(), next = one(home).press(); await soon();
+  await asked[0].says({}); await gone;
+  assert.deepEqual([remove(home).sending, remove(home).underway, remove(home).outcome.what], [false, true, "done"]);
+  await asked[1].with({}, desk("later")); await next;
+  assert.equal(remove(home).underway, false);
+});
+
+test("the person goes on meanwhile: whoever waits hears it, nobody is led anywhere, and the new screen is not the old one", async () => {
+  const GO = { label: "Lend and look", method: "POST", path: "/loans/look", go: "book/{id}" }, { app, home } = await opened(desk("home", { action: GO })), went = [];
+  app.onGo = (place) => went.push(place);
+  const look = () => home.view.panels[0].pieces[4].action;
+  const first = look().press(); await soon();
+  await asked[0].says({ id: 7 });
+  assert.deepEqual([(await first).go, went], ["book/7", ["book/7"]]);
+  await soon(); await asked[1].says(desk("home", { action: GO }));
+  const second = look().press(), third = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  const next = goes(app, home, "tickets"); await soon();
+  await asked[3].says(says("tickets"));
+  await asked[2].says({ id: 8 }); assert.equal((await second).go, "book/8");
+  await asked[4].with({ book: "Emma" }, desk("One is lent")); assert.equal((await third).what, "done");
+  assert.deepEqual([went, drawn(next)], [["book/7"], "tickets"]);
+  await soon();
+  assert.deepEqual([asked[5].path, asked.length], ["/app/main/desk/tickets", 6], "it may show there too");
+});
+
+test("whoever comes back finds what they pressed still under way", async () => {
+  const { app, home } = await opened(desk()), pressed = lend(home).press(); await soon();
+  const next = goes(app, home, "tickets"); await soon();
+  const back = goes(app, next, app.home); await soon(); await asked.at(-1).says(desk());
+  assert.equal(back, home);
+  assert.equal(lend(back).sending, true);
+  assert.equal((void lend(back).press(), asked.filter((a) => a.path.endsWith("/loans")).length), 1);
+  await asked[0].with({ book: "Emma" }, desk("One is lent")); await pressed;
+  assert.deepEqual([lend(back).sending, drawn(back)], [false, "One is lent"]);
+});
+
+test("the app is killed before the answer: its key was written down, and the same press is the same change", async () => {
+  const { home } = await opened(desk());
+  void lend(home).press({ book: "Emma", reader: "Ada" }); void one(home).press(); await soon();
+  assert.deepEqual(keyOf(), [asked[0].key]);
+  const [first] = asked.splice(0), again = new App(), it = again.screen(again.home); it.subscribe(() => {}); await soon(); await asked[0].says(desk());
+  void lend(it).press({ book: "Emma", reader: "Ada" }); await soon();
+  assert.deepEqual([asked.at(-1).key, asked.at(-1).body], [first.key, first.body]);
+});
+
+test("the app is closed after a change was kept: this device still has it, and says so; pressed once more, it is that change", async () => {
+  const { app, home } = await opened(desk());
+  const pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  const { key } = asked[0]; await asked[0].with({ pending: true, id: "c1" }, desk(), 202, { "x-appd-offline": "true" });
+  assert.equal((await pressed).what, "kept");
+  assert.deepEqual(keyOf(), [key]);
+  // (Nothing comes of a page that is closed.)
+  app.ask = () => new Promise(() => {}); await soon(); asked.length = 0;
+  // Somebody opens it again, still without a connection: this device answers.
+  const again = new App(), it = again.screen(again.home); it.subscribe(() => {}); await soon();
+  await asked[0].says(desk(), 200, { "x-appd-offline": "true" }); await soon();
+  assert.deepEqual([it.view.state, lend(it).underway], ["here", false], "the button does not know of it any more");
+  await asked.find((a) => a.path === "/_edge/nodes/default").says({ link: "down", behind: false, components: ["main/desk 1.0.0"], outbox: { pending: 1, refused: 0, held: 0 } });
+  assert.deepEqual(again.view.link, { down: true, ready: true, waiting: 1, unapplied: 0 });
+  assert.equal(it.view.panels[0].away, true, "and each panel knows that there is no connection");
+  await hurried(async () => {
+    const once = lend(it).press({ book: "Emma", reader: "Ada" }); await soon();
+    const [first] = asked.filter((a) => a.path.endsWith("/loans")); assert.equal(first.key, key);
+    await first.with({ pending: true, id: "c1" }, desk(), 202, { "x-appd-offline": "true" });
+    const { what, change } = await once; assert.deepEqual([what, change.id], ["kept", "c1"]);
+    // There is a connection again, and the origin has decided.
+    const asks = asked.filter((a) => a.path.endsWith("/loans")).at(-1); assert.equal(asks.key, key);
+    void asks.with({ book: "Emma" }, desk("One is lent"));
+    assert.equal((await change.settled).what, "done");
+  });
+  assert.deepEqual([drawn(it), lend(it).underway, keyOf()], ["One is lent", false, []]);
+});
+
+test("what this device keeps goes on, whatever else gets no answer", async () => {
+  const { home } = await opened(desk()), loans = () => asked.filter((a) => a.path.endsWith("/loans"));
+  await hurried(async () => {
+    const pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+    await loans()[0].with({ pending: true, id: "c1" }, desk(), 202, { "x-appd-offline": "true" });
+    const { change } = await pressed;
+    // This device cannot do this one by itself.
+    const other = remove(home).press(); await soon();
+    await asked.findLast((a) => a.method === "DELETE").says({ error: { code: "OFFLINE", message: "This needs a connection" } }, 503);
+    assert.equal((await other).what, "unreachable");
+    // It is asked for again, for as long as it is only kept.
+    await loans()[1].with({ pending: true, id: "c1" }, desk(), 202);
+    assert.deepEqual(loans().map((a) => a.key), Array(3).fill(loans()[0].key));
+    // The origin has decided. It names a part of the request, and the button an input.
+    void loans()[2].with(REFUSED, desk(), 409);
+    const settled = await change.settled;
+    assert.deepEqual([settled.what, settled.fields.reader, lend(home).underway], ["refused", "Who is that?", false]);
+  });
+});
+
+test("somebody signs in: nothing is known of what was kept before, and it is not asked for in their name", async () => {
+  for (const before of ["", "ada"]) {
+    const { app, home } = await opened(desk()), loans = () => asked.filter((a) => a.path.endsWith("/loans"));
+    await app.signed(before); await soon();
+    await hurried(async () => {
+      const pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+      await loans()[0].with({ pending: true, id: "c1" }, desk(), 202, { "x-appd-offline": "true" });
+      const { change } = await pressed;
+      void app.signed("grace"); await soon(); await asked.find((a) => a.path.endsWith("/leave"))?.says({});
+      void loans()[1].with({ pending: true, id: "c1" }, desk(), 202);
+      assert.equal((await change.settled).what, "unreachable");
+    });
+    void home.load(); await soon(); await asked.findLast((a) => a.method === "GET" && !a.given && a.by === "Bearer grace").says(desk());
+    assert.deepEqual([lend(home).underway, lend(home).outcome, loans().map((a) => a.by)], [false, undefined, Array(2).fill(before ? `Bearer ${before}` : undefined)]);
+  }
+});
+
+test("what goes well takes away that something else was refused", async () => {
+  const { app, home } = await opened(desk());
+  void lend(home).press({ book: "Emma", reader: "Ada" }); await soon(); await asked[0].with(REFUSED, desk(), 409);
+  assert.equal(app.view.notice.what, "refused");
+  void remove(home).press(); await soon(); await asked.at(-1).with({}, desk());
+  assert.equal(app.view.notice, null);
+});
+
+test("somebody signs in or out: what was pressed before and not sent yet is not sent in another's name", async () => {
+  const OUT = { label: "Sign out", method: "DELETE", path: "/sessions", session: "" }, { app, home } = await opened(desk("home", { action: OUT }));
+  await app.signed("ada");
+  const out = home.view.panels[0].pieces[4].action.press(), late = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  assert.deepEqual([asked[0].body, asked[0].by], [{ session: "ada" }, "Bearer ada"]);
+  await asked[0].says({});
+  assert.deepEqual([(await out).what, (await late).what, app.session, app.view.who], ["done", "unreachable", "", 1]);
+  assert.deepEqual(asked.filter((a) => a.method === "POST").length, 0);
+  // The other way round, with somebody there already.
+  const IN = { label: "Sign in", method: "POST", path: "/sessions", session: "token" }; await app.signed("visitor");
+  // (What nobody had asked for is no answer for a visitor: it is asked for once more.)
+  for (let i = 0; i < 2; i++) await asked.at(-1).says(desk("home", { action: IN }));
+  asked.length = 0;
+  const enters = home.view.panels[0].pieces[4].action.press({ badge: 7 }), early = one(home).press(); await soon();
+  await asked[0].says({ token: "emma" });
+  assert.deepEqual([(await enters).what, (await early).what, app.session, asked.filter((a) => a.path.endsWith("/keys")).length], ["done", "unreachable", "emma", 0]);
+});
+
+test("what is handed over goes where the component asks for it, and what is besides under its own name", async () => {
+  const INK = { label: "Sign", method: "POST", path: "/lines", body: { ink: { $value: "ink/colour" }, by: "desk" } }, { home } = await opened(screen("home", { id: "said", blocks: [{ action: INK }] }, { id: "ink", blocks: [] }));
+  const sign = () => home.view.panels[0].pieces[0].action, sent = async (given) => { void sign().press(given); await soon(); const { body } = asked.at(-1); await asked.at(-1).with({}, null); await soon(); return body; };
+  assert.deepEqual(await sent({ says: "Hello", copies: 2, by: "me" }), { says: "Hello", copies: 2, by: "desk", ink: null });
+  const { updates } = home;
+  home.view.panels[1].put("colour", "blue");
+  assert.equal(home.updates, updates, "nothing is drawn again for it");
+  assert.deepEqual(await sent(), { ink: "blue", by: "desk" });
+  assert.deepEqual(await sent({ "ink/colour": "black" }), { ink: "black", by: "desk" });
+  const form = new FormData(); form.append("says", "Hello"); form.append("tag", "a"); form.append("tag", "b");
+  assert.deepEqual(await sent(form), { says: "Hello", tag: ["a", "b"], ink: "blue", by: "desk" });
+  assert.deepEqual(await sent(new Event("click")), { ink: "blue", by: "desk" }, "a click hands over nothing");
+  assert.deepEqual(await sent({ nativeEvent: { pageX: 1 }, target: 7 }), { ink: "blue", by: "desk" }, "nor does a touch, as React Native tells of one");
+  form.set("says", new File([""], "a.txt"));
+  await assert.rejects(sign().press(form), /"says" is a file/);
+});
+
+test("a code that is read goes with what a scan asks for", async () => {
+  const { app, home } = await opened(screen("home", { id: "said", blocks: [{ scan: { label: "Scan", method: "POST", path: "/returns", body: { desk: "one" } } }] }));
+  void app.read("4006381", home.view.panels[0].pieces[0].scan); await soon();
+  assert.deepEqual(asked[0].body, { code: "4006381", desk: "one" });
+});
+
+test("a press that wants the device's owner goes out with their yes, and else nothing was pressed", async () => {
+  const { app, home } = await opened(screen("home", { id: "said", blocks: [{ text: "home" }, { action: { ...LEND, owner: "To lend this book" } }] })), press = () => lend(home).press({ book: "Emma", reader: "Ada" }), had = asked.length;
+  const refused = { what: "refused", status: 0, why: "owner", fields: {} };
+  assert.deepEqual(await press(), refused, "the app has no way to ask");
+  assert.equal(app.view.notice.what, "unasked");
+  const heard = []; let says;
+  app.owner = (reason) => { heard.push(reason); return new Promise((on) => { says = on; }); };
+  const no = press(), meanwhile = press(); says("no");
+  assert.deepEqual([await no, await meanwhile, heard, app.view.notice.what], [refused, refused, ["To lend this book"], "denied"], "one question at a time");
+  assert.deepEqual([asked.length, lend(home).sending, lend(home).outcome], [had, false, undefined]);
+  app.owner = () => { throw new Error("it broke"); };
+  assert.deepEqual(await press(), refused);
+  app.owner = async () => "yes";
+  void press(); await soon();
+  assert.deepEqual(asked[had].body, { book: "Emma", to: { name: "Ada" }, desk: "one" });
+});

@@ -1,0 +1,30 @@
+{
+  "says": "What an input has after somebody typed: `typed` is what stood in it, one after another, and `is` what a body, a condition and a text that asks for its name are given then. Nothing typed is a field that nobody touched and that begins with nothing. The tests of every SDK that draws go through them.",
+  "cases": [
+    { "name": "nobody touched it", "kind": "text", "typed": [], "is": null },
+    { "name": "nobody touched a number", "kind": "number", "typed": [], "is": null },
+    { "name": "a text", "kind": "text", "typed": ["E", "Em"], "is": "Em" },
+    { "name": "a text that was deleted again", "kind": "text", "typed": ["Emma", ""], "is": "" },
+    { "name": "spaces", "kind": "text", "typed": ["  "], "is": "  " },
+    { "name": "digits in a text", "kind": "text", "typed": ["38"], "is": "38" },
+    { "name": "a PIN keeps its nought", "kind": "pin", "typed": ["0123"], "is": "0123" },
+    { "name": "so do the digits of a name", "kind": "digits", "typed": ["0123"], "is": "0123" },
+    { "name": "a number", "kind": "number", "typed": ["3", "38"], "is": 38 },
+    { "name": "a number that was deleted again", "kind": "number", "typed": ["38", ""], "is": "" },
+    { "name": "a number after one that was deleted", "kind": "number", "typed": ["38", "", "7"], "is": 7 },
+    { "name": "a number with more to come", "kind": "number", "typed": ["3."], "is": 3 },
+    { "name": "a part of one", "kind": "number", "typed": ["3.5"], "is": 3.5 },
+    { "name": "with a comma, as many write it", "kind": "number", "typed": ["3,5"], "is": 3.5 },
+    { "name": "without a nought before it", "kind": "number", "typed": [".5"], "is": 0.5 },
+    { "name": "less than nought", "kind": "number", "typed": ["-3"], "is": -3 },
+    { "name": "spaces around it", "kind": "number", "typed": [" 7 "], "is": 7 },
+    { "name": "a word for a number stays as it was typed", "kind": "number", "typed": ["three"], "is": "three" },
+    { "name": "a sign with nothing after it", "kind": "number", "typed": ["-"], "is": "-" },
+    { "name": "only spaces, in a number", "kind": "number", "typed": ["  "], "is": "  " },
+    { "name": "a thousand to one person, and one to another: nobody guesses", "kind": "number", "typed": ["1,000"], "is": "1,000" },
+    { "name": "two commas", "kind": "number", "typed": ["1,000,000"], "is": "1,000,000" },
+    { "name": "what only a program takes for a number", "kind": "number", "typed": ["1e3"], "is": "1e3" },
+    { "name": "neither does a program's word for one count", "kind": "number", "typed": ["Infinity"], "is": "Infinity" },
+    { "name": "a number and what it counts", "kind": "number", "typed": ["7f"], "is": "7f" }
+  ]
+}

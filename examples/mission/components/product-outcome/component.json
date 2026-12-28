@@ -1,0 +1,8 @@
+{
+  "name": "product-outcome",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "office.ui": "^1.0.0", "outcomes": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "office.ui": { "screen": ["product/$name"] } }
+}

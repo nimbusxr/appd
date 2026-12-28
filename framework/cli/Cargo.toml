@@ -1,0 +1,33 @@
+[package]
+name = "appd-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The command `appd`, one program: it builds components, runs a host and manages applications."
+# What it carries (the host, and what an application starts with) is made before it: node framework/cli/build.mjs
+build = "build.rs"
+
+[[bin]]
+name = "appd"
+path = "src/main.rs"
+
+[dependencies]
+# What is hashed and signed, and how: the same code that the host judges it by.
+appd-core = { path = "../core" }
+# What gives a component in a language that expects a system what it may have of one.
+appd-wasi-join = { path = "../../sdk/wasi/join" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+getrandom = "0.3"
+# A host may be behind HTTPS, with a certificate that this system trusts.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "prefer-post-quantum"] }
+libc = "0.2"
+# Compositions as they are written, in YAML. (It refuses a file that is made to grow without end.)
+serde-saphyr = { version = "3.2", default-features = false, features = ["deserialize"] }
+# What tells of files that are saved: FSEvents on a Mac, inotify on Linux.
+notify = { version = "9.0", default-features = false, features = ["macos_fsevent"] }
+
+[dev-dependencies]
+wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "gc", "gc-drc"] }

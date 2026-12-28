@@ -1,0 +1,50 @@
+[
+  {
+    "name": "droid-off",
+    "listen": "0.0.0.0:8801",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "droid-back-on",
+    "listen": "0.0.0.0:8802",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "droid-show",
+    "listen": "0.0.0.0:8803",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "screens-on",
+    "listen": "0.0.0.0:8804",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "droid-on",
+    "listen": "0.0.0.0:8805",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "ios-on",
+    "listen": "0.0.0.0:8806",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "flutter-off",
+    "listen": "0.0.0.0:8784",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "react-off",
+    "listen": "0.0.0.0:8783",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  }
+]

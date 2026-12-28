@@ -1,0 +1,12 @@
+{
+  "name": "kafka-groups-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "groups": "^1.0.0", "topics": "^1.0.0" },
+  "optional": { "watch": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/groups", "cluster/group", "cluster/group/members", "cluster/group/move", "cluster/group/forget", "cluster/group/back", "cluster/group/delete", "cluster/topic/groups"] } },
+  "routes": [
+    { "method": "QUERY", "path": "/clusters/:cluster/group/would/:change", "entrypoint": "Would" },
+    { "method": "POST", "path": "/clusters/:cluster/group/changed/:change", "entrypoint": "Do" }
+  ]
+}

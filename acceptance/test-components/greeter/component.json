@@ -1,0 +1,20 @@
+{
+  "name": "greeter",
+  "version": "1.0.0",
+  "embed": true,
+  "provides": { "identity": { "version": "1.0.0", "entrypoint": "Who" } },
+  "entities": {
+    "asked": { "schema": 1 },
+    "guest": { "schema": 1 },
+    "book": { "schema": 1, "copy": true, "begin": true }
+  },
+  "routes": [
+    { "method": "GET", "path": "/greeter", "entrypoint": "Greet" },
+    { "method": "GET", "path": "/greeter/door", "entrypoint": "Greet", "open": true },
+    { "method": "POST", "path": "/greeter/goodbye", "entrypoint": "Leave" },
+    { "method": "GET", "path": "/greeter/card", "entrypoint": "Card" },
+    { "method": "GET", "path": "/greeter/book", "entrypoint": "Read" },
+    { "method": "POST", "path": "/greeter/book", "entrypoint": "Sign" }
+  ],
+  "warm": ["/greeter/book"]
+}

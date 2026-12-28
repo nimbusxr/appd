@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nimbusxr/axx/main/schemas/v0/axx.schema.json
+# The same scenarios with the cloud's host in gVisor (ADR 90, framework/cli/gvisor.mjs; it needs Docker, and gVisor
+# in .data/gvisor/bin): `axx run --profile gvisor`.
+run:
+  # One process, and each request takes it longer there: with more at once, pages wait past the ten seconds
+  # that a scenario gives them.
+  workers: 6
+services:
+  appd:
+    command: mise exec -- node framework/cli/gvisor.mjs serve --fresh --data .appd/acceptance --secrets acceptance/keys/secrets.json examples/*/components examples/*/web acceptance/test-components acceptance/test-web
+    stop:
+      grace: 30s
+    cleanup: docker rm -f appd-gvisor

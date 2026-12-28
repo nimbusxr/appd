@@ -1,0 +1,16 @@
+/* The page around the screens. What is on them says for itself how it looks. */
+:root { color-scheme: light dark; }
+body { margin: 0; font: 16px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink, light-dark(#111111, #f4f3f0)); background: var(--paper, light-dark(#ffffff, #141412)); -webkit-font-smoothing: antialiased; }
+header { padding: 14px 16px 0; }
+#brand { color: inherit; font-weight: 700; font-size: 20px; text-decoration: none; }
+#link { margin-left: 12px; font-size: 14px; color: light-dark(#666666, #a5a39c); }
+#says { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; margin: 0; padding: 12px 18px; border-radius: 12px; color: #ffffff; background: #222222; box-shadow: 0 6px 24px #0005; }
+.appd-agree { box-sizing: border-box; width: calc(100% - 40px); max-width: 380px; padding: 24px; border: 0; border-radius: 20px; color: inherit; background: light-dark(#ffffff, #242421); box-shadow: 0 12px 48px #0006; }
+.appd-agree::backdrop { background: #0008; }
+.appd-agree p { margin: 0 0 20px; font-size: 19px; font-weight: 600; outline: 0; }
+.appd-agree div { display: flex; gap: 10px; }
+.appd-agree button { flex: 1; padding: 13px; border: 0; border-radius: 12px; font: inherit; font-weight: 600; color: inherit; background: light-dark(#eeece6, #35342f); cursor: pointer; }
+/* (The yes looks like the buttons on the screens, whose colour is the application's.) */
+.appd-agree button:last-child { color: light-dark(#ffffff, #000000); background: var(--accent, light-dark(#1d4ed8, #7ea2ff)); }
+.appd-agree button:disabled { opacity: .55; }
+.appd-agree button:focus-visible { outline: 2px solid var(--accent, light-dark(#1d4ed8, #7ea2ff)); outline-offset: 2px; }

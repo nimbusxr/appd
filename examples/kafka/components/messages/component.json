@@ -1,0 +1,14 @@
+{
+  "name": "kafka-messages",
+  "version": "1.0.0",
+  "requires": { "changes": "^1.0.0" },
+  "optional": { "schemas": "^1.0.0" },
+  "provides": { "messages": { "version": "1.0.0", "entrypoint": "Messages" } },
+  "activate": "Messages",
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/topics/:topic/messages", "entrypoint": "list" },
+    { "method": "GET", "path": "/clusters/:cluster/topics/:topic/messages/:partition/:offset", "entrypoint": "get" },
+    { "method": "GET", "path": "/clusters/:cluster/topics/:topic/shape", "entrypoint": "shape" },
+    { "method": "POST", "path": "/clusters/:cluster/topics/:topic/messages", "entrypoint": "send" }
+  ]
+}

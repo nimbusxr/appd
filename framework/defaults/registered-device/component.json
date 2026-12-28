@@ -1,0 +1,6 @@
+{
+  "name": "registered-device",
+  "version": "1.0.0",
+  "embed": true,
+  "provides": { "$name": { "version": "1.0.0", "entrypoint": "Registered" } }
+}

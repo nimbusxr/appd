@@ -1,0 +1,12 @@
+{
+  "name": "loans",
+  "version": "1.0.0",
+  "provides": { "loans": { "version": "1.0.0", "entrypoint": "Loans", "operations": { "rule": {} } } },
+  "routes": [
+    { "method": "POST", "path": "/loans", "entrypoint": "Lend" },
+    { "method": "GET", "path": "/loans/:book", "entrypoint": "Look" },
+    { "method": "DELETE", "path": "/loans/:book", "entrypoint": "Return" },
+    { "method": "GET", "path": "/loans/:book/live", "entrypoint": "Follow" }
+  ],
+  "entities": { "loan": { "schema": 1 } }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "decisions",
+  "version": "1.0.0",
+  "requires": { "outcomes": "^1.0.0" },
+  "activate": "Decisions",
+  "routes": [{ "method": "POST", "path": "/$name/press", "entrypoint": "Press" }]
+}

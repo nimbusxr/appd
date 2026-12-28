@@ -1,0 +1,16 @@
+{
+  "name": "kafka-schemas",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "changes": "^1.0.0" },
+  "provides": { "schemas": { "version": "1.0.0", "entrypoint": "Schemas" } },
+  "activate": "Schemas",
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/schemas", "entrypoint": "list" },
+    { "method": "PUT", "path": "/clusters/:cluster/schemas", "entrypoint": "compatibility" },
+    { "method": "GET", "path": "/clusters/:cluster/schemas/:subject", "entrypoint": "get" },
+    { "method": "POST", "path": "/clusters/:cluster/schemas/:subject", "entrypoint": "add" },
+    { "method": "PUT", "path": "/clusters/:cluster/schemas/:subject", "entrypoint": "compatibility" },
+    { "method": "DELETE", "path": "/clusters/:cluster/schemas/:subject", "entrypoint": "delete" },
+    { "method": "DELETE", "path": "/clusters/:cluster/schemas/:subject/versions/:version", "entrypoint": "delete" }
+  ]
+}

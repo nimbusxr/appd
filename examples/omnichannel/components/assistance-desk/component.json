@@ -1,0 +1,42 @@
+{
+  "name": "assistance-desk",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": {
+    "assistance": "^1.0.0",
+    "handheld.ui": "^1.0.0",
+    "shop.ui": "^1.0.0",
+    "identity": "^1.0.0",
+    "store.floor": "^1.0.0"
+  },
+  "activate": "Face",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/calls/:id/coming",
+      "entrypoint": "Coming"
+    },
+    {
+      "method": "POST",
+      "path": "/calls/:id/say",
+      "entrypoint": "Say"
+    },
+    {
+      "method": "POST",
+      "path": "/calls/:id/here",
+      "entrypoint": "Here"
+    },
+    {
+      "method": "POST",
+      "path": "/calls/:id/with",
+      "entrypoint": "With"
+    }
+  ],
+  "claims": {
+    "handheld.ui": {
+      "screen": [
+        "call"
+      ]
+    }
+  }
+}

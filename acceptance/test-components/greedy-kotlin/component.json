@@ -1,0 +1,11 @@
+{
+  "name": "greedy-kotlin",
+  "version": "1.0.0",
+  "embed": true,
+  "entities": { "looks": { "schema": 1, "copy": true, "begin": true } },
+  "routes": [
+    { "method": "GET", "path": "/greedy", "entrypoint": "Fine" },
+    { "method": "POST", "path": "/greedy/memory", "entrypoint": "Memory" },
+    { "method": "POST", "path": "/greedy/keeps", "entrypoint": "Keeps" }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "order": {
+    "method": "GET",
+    "path": "/durable-order/ecommerce/orders/order-1",
+    "keep": { "payment": "\"payment\":\\{\"id\":\"([^\"]+)\"" }
+  },
+  "payment": { "method": "GET", "path": "/durable-order/ecommerce/payments/{payment}" }
+}

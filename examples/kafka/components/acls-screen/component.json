@@ -1,0 +1,12 @@
+{
+  "name": "kafka-acls-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "acls": "^1.0.0" },
+  "optional": { "topics": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/acls", "cluster/acls/add", "cluster/acl"] } },
+  "routes": [
+    { "method": "QUERY", "path": "/clusters/:cluster/acl/would/:change", "entrypoint": "Would" },
+    { "method": "POST", "path": "/clusters/:cluster/acl/changed/:change", "entrypoint": "Do" }
+  ]
+}

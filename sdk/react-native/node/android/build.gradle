@@ -1,0 +1,12 @@
+// The node for Android. An app that names `@appd/react-native-node` has it by itself; the library is built by ../build.sh.
+apply plugin: "com.android.library"
+apply plugin: "com.facebook.react"
+
+android {
+    namespace "dev.appd.reactnative.node"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig { minSdk 30 }
+}
+dependencies { implementation "com.facebook.react:react-android" }
+// The edge host, and what it needs of Android. (From where this folder is, not from the app's node_modules, which only point at it.)
+apply from: new File(projectDir.canonicalFile, "../../../../framework/edge/phone/android.gradle").canonicalFile

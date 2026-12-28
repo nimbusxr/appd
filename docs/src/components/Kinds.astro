@@ -1,0 +1,18 @@
+---
+// The four kinds of page, in the header (where Starlight has room for links to elsewhere), and where the source is.
+import { Icon } from '@astrojs/starlight/components';
+import config from 'virtual:starlight/user-config';
+const here = Astro.locals.starlightRoute.id.split('/')[0];
+const first = (config.sidebar ?? []).map((group: any) => ({ label: group.label, to: group.items[0].slug ?? group.items[0] }));
+---
+<nav class="kinds" aria-label="Kinds of page">{first.map(({ label, to }) => <a href={`/${to}/`} aria-current={to.startsWith(`${here}/`) ? 'true' : undefined}>{label}</a>)}</nav>
+<a class="source-of" href="https://github.com/nimbusxr/appd" aria-label="appd on GitHub"><Icon name="github" size="1.25rem" /></a>
+<style>
+	.kinds { display: none; gap: 1.5rem; }
+	.kinds a { color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); text-decoration: none; padding-block: 0.5rem; }
+	.kinds a:hover, .kinds a[aria-current] { color: var(--sl-color-white); }
+	.kinds a[aria-current] { box-shadow: inset 0 -3px var(--blue-left); }
+	.source-of { display: inline-flex; padding: 0.5rem; color: var(--sl-color-gray-2); }
+	.source-of:hover { color: var(--sl-color-white); }
+	@media (min-width: 72rem) { .kinds { display: flex; } }
+</style>

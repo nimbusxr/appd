@@ -1,0 +1,6 @@
+# axx's agent skills: `axx skills install` writes them
+.agents/skills/axx-*
+.agents/skills/.axx-lock.json
+.claude/skills/axx-*
+# What the film's cameras see: demos/codes.mjs draws them
+demos/codes/

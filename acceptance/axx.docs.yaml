@@ -1,0 +1,228 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nimbusxr/axx/main/schemas/v0/axx.schema.json
+# The website's videos: `mise run video <name>` makes one of them from demos/<name>.demo.feature. Each is of one application, which its tag
+# names, and nothing but that application is made, built or started for it.
+hooks:
+  commands: []
+
+services:
+  appd:
+    command: framework/cli/appd serve --fresh --data .appd/acceptance examples/library/components examples/library/web
+    active:
+      tags: ["@library", "@five-apps"]
+  first-app:
+    # What somebody has who writes their first application: `appd dev` in a folder of its own, in which the video then changes the files.
+    command: mkdir -p ../.data && rm -rf ../.data/first-app && cp -R demos/first-app/before ../.data/first-app && cd ../.data/first-app && exec ../../framework/cli/appd dev --fresh
+    shell: true
+    active:
+      tags: ["@first-app"]
+    ready:
+      log: library is at
+      timeout: 900s
+  kubernetes:
+    command: mise exec -- node ../examples/kubernetes/open.mjs
+    active:
+      tags: ["@kubernetes"]
+    ready:
+      log: Three pods are up
+      timeout: 900s
+  servers:
+    # The library on servers, as they are installed, and what one of them loses is to be seen: the cloud of cloud/compose.yaml, with nothing in it
+    # but the library. The first version of appd and the next are two images: `node framework/cli/image.mjs --tag appd:1 --version 1`, and 2.
+    command: >-
+      cd .. && framework/cli/appd build framework/defaults examples/library/components examples/library/web
+      && framework/cli/appd keygen .appd/operator.json | sed -n 's/.*"key": "\(.*\)".*/APPD_OPERATORS=operator=\1/p' > acceptance/cloud/.env
+      && cd acceptance/cloud && docker compose up --wait && exec docker compose logs --follow --since 1s
+    shell: true
+    env:
+      COMPOSE_PROJECT_NAME: library
+      APPD_IMAGE: appd:1
+      WITH: framework/defaults examples/library/components examples/library/web
+    active:
+      tags: ["@servers"]
+    ready:
+      http:
+        url: ${sys:host.url}/_health
+      # A cloud's door for managing it opens a moment after the one for everybody (cloud/entry.cfg): the first command of a video has to get in.
+      exec: ../framework/cli/appd asked
+      timeout: 600s
+    cleanup: cd cloud && COMPOSE_PROJECT_NAME=library docker compose --profile "*" down -v -t 1
+  kafka-cluster:
+    # The cluster that Level looks at, filled with made-up data. It goes on until it is stopped, and leaves nothing behind.
+    command: docker compose -f ../examples/kafka/compose.yaml up --wait && exec docker compose -f ../examples/kafka/compose.yaml logs --follow --since 1s
+    shell: true
+    active:
+      tags: ["@level"]
+    ready:
+      http:
+        url: http://127.0.0.1:18083/connectors
+      timeout: 600s
+    cleanup: docker compose -f ../examples/kafka/compose.yaml down -v -t 1
+  level:
+    command: cd .. && exec framework/cli/appd serve --fresh --data .appd/acceptance examples/kafka/components examples/kafka/extensions examples/kafka/web
+    shell: true
+    dependsOn: [kafka-cluster]
+    active:
+      tags: ["@level"]
+    ready:
+      http:
+        url: ${sys:host.url}/_ready
+      timeout: 900s
+  small-kafka:
+    # Two brokers, and Kafka Connect with our connector, which reads what happened in the bucket (kafka/compose.yaml).
+    command: docker compose -f kafka/compose.yaml up --wait && exec docker compose -f kafka/compose.yaml logs --follow --since 1s
+    shell: true
+    env:
+      COMPOSE_PROFILES: events
+    active:
+      tags: ["@events"]
+    ready:
+      http:
+        url: ${sys:connect.url}/connectors
+      timeout: 300s
+    cleanup: docker compose -f kafka/compose.yaml --profile "*" down --volumes --timeout 1
+  events:
+    # The library that says what happens, and Level to look at Kafka, on servers: what happened is read in their bucket.
+    command: >-
+      cd .. && framework/cli/appd build framework/defaults acceptance/demos/first-app/events examples/kafka/components examples/kafka/web
+      && framework/cli/appd keygen .appd/operator.json | sed -n 's/.*"key": "\(.*\)".*/APPD_OPERATORS=operator=\1/p' > acceptance/cloud/.env
+      && cd acceptance/cloud && docker compose up --wait && exec docker compose logs --follow --since 1s
+    shell: true
+    env:
+      COMPOSE_PROJECT_NAME: events
+      APPD_IMAGE: appd:1
+      WITH: framework/defaults acceptance/demos/first-app/events examples/kafka/components examples/kafka/web
+    dependsOn: [small-kafka]
+    active:
+      tags: ["@events"]
+    ready:
+      http:
+        url: ${sys:host.url}/_health
+      exec: ../framework/cli/appd asked
+      timeout: 900s
+    cleanup: cd cloud && COMPOSE_PROJECT_NAME=events docker compose --profile "*" down -v -t 1
+  calculator-host:
+    # The app gets its component from here, and newer versions of it.
+    command: cd .. && exec framework/cli/appd serve --fresh --data .appd/acceptance examples/calculator/components
+    shell: true
+    active:
+      tags: ["@calculator"]
+    ready:
+      http:
+        url: ${sys:host.url}/_ready
+      timeout: 600s
+  calculator-ios-app:
+    command: sh ../examples/calculator/ios/build.sh
+    env:
+      EDGE_PORT: "8797"
+    cleanup: node helper.mjs signal dev.appd.calculator on
+    active:
+      tags: ["@calculator"]
+    ready:
+      log: built examples/calculator/ios/build/Calculator.app
+      timeout: 900s
+  around: { enabled: false }
+  distribution:
+    # The composition, as scenes/floor.mjs reads it.
+    command: >-
+      cd .. && mkdir -p acceptance/compositions && framework/cli/appd composition examples/distribution/compositions/distribution.yaml > acceptance/compositions/distribution.json
+      && exec framework/cli/appd serve --fresh --data .appd/acceptance examples/omnichannel/components examples/distribution/components examples/distribution/web
+    shell: true
+    active:
+      tags: ["@distribution"]
+    ready:
+      http:
+        url: ${sys:host.url}/_ready
+      timeout: 900s
+  provider:
+    # Whom the shop's customers pay by card, and the bucket with its photos.
+    command: mise exec -- node ../examples/omnichannel/media.mjs make > /dev/null && exec docker compose up provider media photos
+    shell: true
+    active:
+      tags: ["@mission", "@store"]
+    ready:
+      http:
+        url: ${sys:provider.url}/_health
+      timeout: 180s
+    cleanup: docker compose down --volumes --timeout 1
+  store:
+    # The shop in two regions (cloud/compose.yaml), with nothing in it but the shop. Ada's one card is one that the provider takes three seconds to
+    # answer for, as in the film (prepare.sh), so that there is time to lose a region in between.
+    command: >-
+      cd .. && mkdir -p acceptance/compositions
+      && sed -e 's/^\( *\)payments-ui: 1\.0\.0$/\1payments-ui: { artifact: payments-ui@1.0.0, config: { cards: [{ token: tok_slow, label: Visa ending 4242, note: Expires 08\/29 }] } }/' -e 's/\$secret: payments\/provider-key/$secret: hartwell\/provider-key/' examples/omnichannel/compositions/retail.yaml > acceptance/compositions/hartwell.yaml
+      && framework/cli/appd build framework/defaults examples/omnichannel/components examples/omnichannel/web
+      && framework/cli/appd keygen .appd/operator.json | sed -n 's/.*"key": "\(.*\)".*/APPD_OPERATORS=operator=\1/p' > acceptance/cloud/.env
+      && cd acceptance/cloud && docker compose up --wait && exec docker compose logs --follow --since 1s
+    shell: true
+    env:
+      COMPOSE_PROJECT_NAME: store
+      APPD_IMAGE: appd:1
+      WITH: framework/defaults examples/omnichannel/components examples/omnichannel/web
+    dependsOn: [provider]
+    active:
+      tags: ["@store"]
+    ready:
+      http:
+        url: ${sys:host.url}/_health
+      exec: ../framework/cli/appd asked
+      timeout: 900s
+    cleanup: cd cloud && COMPOSE_PROJECT_NAME=store docker compose --profile "*" down -v -t 1
+  mission:
+    # Mission control and the shop it watches, as scenes/mission.mjs reads them.
+    command: >-
+      cd .. && mkdir -p acceptance/compositions && for it in omnichannel/compositions/retail mission/compositions/mission distribution/compositions/distribution; do
+      framework/cli/appd composition examples/$it.yaml > acceptance/compositions/$(basename $it).json || exit 1; done;
+      exec framework/cli/appd serve --fresh --data .appd/acceptance --secrets acceptance/keys/secrets.json examples/omnichannel/components examples/omnichannel/web examples/distribution/components examples/distribution/web examples/mission/components examples/mission/web
+    shell: true
+    dependsOn: [provider]
+    active:
+      tags: ["@mission"]
+    ready:
+      http:
+        url: ${sys:host.url}/_ready
+      timeout: 900s
+  edge:
+    # The handhelds and the machine in a building, and the device at the library's desk.
+    active:
+      tags: ["@distribution", "@device"]
+  ios-app: { enabled: false }
+  plain-ios-app: { enabled: false }
+  android-app: { enabled: false }
+  # The same page in four more apps than the browser: these, and the library's own for the iPhone.
+  flutter-android-app:
+    active:
+      tags: ["@five-apps"]
+  react-native-ios-app:
+    active:
+      tags: ["@five-apps"]
+  library-ios-app:
+    command: sh ../examples/library/ios/build.sh
+    active:
+      tags: ["@library", "@five-apps"]
+    ready:
+      log: built examples/library/ios/build/Library.app
+      timeout: 900s
+
+packs:
+  demo:
+    # As the website looks: the logo's dark, gray and blue, flat, and nothing that moves but what somebody does.
+    look: flat
+    # Of the film's own surfaces two are needed here: the one with the two regions, and the one that shows a line of a file.
+    surfaces: [cloud, source]
+    scenes: [demos/cloud.js, demos/source.js, demos/docs.js]
+    directions: [whole]
+    styles: [demos/cloud.css, demos/source.css, demos/docs.css]
+    theme:
+      caller: a team
+      steps: false
+      colors:
+        background: "#111216"
+        surface: "#1b1d22"
+        rule: "#34373f"
+        text: "#f1f1ee"
+        muted: "#a3a5ae"
+        line: "#5d606b"
+        sent: "#f1f1ee"
+        seen: "#afbeff"
+        accent: "#5f7dff"
+        mark: "#5f7dff"

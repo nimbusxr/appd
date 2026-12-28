@@ -1,0 +1,11 @@
+{
+  "name": "kafka-connectors-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "connectors": "^1.0.0", "groups": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/connectors", "cluster/connectors/create", "cluster/connectors/new", "cluster/connector", "cluster/connector/task", "cluster/connector/settings", "cluster/connector/setting", "cluster/connector/pause", "cluster/connector/resume", "cluster/connector/stop", "cluster/connector/restart", "cluster/connector/delete"] } },
+  "routes": [
+    { "method": "QUERY", "path": "/clusters/:cluster/connector/would/:change", "entrypoint": "Would" },
+    { "method": "POST", "path": "/clusters/:cluster/connector/changed/:change", "entrypoint": "Do" }
+  ]
+}

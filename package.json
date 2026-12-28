@@ -1,0 +1,21 @@
+{
+  "name": "appd",
+  "private": true,
+  "type": "module",
+  "description": "In beta: a spatiotemporally composable application framework on workerd",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "esbuild": "^0.28.2",
+    "quicktype": "27.0.0",
+    "typescript": "^7.0.2",
+    "workerd": "^1.20261223.1"
+  },
+  "workspaces": [
+    "sdk/web",
+    "starters/react",
+    "starters/web"
+  ]
+}

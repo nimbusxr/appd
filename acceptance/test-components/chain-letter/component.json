@@ -1,0 +1,11 @@
+{
+  "name": "chain-letter",
+  "version": "1.0.0",
+  "embed": true,
+  "entities": { "desk": { "schema": 1, "copy": true, "begin": true } },
+  "routes": [
+    { "method": "POST", "path": "/letters", "entrypoint": "Send" },
+    { "method": "GET", "path": "/letters", "entrypoint": "Follow" },
+    { "method": "GET", "path": "/desks/:desk", "entrypoint": "Desk" }
+  ]
+}

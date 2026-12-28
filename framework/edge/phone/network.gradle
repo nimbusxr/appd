@@ -1,0 +1,21 @@
+/**
+ * What an app may talk to without HTTPS: this device itself, where the app's own node listens, and the addresses that the library of rustls lists,
+ * where authorities say (in signed lists) which certificates they took back. An app has one such file, so this one has that library's name for it
+ * and takes its place. (`apply from` this file, in an Android library.)
+ */
+abstract class Network extends DefaultTask {
+    @InputFiles abstract ConfigurableFileCollection getLibrary()
+    @OutputDirectory abstract DirectoryProperty getOut()
+    @TaskAction void write() {
+        def listed = new java.util.zip.ZipFile(library.singleFile).withCloseable { it.getInputStream(it.getEntry("res/xml/network_security_config.xml")).text }
+        def from = "<domain-config cleartextTrafficPermitted=\"true\">", here = ["127.0.0.1", "localhost"].collect { "\n    <domain includeSubdomains=\"false\">$it</domain>" }.join()
+        if (!listed.contains(from)) throw new GradleException("the list of ${library.singleFile.name} is not written as it was")
+        out.file("xml/network_security_config.xml").get().asFile.with { parentFile.mkdirs(); text = listed.replaceFirst(from, java.util.regex.Matcher.quoteReplacement(from + here)) }
+    }
+}
+configurations { verifier }
+// The Java side of how the edge host has Android check a certificate: the version of the crate rustls-platform-verifier-android in Cargo.lock.
+dependencies { implementation "org.rustls:rustls-platform-verifier:0.2.0"; verifier "org.rustls:rustls-platform-verifier:0.2.0@aar" }
+
+def network = tasks.register("network", Network) { library.from(configurations.verifier) }
+androidComponents { onVariants(selector().all()) { it.sources.res?.addGeneratedSourceDirectory(network, { it.out }) } }

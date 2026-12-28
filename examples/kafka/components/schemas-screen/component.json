@@ -1,0 +1,11 @@
+{
+  "name": "kafka-schemas-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "schemas": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/schemas", "cluster/schemas/add", "cluster/schemas/compatibility", "cluster/schema", "cluster/schema/versions", "cluster/schema/version", "cluster/schema/add", "cluster/schema/compatibility", "cluster/schema/delete"] } },
+  "routes": [
+    { "method": "QUERY", "path": "/clusters/:cluster/schema/would/:change", "entrypoint": "Would" },
+    { "method": "POST", "path": "/clusters/:cluster/schema/changed/:change", "entrypoint": "Do" }
+  ]
+}

@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The shop shows the way to a product to somebody who is in the store. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Nothing of this app goes into a backup: who is signed in is this device's own. -->
+    <application android:name=".Hartwell" android:label="Hartwell" android:icon="@drawable/icon" android:theme="@style/Hartwell" android:allowBackup="false">
+        <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Which application, and which of its shells, this device is for. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="appd-screen" android:host="open" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

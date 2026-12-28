@@ -1,0 +1,19 @@
+---
+// What a component says is on a screen, and three apps that draw it. When the component changes, so do they.
+const apps = [{ name: 'browser', x: 186, y: 10, w: 108, h: 70 }, { name: 'iPhone', x: 186, y: 92, w: 46, h: 64 }, { name: 'Android', x: 186, y: 168, w: 46, h: 64 }];
+const orders = [['picture', 'text', 'button'], ['text', 'picture', 'button']];
+const rows = (order: string[], h: number) => { let y = 0; return order.map((what) => { const high = { picture: 0.36, text: 0.12, button: 0.17 }[what]! * h, from = y; y += high + 0.09 * h; return { what, y: from, high }; }); };
+---
+<svg id="every-app" viewBox="0 0 400 242" role="img" aria-label="A component sends one drawing, and a browser, an iPhone and an Android phone each show it with their own means. When the component changes, all three do.">
+	<path class="thin" d="M126 121H156M156 45V200M156 45H180M156 124H180M156 200H180" />
+	{orders.map((order, v) => <g data-version={v} hidden={v > 0}>
+		<text x="68" y="56" text-anchor="middle">1.{v}.0</text>
+		{order.map((what, i) => <g><rect class={`part ${what}`} x="12" y={68 + i * 37} width="112" height="33" /><text class={`on ${what}`} x="24" y={89 + i * 37}>{what}</text></g>)}
+		{apps.map(({ x, y, w, h }) => <><rect class="card" x={x} y={y} width={w} height={h} />{rows(order, h - 12).map(({ what, y: down, high }) => <rect class={`part ${what}`} x={x + 7} y={y + 8 + down} width={(w - 14) * (what === 'text' ? 0.7 : 1)} height={high} />)}</>)}
+	</g>)}
+	{apps.map(({ name, x, y, w, h }) => <text x={x + w + 14} y={y + h / 2 + 4}>{name}</text>)}
+</svg>
+<script>
+	const versions = document.querySelectorAll('#every-app [data-version]'); let v = 0;
+	if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { v = 1 - v; versions.forEach((g, i) => g.toggleAttribute('hidden', i !== v)); }, 2600);
+</script>

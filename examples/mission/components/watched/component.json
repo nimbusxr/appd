@@ -1,0 +1,10 @@
+{
+  "name": "watched",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "outcomes": "^1.0.0" },
+  "activate": "Watched",
+  "entities": { "$name": { "schema": 1, "copy": { "when": ["company-device"] } } },
+  "warm": ["/$name/heard"],
+  "routes": [{ "method": "GET", "path": "/$name/heard", "entrypoint": "Heard" }]
+}

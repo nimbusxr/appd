@@ -1,0 +1,7 @@
+{
+  "name": "promotion",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": { "pricing": "^1.0.0" },
+  "activate": "Promotion"
+}

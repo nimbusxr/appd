@@ -1,0 +1,7 @@
+{
+  "name": "kafka-clusters-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "kafka": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["clusters"] } }
+}

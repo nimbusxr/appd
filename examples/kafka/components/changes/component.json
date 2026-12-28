@@ -1,0 +1,15 @@
+{
+  "name": "kafka-changes",
+  "version": "1.0.0",
+  "requires": { "kafka": "^1.0.0", "kafka.changes": "^1.0.0" },
+  "optional": { "identity": "^1.0.0" },
+  "provides": { "changes": { "version": "1.0.0", "entrypoint": "Changes", "operations": { "rule": {}, "does": {} } } },
+  "entities": { "log": { "schema": 1, "keep": "400d" } },
+  "every": { "Over": { "each": "1h", "offline": "never" } },
+  "routes": [
+    { "method": "GET", "path": "/clusters/:cluster/changes", "entrypoint": "list" },
+    { "method": "GET", "path": "/clusters/:cluster/changes/:change", "entrypoint": "get" },
+    { "method": "POST", "path": "/clusters/:cluster/changes/:change/agree", "entrypoint": "agree" },
+    { "method": "POST", "path": "/clusters/:cluster/changes/:change/refuse", "entrypoint": "refuse" }
+  ]
+}

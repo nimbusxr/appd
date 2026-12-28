@@ -1,0 +1,10 @@
+[
+  {
+    "op": "replace",
+    "path": "/spec/template",
+    "value": {
+      "metadata": { "labels": { "app": "hello" } },
+      "spec": { "containers": [{ "name": "hello", "image": "hello:1" }] }
+    }
+  }
+]

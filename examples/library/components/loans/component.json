@@ -1,0 +1,13 @@
+{
+  "name": "loans",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": { "desk.ui": "^1.0.0", "card.ui": "^1.0.0", "books": "^1.0.0" },
+  "provides": { "loans": { "version": "1.0.0", "entrypoint": "Loans" } },
+  "activate": "Panels",
+  "entities": { "loan": { "class": "Loan", "schema": 2, "reads": [1], "copy": true }, "reader": { "class": "Reader", "schema": 2, "reads": [1], "copy": true, "begin": true } },
+  "routes": [
+    { "method": "POST", "path": "/loans/:book/longer", "entrypoint": "Longer" },
+    { "method": "POST", "path": "/loans/:book/back", "entrypoint": "Back" }
+  ]
+}

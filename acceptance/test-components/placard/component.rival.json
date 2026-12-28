@@ -1,0 +1,15 @@
+{
+  "name": "rival",
+  "version": "1.0.0",
+  "requires": {
+    "desk.ui": "^1.0.0"
+  },
+  "activate": "Put",
+  "claims": {
+    "desk.ui": {
+      "screen": [
+        "ticket"
+      ]
+    }
+  }
+}

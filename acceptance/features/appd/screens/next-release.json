@@ -1,0 +1,14 @@
+{
+  "opened": {
+    "method": "GET",
+    "path": "/releases-same/main/desk",
+    "keep": { "had": "\"panels\":\\[.*?\"version\":\"([0-9a-f]{16})\"" }
+  },
+  "before": { "method": "GET", "path": "/releases-same/main/desk?have=main/placard%23hours={had}" },
+  "released": {
+    "method": "PATCH",
+    "path": "/_admin/apps/releases-same/scopes/main/components/placard",
+    "body": { "artifact": "placard@1.1.0" }
+  },
+  "after": { "method": "GET", "path": "/releases-same/main/desk?have=main/placard%23hours={had}" }
+}

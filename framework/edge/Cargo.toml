@@ -1,0 +1,53 @@
+[package]
+name = "appd-edge"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The edge host: runs the components that are embedded on a node, so that they go on answering when the origin cannot be reached."
+
+[lib]
+# rlib for the `appd-edge` program (a device the operator enrolled); staticlib to link into an app.
+# (In a browser, and in workerd on an edge server, it is a module of its own: `cargo rustc --crate-type cdylib`, framework/cli/build.mjs.)
+crate-type = ["rlib", "staticlib"]
+
+[[bin]]
+name = "appd-edge"
+path = "src/main.rs"
+
+[dependencies]
+appd-engine = { path = "../engine" }
+# What a host decides about a request: the same code the origin runs, linked here.
+appd-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+# What one device shows another is a code on its screen.
+# Stored state: one SQLite database for each node.
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+# What follows is for a machine with a system. In a browser and in workerd their own WebAssembly, network
+# and randomness take their place (src/inside), and it is built without them.
+# Components are WebAssembly. Compiled where the program runs; on a phone, which may not make
+# machine code, the same compiler makes code for wasmtime's interpreter (Pulley).
+wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "parallel-compilation", "pulley", "gc", "gc-drc"], optional = true }
+getrandom = { version = "0.3", optional = true }
+# A lock that whoever holds it may take again: a request run here holds the database throughout.
+parking_lot = { version = "0.12", optional = true }
+httparse = { version = "1", optional = true }
+httpdate = { version = "1", optional = true }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"], optional = true }
+# The origin is reached over HTTPS (src/wire.rs), by the certificates this system trusts.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "prefer-post-quantum"], optional = true }
+rustls-platform-verifier = { version = "0.7", optional = true }
+
+[features]
+default = ["system"]
+system = ["dep:wasmtime", "dep:getrandom", "dep:parking_lot", "dep:httparse", "dep:httpdate", "dep:tungstenite", "dep:ureq", "dep:rustls", "dep:rustls-platform-verifier"]
+
+# The database is handed to the browser piece by piece.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+rusqlite = { version = "0.44", features = ["serialize"] }
+
+# On Android a certificate is checked by Android itself, which is asked through its Java side.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"

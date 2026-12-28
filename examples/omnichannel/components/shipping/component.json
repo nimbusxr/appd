@@ -1,0 +1,11 @@
+{
+  "name": "shipping",
+  "version": "1.0.0",
+  "counts": { "chosen": "Orders to be sent", "no-rush": "Orders that may take their time", "sent": "Orders sent", "arrived": "Orders that arrived" },
+  "requires": { "checkout": "^1.0.0", "orders": "^1.0.0", "inventory.reservations": "^1.0.0" },
+  "activate": "Shipping",
+  "routes": [
+    { "method": "POST", "path": "/shipments/:orderId/ship", "entrypoint": "Ship" },
+    { "method": "POST", "path": "/shipments/:orderId/deliver", "entrypoint": "Deliver" }
+  ]
+}

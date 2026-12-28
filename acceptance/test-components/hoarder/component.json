@@ -1,0 +1,5 @@
+{
+  "name": "hoarder",
+  "version": "1.0.0",
+  "routes": [{ "method": "GET", "path": "/hoarder", "entrypoint": "Asked" }]
+}

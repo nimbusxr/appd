@@ -1,0 +1,13 @@
+{
+  "name": "wishlist",
+  "version": "2.0.0",
+  "embed": true,
+  "build": { "features": ["notes"] },
+  "requires": { "catalog": "^1.0.0" },
+  "entities": { "wishlist": { "copy": "subject", "schema": 2, "reads": [1] } },
+  "routes": [
+    { "method": "GET", "path": "/wishlists/:id", "entrypoint": "GetWishlist" },
+    { "method": "POST", "path": "/wishlists/:id/items", "entrypoint": "AddItem" },
+    { "method": "POST", "path": "/wishlists/:id/share", "entrypoint": "Share", "phase": "offer" }
+  ]
+}

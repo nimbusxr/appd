@@ -1,0 +1,5 @@
+{
+  "named": { "method": "GET", "path": "/nothing/here", "headers": { "host": "library.example:8080" } },
+  "port": { "method": "GET", "path": "/nothing/here", "headers": { "host": "library.example:80800" } },
+  "several": { "method": "GET", "path": "/nothing/here", "headers": { "host": "library.example, elsewhere.example" } }
+}

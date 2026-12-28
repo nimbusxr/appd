@@ -1,0 +1,22 @@
+{
+  "name": "roaming-lookout",
+  "version": "1.0.0",
+  "entities": {
+    "notes": {
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/ask",
+      "entrypoint": "Ask"
+    },
+    {
+      "method": "POST",
+      "path": "/say",
+      "entrypoint": "Say"
+    }
+  ],
+  "embed": true
+}

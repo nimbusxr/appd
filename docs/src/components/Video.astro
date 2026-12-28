@@ -1,0 +1,59 @@
+---
+// A video of an application while something happens to it. Nothing of it is loaded before somebody plays it, but its picture.
+// The files are not in git: <name>.mp4 and .jpg have an address of their own (ADR 145; README.md says how they are made). The captions are at the site's,
+// because a browser reads those from another address only with that one's word for it, and then plays nothing where the word is missing.
+// `shows` tells the same in words, for whoever cannot see it, or would rather read. `button`: there is only a button, and the video opens above
+// the page, as large as fits. (Then not even its picture is loaded before.) `small`: there is a smaller file too, <name>-small.mp4, for a screen that
+// would not show the difference. `id`: a link to it plays it.
+// What an address ends in (`src/videos.json`) is another for each recording, so that no browser shows one that it kept from before.
+import recordings from '../videos.json';
+interface Props { name: string; title: string; shows: string; button?: boolean; small?: boolean; id?: string }
+const { name, title, shows, button = false, small = false, id } = Astro.props, at = `https://videos.appd.nimbusxr.us/${name}`, recording = (recordings as Record<string, string>)[name];
+if (!recording) throw new Error(`src/videos.json does not say which recording of ${name} there is (README.md)`);
+---
+{button ? (
+	<button class="watch" type="button" popovertarget={`video-${name}`} aria-label={`Watch the video: ${title}`}><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M0 0 12 7 0 14Z" /></svg>Watch it</button>
+	<div class="above" popover id={`video-${name}`} aria-label={title}>
+		<Astro.self {name} {title} {shows} {small} />
+		<button class="close" type="button" popovertarget={`video-${name}`} popovertargetaction="hide">Close</button>
+	</div>
+) : (
+	<figure class="video not-content" {id}>
+		<video controls playsinline preload="none" width="1920" height="1080" poster={`${at}.jpg?${recording}`} aria-label={`Video: ${title}`} aria-describedby={`shows-${name}`}>
+			{small && <source src={`${at}-small.mp4?${recording}`} type="video/mp4" media="(max-width: 60rem)" />}
+			<source src={`${at}.mp4?${recording}`} type="video/mp4" />
+			<track kind="captions" src={`/videos/${name}.vtt?${recording}`} srclang="en" label="English" />
+			<a href={`${at}.mp4?${recording}`}>{title}</a>
+		</video>
+		<figcaption id={`shows-${name}`}>{shows}</figcaption>
+	</figure>
+)}
+<script>
+	// Whoever opens one wants to see it, and whoever closes it has seen enough.
+	for (const above of document.querySelectorAll<HTMLElement>('.above[popover]')) above.addEventListener('toggle', (event) => {
+		const video = above.querySelector('video');
+		if ((event as ToggleEvent).newState === 'open') void video?.play().catch(() => {});
+		else video?.pause();
+	});
+	for (const film of document.querySelectorAll<HTMLElement>('.video[id]')) for (const link of document.querySelectorAll(`a[href="#${film.id}"]`)) link.addEventListener('click', () => {
+		const video = film.querySelector('video');
+		video?.focus({ preventScroll: true });
+		void video?.play().catch(() => {});
+	});
+</script>
+<style>
+	.video { margin: 0; background: var(--pane); }
+	video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #111216; }
+	video:focus-visible, button:focus-visible { outline: 3px solid var(--blue-left); outline-offset: 2px; }
+	figcaption { padding: 0.9rem 1.4rem 1.1rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); line-height: 1.5; text-wrap: pretty; }
+	button { min-height: 2.75rem; padding: 0.4rem 1.1rem; border: 0; border-radius: 0; font: 500 1rem/1.2 var(--__sl-font); cursor: pointer; }
+	.watch { display: inline-flex; align-items: center; gap: 0.6rem; background: var(--blue-left); color: var(--on-blue); }
+	.watch svg { width: 0.7rem; height: 0.8rem; fill: currentColor; }
+	button:hover { background: var(--sl-color-white); color: var(--sl-color-black); }
+	/* As large as leaves room for the words; where even that is too much for the screen, it scrolls, and what closes it stays in sight. */
+	.above { width: min(100vw - 2rem, max((100dvh - 16rem) * 16 / 9, 30rem), 90rem); max-height: 100dvh; margin: auto; padding: 0; border: 0; background: none; color: inherit; overflow: hidden auto; }
+	.above:popover-open { display: grid; }
+	.above::backdrop { background: rgb(0 0 0 / 0.75); }
+	.close { position: sticky; top: 0; z-index: 1; order: -1; justify-self: end; background: var(--sl-color-gray-5); color: var(--sl-color-white); }
+	@media (min-width: 60rem) { .above figcaption { padding: 1.25rem 1.75rem 1.5rem; font-size: 1.125rem; line-height: 1.55; } }
+</style>

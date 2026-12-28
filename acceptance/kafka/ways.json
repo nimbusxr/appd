@@ -1,0 +1,22 @@
+[
+  { "name": "slow-1", "listen": "0.0.0.0:19301", "upstream": "broker-1:9301", "enabled": true },
+  { "name": "torn-1", "listen": "0.0.0.0:19302", "upstream": "broker-1:9302", "enabled": true },
+  { "name": "hangs-1", "listen": "0.0.0.0:19303", "upstream": "broker-1:9303", "enabled": true },
+  { "name": "gone-1", "listen": "0.0.0.0:19304", "upstream": "broker-1:9304", "enabled": true },
+  { "name": "back-1", "listen": "0.0.0.0:19305", "upstream": "broker-1:9305", "enabled": true },
+  { "name": "half-1", "listen": "0.0.0.0:19306", "upstream": "broker-1:9306", "enabled": true },
+  { "name": "seen-1", "listen": "0.0.0.0:19307", "upstream": "broker-1:9307", "enabled": true },
+  { "name": "screen-gone-1", "listen": "0.0.0.0:19308", "upstream": "broker-1:9308", "enabled": true },
+  { "name": "screen-away-1", "listen": "0.0.0.0:19309", "upstream": "broker-1:9309", "enabled": true },
+  { "name": "screen-half-1", "listen": "0.0.0.0:19310", "upstream": "broker-1:9310", "enabled": true },
+  { "name": "slow-2", "listen": "0.0.0.0:19311", "upstream": "broker-2:9301", "enabled": true },
+  { "name": "torn-2", "listen": "0.0.0.0:19312", "upstream": "broker-2:9302", "enabled": true },
+  { "name": "hangs-2", "listen": "0.0.0.0:19313", "upstream": "broker-2:9303", "enabled": true },
+  { "name": "gone-2", "listen": "0.0.0.0:19314", "upstream": "broker-2:9304", "enabled": true },
+  { "name": "back-2", "listen": "0.0.0.0:19315", "upstream": "broker-2:9305", "enabled": true },
+  { "name": "half-2", "listen": "0.0.0.0:19316", "upstream": "broker-2:9306", "enabled": true },
+  { "name": "seen-2", "listen": "0.0.0.0:19317", "upstream": "broker-2:9307", "enabled": true },
+  { "name": "screen-gone-2", "listen": "0.0.0.0:19318", "upstream": "broker-2:9308", "enabled": true },
+  { "name": "screen-away-2", "listen": "0.0.0.0:19319", "upstream": "broker-2:9309", "enabled": true },
+  { "name": "screen-half-2", "listen": "0.0.0.0:19320", "upstream": "broker-2:9310", "enabled": true }
+]

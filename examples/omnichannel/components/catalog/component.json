@@ -1,0 +1,28 @@
+{
+  "name": "catalog",
+  "version": "1.0.0",
+  "embed": true,
+  "provides": {
+    "catalog": {
+      "version": "1.1.0",
+      "entrypoint": "Catalog"
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/products",
+      "entrypoint": "ListProducts"
+    },
+    {
+      "method": "GET",
+      "path": "/products/:sku",
+      "entrypoint": "GetProduct"
+    },
+    {
+      "method": "GET",
+      "path": "/departments",
+      "entrypoint": "Departments"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "kafka-people-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "identity": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["sign-in", "account"] } }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@appd/react-native-scene",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Things in three dimensions that somebody turns and presses: a piece for a React Native app that shows an appd application.",
+  "exports": { ".": "./src/index.tsx", "./package.json": "./package.json" },
+  "types": "./src/index.tsx",
+  "peerDependencies": { "@appd/react-native": "*", "react": "*", "react-native": "*", "react-native-svg": "*" },
+  "codegenConfig": {
+    "name": "AppdSceneSpec",
+    "type": "components",
+    "jsSrcsDir": "src",
+    "android": { "javaPackageName": "dev.appd.reactnative.scene" },
+    "ios": { "componentProvider": { "AppdScene": "AppdScene" } }
+  }
+}

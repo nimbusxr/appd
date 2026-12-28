@@ -1,0 +1,61 @@
+# One workspace so every component shares a build cache. Each member is still its own package,
+# built into its own artifact: a manifest (component.json, and component.<variant>.json for a
+# further version built from the same source with a feature on) and one WebAssembly module.
+[workspace]
+resolver = "2"
+members = [
+  "framework/engine",
+  "framework/core",
+  "framework/edge",
+  "framework/cli",                       # the command `appd`, one program
+  "framework/relay",                     # what says "got it" before S3 does (ADR 56)
+  "framework/server/confined",           # starts a server's process with only what it needs of its system (ADR 90)
+  "sdk/rust",
+  "sdk/conformance/rust",                # everything the SDK has, used once: the others are compared with it
+  "sdk/wasi/adapter",                    # for components in languages that expect a system
+  "sdk/wasi/join",
+  "framework/defaults/*",                # what an application starts with and may replace: a shell
+  "starters/pieces",                           # what the UI components in starters/ draw, said in Rust; no part of the SDK
+  "examples/omnichannel/look",           # what the design team's component draws, by its name
+  "examples/omnichannel/pieces",
+  "examples/omnichannel/components/*",   # the reference application
+  "examples/omnichannel/extensions/*",   # built and installed while the application runs
+  "examples/distribution/components/*",  # a distribution center: a second application, nothing like a shop
+  "examples/distribution/extensions/*",
+  "examples/mission/pieces",
+  "examples/mission/components/*",       # mission control: an application that watches the other two
+  "examples/calculator/components/*",    # a calculator that an app fetches once, and that does everything there from then on
+  "examples/library/components/*",       # a library's books, on screens made of building blocks: a trial
+  "examples/languages/rust",             # the same small component as in the other languages beside it
+  "examples/kafka/protocol",             # what a console for Kafka says to it
+  "examples/kafka/pieces",               # and what it puts on its screens
+  "examples/kafka/components/*",
+  "examples/kafka/extensions/*",         # what other teams put on that console
+  "examples/kubernetes/pieces",
+  "examples/kubernetes/components/*",    # a small Kubernetes: what kubectl asks, and the controllers behind it
+  "acceptance/test-components/*",             # components that misbehave on purpose, for the tests
+]
+exclude = [
+  "examples/omnichannel/components/returns",   # Go
+  "examples/omnichannel/components/deals-ui",  # Kotlin
+  "acceptance/test-components/greedy-kotlin",       # Kotlin
+]
+
+[workspace.dependencies]
+appd = { path = "sdk/rust" }
+pieces = { path = "starters/pieces", package = "appd-pieces" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+codegen-units = 1
+
+# What a phone and a device run components with goes for speed: 5 to 7 % less time for each, and 33 kB more in an app.
+[profile.release.package.pulley-interpreter]
+opt-level = 3
+
+# The property tests run thousands of histories; unoptimised they take minutes.
+[profile.test]
+opt-level = 2

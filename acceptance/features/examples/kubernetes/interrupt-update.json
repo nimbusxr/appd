@@ -1,0 +1,6 @@
+{
+  "method": "PATCH",
+  "path": "/k8s-killed/cluster/apis/apps/v1/namespaces/default/deployments/hello",
+  "headers": { "content-type": "application/strategic-merge-patch+json" },
+  "body": { "spec": { "template": { "spec": { "containers": [{ "name": "hello", "image": "hello:2" }] } } } }
+}

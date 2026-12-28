@@ -1,0 +1,6 @@
+{
+  "name": "leaflet",
+  "version": "2.0.0",
+  "description": "A web app of three files with no library in it: whoever can write a page can write one",
+  "files": "second"
+}

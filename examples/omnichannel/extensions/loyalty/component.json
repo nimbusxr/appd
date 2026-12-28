@@ -1,0 +1,8 @@
+{
+  "name": "loyalty",
+  "version": "1.0.0",
+  "embed": true,
+  "requires": { "pricing": "^1.0.0" },
+  "activate": "Loyalty",
+  "routes": [ { "method": "GET", "path": "/loyalty/offers", "entrypoint": "Offers" } ]
+}

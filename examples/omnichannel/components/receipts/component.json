@@ -1,0 +1,39 @@
+{
+  "name": "receipts",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": {
+    "pos": "^1.0.0"
+  },
+  "activate": "Receipts",
+  "entities": {
+    "receipt": {
+      "copy": { "when": ["company-device"] },
+      "begin": { "when": ["company-device"] },
+      "schema": 1
+    },
+    "register-receipt": {
+      "copy": { "when": ["company-device"] },
+      "begin": { "when": ["company-device"] },
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/receipts/last/:register",
+      "entrypoint": "LastReceipt"
+    },
+    {
+      "method": "GET",
+      "path": "/receipts/:orderId",
+      "entrypoint": "GetReceipt"
+    }
+  ],
+  "provides": {
+    "receipts": {
+      "version": "1.0.0",
+      "entrypoint": "Receipts"
+    }
+  }
+}

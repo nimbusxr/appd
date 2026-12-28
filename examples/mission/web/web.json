@@ -1,0 +1,7 @@
+{
+  "name": "mission-web",
+  "version": "1.0.0",
+  "description": "Mission Control's web app",
+  "offline": true,
+  "build": "rm -rf dist && mkdir dist && cp index.html dist/ && esbuild app.tsx --bundle --minify --format=esm --target=es2022 --jsx=automatic --define:process.env.NODE_ENV='\"production\"' --loader:.woff2=file --asset-names=[name] --outdir=dist --log-level=warning"
+}

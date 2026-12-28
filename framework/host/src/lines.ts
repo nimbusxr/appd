@@ -1,0 +1,133 @@
+// The connections a component opened to systems that do not speak HTTP (ADR 115), for the one call it opened them in.
+//
+// Where one may go is the core's to say (framework/core/src/outside.rs, `line`). What is said on it is between the component and that
+// system: here it is bytes. So nothing about it is known to be done once, and nothing it said is said again to somebody else
+// (remembered.ts). When the call is over, its connections are closed.
+//
+// Where the system asks who is there, the component leads that conversation too, and the one step which takes the password is done here
+// (framework/core/src/passwords.rs, ADR 121): it is told a proof, or nothing.
+import { ask } from "./core.ts";
+import type { Step } from "./core.gen.ts";
+import { note, unb64, withSecrets } from "./runtime.ts";
+import type { Env } from "./runtime.ts";
+import type { Told } from "./remembered.ts";
+
+/** How long a system has to take a connection, to take what it is sent, and to go on saying what is waited for: from when it was last sent something, or last said something. So several that were
+ *  asked one after the other are waited for together. (What came in meanwhile is there at once, or nearly.) */
+const WAIT_MS = 8_000, AT_ONCE_MS = 250;
+/** Who said nothing at all for so long is not waited for again right away: a component that has several questions would wait with each of them, and so would everybody else who asks. By address.
+ *  (One that did say something is there, and only slow.) */
+const AWAY_MS = 5_000;
+const away = new Map<string, number>();
+
+/** `since`: when it was last sent something, or said something. `heard`: it did say something. */
+interface Line { system: string; address: string; tls: boolean; nonce: string; socket: Socket; from: ReadableStreamDefaultReader<Uint8Array>; to: WritableStreamDefaultWriter<Uint8Array>; left: Uint8Array; since: number; heard: boolean; over: Error | null }
+
+export class Lines {
+  private all: Line[] = [];
+  /** The systems it is connected to, as they are configured, with their secrets: asked for once. */
+  private systems = new Map<string, any>();
+  /** `may`: what a change asks before it says anything on one, and throws where it is to do nothing more. */
+  constructor(private may: (() => Promise<void>) | null = null) {}
+
+  /** Opens one. What it is called from then on, its number; where it goes to, and whom the component is to sign in as there. */
+  async open(env: Env, step: Extract<Step, { do: "connect" }>): Promise<{ line: number; at: string; user: string | null; mechanism: string | null }> {
+    if (!this.systems.has(step.system)) this.systems.set(step.system, await withSecrets(env, step.to));
+    const { addresses, tls, own, user, mechanism } = ask({ op: "outsideLine", system: step.system, to: this.systems.get(step.system), at: step.at });
+    let why: unknown;
+    for (const address of addresses) {
+      if ((away.get(address) ?? 0) > Date.now()) { why ??= new Error(`[504] "${step.system}" does not answer at ${address}: nothing came for ${WAIT_MS / 1000} seconds, a moment ago`); continue; }
+      away.delete(address);
+      note({ outside: step.system, name: address });
+      try {
+        const socket = await reached(own ? env.OWN : env.OUTSIDE, step.system, address, tls, own);
+        this.all.push({ system: step.system, address, tls, nonce: crypto.randomUUID(), socket, from: socket.readable.getReader(), to: socket.writable.getWriter(), left: new Uint8Array(0), since: Date.now(), heard: false, over: null });
+        return { line: this.all.length - 1, at: address, user, mechanism };
+      } catch (e) { why = e; }
+    }
+    throw why;
+  }
+
+  /** What a component asks of a connection it has: to send bytes, or to read so many; how it proves that it knows the password, or that
+   *  the system is told it. Null: it asks for something else. */
+  hears(text: string): Promise<Told | Uint8Array> | null {
+    if (!this.all.length) return null;
+    const { op, line, bytes, many, by, said, speaks } = JSON.parse(text);
+    if (!["send", "read", "proof", "password"].includes(op)) return null;
+    const on = this.all[line];
+    if (!on) throw new Error(`there is no connection ${line}`);
+    const { system, tls: encrypted, nonce } = on, to = this.systems.get(system);
+    switch (op) {
+      case "read": return this.read(on, Number(many));
+      case "proof": return Promise.resolve(JSON.stringify({ ok: ask({ op: "passwordProof", system, to, by, nonce, said }) }));
+      default: return this.send(on, unb64(op === "send" ? bytes : ask({ op: "passwordPlain", system, to, encrypted, speaks })));
+    }
+  }
+  private async send(line: Line, bytes: Uint8Array): Promise<Told> {
+    await this.may?.();
+    line.since = Date.now();
+    await this.waits(line, line.to.write(bytes));
+    return `{"ok":null}`;
+  }
+
+  /** So many bytes, no fewer and no more. Before them stands a 0, with which no text begins: a guest is told all else in JSON. */
+  private async read(line: Line, many: number): Promise<Uint8Array> {
+    const { most } = ask({ op: "carries", path: "/" });
+    if (!(many >= 0 && many <= most)) throw new Error(`[502] ${many} bytes of "${line.system}" are more than are read at once (${most})`);
+    const all = new Uint8Array(many + 1);
+    for (let size = 1; size <= many;) {
+      if (!line.left.length) {
+        const { done, value } = await this.waits(line, line.from.read());
+        if (done) throw line.over ??= new Error(`[502] "${line.system}" ended the connection at ${line.address}`);
+        [line.left, line.since, line.heard] = [value, Date.now(), true];
+      }
+      const part = line.left.subarray(0, many + 1 - size);
+      all.set(part, size);
+      size += part.length;
+      line.left = line.left.subarray(part.length);
+    }
+    return all;
+  }
+
+  /** What is waited for on a connection, if it comes in time. Otherwise the connection is of no more use. */
+  private async waits<T>(line: Line, for_: Promise<T>): Promise<T> {
+    if (line.over) throw line.over;
+    try { return await inTime(line.socket, for_, Math.max(AT_ONCE_MS, line.since + WAIT_MS - Date.now())); } catch (e) {
+      if (e instanceof Late && !line.heard) away.set(line.address, Date.now() + AWAY_MS);
+      throw line.over = new Error(`[504] "${line.system}" does not answer at ${line.address}: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
+  /** The call is over. */
+  close(): void {
+    for (const line of this.all) line.socket.close().catch(() => { /* it is closed */ });
+  }
+}
+
+class Late extends Error { constructor() { super(`nothing came for ${WAIT_MS / 1000} seconds`); } }
+/** What is waited for, if it comes in time. If not, the connection is closed. */
+async function inTime<T>(socket: Socket, for_: Promise<T>, ms = WAIT_MS): Promise<T> {
+  let clock: ReturnType<typeof setTimeout>;
+  try {
+    return await Promise.race([for_, new Promise<never>((_, late) => { clock = setTimeout(() => late(new Late()), ms); })]);
+  } catch (e) {
+    socket.close().catch(() => { /* it is closed */ });
+    throw e;
+  } finally { clearTimeout(clock!); }
+}
+
+/** A connection to this address. It is encrypted only once it is there. workerd says neither time why it did not come about (its log does), but so it is known which of the two did not. */
+async function reached(network: any, system: string, address: string, tls: boolean, own: boolean): Promise<Socket> {
+  const socket: Socket = network.connect(address, { secureTransport: tls ? "starttls" : "off", allowHalfOpen: false });
+  await inTime(socket, socket.opened).catch((e) => {
+    if (e instanceof Late) away.set(address, Date.now() + AWAY_MS);
+    throw new Error(`[504] "${system}" does not answer at ${address}`);
+  });
+  if (!tls) return socket;
+  const encrypted = socket.startTls();
+  await inTime(encrypted, encrypted.opened).catch(() => {
+    const trusted = own ? "of none of the authorities that this host was started with" : 'of no authority that browsers trust (if it is of one of your own: "tls": "own")';
+    throw new Error(`[502] ${address} is there, but an encrypted connection to it does not come about: it does not encrypt at this port, or its certificate is for another name, or ${trusted}. The host's log says which`);
+  });
+  return encrypted;
+}

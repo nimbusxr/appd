@@ -1,0 +1,12 @@
+{
+  "name": "doorkeeper",
+  "version": "1.0.0",
+  "embed": true,
+  "provides": { "$name": { "version": "1.0.0", "entrypoint": "Door" } },
+  "entities": { "switch": { "schema": 1, "copy": true } },
+  "routes": [
+    { "method": "PUT", "path": "/$name", "entrypoint": "Turn" },
+    { "method": "GET", "path": "/$name", "entrypoint": "Look" },
+    { "method": "POST", "path": "/$name", "entrypoint": "Pass", "offline": "never" }
+  ]
+}

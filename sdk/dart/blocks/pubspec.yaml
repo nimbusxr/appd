@@ -1,0 +1,15 @@
+name: appd_blocks
+description: Draws in Flutter what a component made of building blocks. It has no look of its own, no words and no routes.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+dependencies:
+  flutter: { sdk: flutter }
+  appd: { path: .. }
+  # Both by the makers of Dart and Flutter: numbers, money and days as a person reads them, and the lines of a path as SVG writes them.
+  intl: ^0.20.2
+  path_parsing: ^1.1.0
+dev_dependencies:
+  flutter_test: { sdk: flutter }

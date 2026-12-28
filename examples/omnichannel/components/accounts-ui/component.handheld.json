@@ -1,0 +1,26 @@
+{
+  "name": "staff-sign-in-handheld",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "build": {
+    "features": [
+      "handheld"
+    ]
+  },
+  "requires": {
+    "handheld.ui": "^1.0.0",
+    "identity": "^1.0.0"
+  },
+  "optional": {
+    "look.ui": "*"
+  },
+  "activate": "Face",
+  "claims": {
+    "handheld.ui": {
+      "screen": [
+        "account",
+        "sign-in"
+      ]
+    }
+  }
+}

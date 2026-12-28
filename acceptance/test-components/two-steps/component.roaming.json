@@ -1,0 +1,27 @@
+{
+  "name": "roaming-steps",
+  "version": "1.0.0",
+  "counts": { "taken": "Both steps taken" },
+  "entities": {
+    "tally": {
+      "schema": 1,
+      "copy": { "when": ["house-device"] }
+    },
+    "log": {
+      "schema": 1
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/steps",
+      "entrypoint": "Take"
+    },
+    {
+      "method": "GET",
+      "path": "/steps",
+      "entrypoint": "Count"
+    }
+  ],
+  "embed": true
+}

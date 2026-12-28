@@ -1,0 +1,201 @@
+# Toolchains and tasks for this project. `mise install` sets everything up.
+[tools]
+node = "26"
+# Components are Rust compiled to WebAssembly. wasm32-unknown-unknown has no system interface
+# at all: the only imports a component can have are the ones the host defines.
+rust = { version = "stable", targets = "wasm32-unknown-unknown,aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-linux-android,aarch64-unknown-linux-musl,x86_64-unknown-linux-musl" }
+# And they are Go and Kotlin: any language that compiles to WebAssembly will do, and for these two
+# there is an SDK as well (sdk/).
+go = "1.27.4"
+java = "temurin-21"
+gradle = "9.9.2"
+# Only for its archive tool (framework/cli/ar.sh): the device host a browser runs has SQLite in it, which is C.
+zig = "0.17.1"
+# What looks for secrets before a commit and in CI, runs it before a commit, and reads the workflows.
+"aqua:gitleaks/gitleaks" = "latest"
+lefthook = "2.2.3"
+"aqua:rhysd/actionlint" = "latest"
+
+[env]
+# An archive tool that knows WebAssembly, for the C in SQLite: what macOS brings does not.
+AR_wasm32_unknown_unknown = "{{config_root}}/framework/cli/ar.sh"
+
+[tasks.build]
+description = "Build every component into .appd/artifacts (the engine and host are built by `serve`)"
+run = "framework/cli/appd build framework/defaults examples/*/components examples/*/extensions examples/*/web acceptance/test-components acceptance/test-web"
+
+[tasks.docs]
+description = "The documentation website on http://localhost:4321, as it is written (`npm ci` in docs/ once)"
+dir = "docs"
+run = "npm run dev"
+
+[tasks.serve]
+description = "Run the host on http://127.0.0.1:8787 with a fresh data directory, and what appd comes with and the examples' components published"
+run = "framework/cli/appd serve --fresh examples/*/components examples/*/web"
+
+[tasks.test]
+description = "Everything that needs no server: the parts below, one after the other"
+run = ["mise run test:rust", "mise run test:cli", "mise run test:web", "mise run test:phones", "mise run test:docs"]
+
+[tasks."test:rust"]
+description = "The engine's rules and the property-based tests (progress, confluence, recovery, everything at once, temporal composability), and the tests of all else that is written in Rust"
+run = ["cargo test -p appd -p appd-engine -p appd-core -p appd-edge -p appd-relay -p appd-confined -p appd-wasi-join -p shell -p mission -p calculator -p loans -p drawing -p appd-pieces -p kafka-watch -p kafka-protocol -p kafka-messages -p kafka-failed -p kafka-pieces -p kafka-changes -p kafka-changes-screen -p kafka-connectors-screen -p kafka-failed-screen -p kafka-where-screen -p kafka-order-story -p kafka-attention-screen -p kafka-acls-screen -p kubernetes -p api -p deployments -p replicasets -p scheduler -p endpoints -p nodes -p hollow-machine --features deployments/back"]
+
+[tasks."test:cli"]
+description = "The command `appd`: what it reads and builds, a host that it runs, which is ended, dies and is written on meanwhile, and how it is installed"
+run = ["node framework/cli/build.mjs carried", "cargo test -p appd-cli", "node --test framework/cli/install.test.mjs"]
+
+[tasks."test:web"]
+description = "What is not Rust: its types, its tests, and whether the SDKs in Rust, Go and Kotlin say the same"
+run = ["mise run test:types", "mise run test:js", "mise run test:sdks"]
+
+[tasks."test:types"]
+description = "The types of the host, of the web SDK and library and of the examples' web apps, and that what is made from a schema is what it says"
+run = ["npx tsc -p framework/host", "npx tsc -p sdk/web", "npx tsc -p sdk/web/worker", "npx tsc -p sdk/web/blocks", "npx tsc -p starters/react", "npx tsc -p starters/web", "npx tsc -p examples", "mise run types:check"]
+
+[tasks."test:js"]
+description = "What a page does when the person goes on before it has its answer, how much of a request is taken in, that no table that grows is read whole, that nobody goes by the old version after somebody was given the new one (docs/adrs/0098), what is asked again and when, that a change is made once however late it is sent again (docs/adrs/0104), and finished where somebody left it (docs/adrs/0114), that an open page hears of what changes on it after a quiet hour too (docs/adrs/0123), that requests which wait for each other end (docs/adrs/0119), that what a component reads from a connection comes as it was sent (docs/adrs/0115), that an answer that goes on says everything once, that nobody loses their turn where many wait for one, that a node in a browser or on an edge server waits for an answer and holds nothing up meanwhile, that an answer said again is the one a component would have given (docs/adrs/0106), where a way in to a screen leads, that nothing appd ships names an example or a test (docs/adrs/0096), and the codes a camera has to read"
+run = ["node --test --test-timeout=90000 sdk/react-native/test/camera.test.mjs sdk/react-native/test/columns.test.mjs sdk/react-native/test/condition.test.mjs sdk/react-native/test/days.test.mjs sdk/react-native/test/entered.test.mjs sdk/react-native/test/link.test.mjs sdk/react-native/test/long.test.mjs sdk/react-native/test/many.test.mjs sdk/react-native/test/moving.test.mjs sdk/react-native/test/node.test.mjs sdk/react-native/test/rows.test.mjs sdk/react-native/test/stands.test.mjs sdk/react-native/test/typed.test.mjs sdk/react-native/test/signed.test.mjs starters/react-native/test/begins.test.mjs starters/react-native/test/signed.test.mjs sdk/web/test/press.test.mjs sdk/web/test/signed.test.mjs sdk/web/test/read.test.mjs sdk/web/test/who.test.mjs sdk/web/test/worker.test.mjs sdk/web/test/screen.test.mjs sdk/web/test/look.test.mjs sdk/web/test/follow.test.mjs sdk/web/test/condition.test.mjs sdk/web/test/typed.test.mjs sdk/web/test/days.test.mjs sdk/web/test/elsewhere.test.mjs starters/web/solids.test.mjs framework/host/answers.test.mjs framework/host/refusals.test.mjs framework/host/taken.test.mjs framework/host/tables.test.mjs framework/host/promised.test.mjs framework/host/again.test.mjs framework/host/assistants.test.mjs framework/host/builds.test.mjs framework/host/changes.test.mjs framework/host/clock.test.mjs framework/host/crossing.test.mjs framework/host/after.test.mjs framework/host/entity.test.mjs framework/host/lines.test.mjs framework/host/follows.test.mjs framework/host/remembered.test.mjs framework/host/turns.test.mjs framework/host/undo.test.mjs framework/host/waits.test.mjs framework/host/watch.test.mjs acceptance/layout.test.mjs examples/kafka/web/differ.test.mjs examples/kafka/web/rows.test.mjs", "node --test framework/host/node.test.mjs", "node starters/web/qr.test.mjs"]
+
+[tasks."test:sdks"]
+description = "Whether the SDKs in Rust, Go and Kotlin say the same (docs/adrs/0085)"
+run = ["node sdk/conformance/check.mjs"]
+
+[tasks."test:phones"]
+description = "What is written for phones, as far as this machine has what it takes: React Native, Dart, Swift, and Android's own"
+run = ["mise run react-native:test", "mise run dart:test", "[ \"$(uname)\" != Darwin ] || xcrun swift test --package-path sdk/swift", "sdk=\"${ANDROID_HOME:-$HOME/Library/Android/sdk}\"; [ ! -d \"$sdk\" ] || (cd examples/omnichannel/android && ANDROID_HOME=\"$sdk\" gradle --quiet --console=plain :appd:testDebugUnitTest :appd-blocks:testDebugUnitTest :appd-scene:testDebugUnitTest :appd-camera:compileDebugKotlin)"]
+
+[tasks."test:docs"]
+description = "Builds the website and checks it: every page can be found, no link leads nowhere, nothing is claimed that no scenario shows, and nothing is loaded from elsewhere"
+run = ["test -d docs/node_modules || npm --prefix docs ci --prefer-offline", "npm --prefix docs test"]
+
+[tasks.check]
+description = "Type-check the host against the interfaces of the engine and the core (framework/host/src/engine.gen.ts and core.gen.ts, generated from the Rust types)"
+run = "npx tsc -p framework/host"
+
+[tasks.bindings]
+description = "Regenerate framework/host/src/engine.gen.ts and core.gen.ts after changing a Rust type the host sees"
+run = ["cargo run --quiet -p appd-engine --example bindings > framework/host/src/engine.gen.ts", "cargo run --quiet -p appd-core --example bindings > framework/host/src/core.gen.ts"]
+
+[tasks.types]
+description = "Generate the types of the building blocks for each language of the SDK from their one JSON Schema, sdk/schemas/blocks.schema.json, and those of a view in three dimensions from starters/pieces/scene.schema.json (quicktype, docs/adrs/0125). Run it after a change to that. `INTO`: where to, if not here"
+run = """
+set -e
+mkdir -p ${INTO:-.}/starters/pieces/src ${INTO:-.}/starters/web/src ${INTO:-.}/sdk/rust/src ${INTO:-.}/sdk/go/blocks ${INTO:-.}/sdk/kotlin/src/wasmWasiMain/kotlin/appd/blocks
+npx quicktype --quiet --src-lang schema sdk/schemas/blocks.schema.json --lang rust --visibility public --skip-serializing-none --no-leading-comments --top-level Blocks -o ${INTO:-.}/sdk/rust/src/blocks.gen.rs
+npx quicktype --quiet --src-lang schema sdk/schemas/blocks.schema.json --lang go --package blocks --top-level Blocks -o ${INTO:-.}/sdk/go/blocks/blocks.gen.go
+# (What may be of more than one kind would be sent as `null` where nobody said it.)
+perl -ni -e 'print q(    #[serde(skip_serializing_if = "Option::is_none")]), "\\n" if /^    pub \\w+: Option</ && $before !~ /skip_serializing_if/; print; $before = $_' ${INTO:-.}/sdk/rust/src/blocks.gen.rs
+# (Those of which everything may be left out can be begun with nothing said.)
+perl -0pi -e 's/derive\\(Debug, Clone(, Serialize, Deserialize\\)\\]\\n(?:#\\[serde[^\\n]*\\n)*pub struct (?:Style|Press|Condition|Text|TableColumn|Follow) )/derive(Debug, Clone, Default$1/g' ${INTO:-.}/sdk/rust/src/blocks.gen.rs
+perl -pi -e 's/( (?:interface\\{\\}|\\*Width) +`json:"\\w+)"/$1,omitempty"/' ${INTO:-.}/sdk/go/blocks/blocks.gen.go
+npx quicktype --quiet --src-lang schema sdk/schemas/blocks.schema.json --lang kotlin --framework kotlinx --package appd.blocks --top-level Blocks -o ${INTO:-.}/sdk/kotlin/src/wasmWasiMain/kotlin/appd/blocks/Blocks.gen.kt
+# (There `Block` is what a component writes with, in Building.kt: the JSON that will be sent.)
+perl -pi -e 's/\\bBlock\\b/GeneratedBlock/g' ${INTO:-.}/sdk/kotlin/src/wasmWasiMain/kotlin/appd/blocks/Blocks.gen.kt
+npx quicktype --quiet --src-lang schema starters/pieces/scene.schema.json --lang rust --visibility public --skip-serializing-none --no-leading-comments --top-level Scene -o ${INTO:-.}/starters/pieces/src/scene.gen.rs
+npx quicktype --quiet --src-lang schema starters/pieces/scene.schema.json --lang typescript --just-types --top-level Scene -o ${INTO:-.}/starters/web/src/scene.gen.ts
+"""
+
+[tasks."react-native:test"]
+description = "What is written for React Native, sdk/react-native and starters/react-native: its types, those of the app that is made with them, and whether its blocks are where a browser has them, by React Native's own way of laying out (part of `mise run test`). Where its packages are not there that is left out, and a line says so"
+dir = "examples/library/react-native"
+run = '''
+set -e
+test -d node_modules/react-native || { echo "React Native's packages are not there (npm ci in examples/library/react-native): the types of what is written for it, and where its blocks are, were not checked."; exit 0; }
+npx tsc --noEmit
+yoga=node_modules/react-native/ReactCommon/yoga; sdk=../../../sdk/react-native/test; export PLACES="$PWD/node_modules/.cache/appd/places"
+if [ ! "$PLACES" -nt $sdk/places.cpp ] || [ ! "$PLACES" -nt node_modules/.package-lock.json ]; then mkdir -p "${PLACES%/*}"; c++ -std=c++20 -O1 -I$yoga $sdk/places.cpp $(find $yoga/yoga -name '*.cpp') -o "$PLACES"; fi
+node --test --test-timeout=60000 --test-reporter=dot ../../../sdk/react-native/test/places.test.mjs
+'''
+
+[tasks."dart:test"]
+description = "What is written in Dart, sdk/dart and starters/flutter: its types, what becomes of a press, what the app says to its node, where a link leads, what somebody hears of a screen (part of `mise run test`). Where there is no Flutter that is left out, and a line says so"
+run = """
+set -e
+command -v flutter > /dev/null || { echo "There is no Flutter here: what is written in Dart (sdk/dart, starters/flutter) was not tested."; exit 0; }
+# (What is on this machine is not fetched again, and Flutter stays the version it is.)
+f() { flutter --no-version-check --suppress-analytics "$@"; }
+for at in sdk/dart sdk/dart/blocks sdk/dart/phone sdk/dart/node sdk/dart/camera sdk/dart/scene sdk/dart/map starters/flutter; do (cd $at; f pub get --offline > /dev/null 2>&1 || f pub get > /dev/null); done
+dart --suppress-analytics analyze sdk/dart
+dart --suppress-analytics analyze starters/flutter
+(cd sdk/dart && dart --suppress-analytics test --reporter=failures-only)
+(cd sdk/dart/blocks && f test --no-pub --reporter=failures-only)
+(cd sdk/dart/scene && f test --no-pub --reporter=failures-only)
+(cd starters/flutter && f test --no-pub --reporter=failures-only)
+"""
+
+[tasks."types:check"]
+description = "Are the blocks' types what their JSON Schema says today? (part of `mise run test`)"
+run = """
+set -e
+into=$(mktemp -d)
+trap 'rm -r "$into"' EXIT
+INTO=$into mise run types
+cd $into
+find . -type f | while read file; do diff -u "$OLDPWD/$file" "$file" || { echo "$file is not what its schema says: run mise run types"; exit 1; }; done
+"""
+
+[tasks.accept]
+description = "Acceptance tests (axx): every scenario against the origin as it runs in production, a cloud on this machine (`mise run cloud`; needs Docker), which it starts and removes"
+dir = "acceptance"
+run = ["axx fmt && axx validate && axx validate demos/*.demo.feature && axx lint", "axx run --profile cloud --compact"]
+
+[tasks.video]
+description = "Make one of the website's videos: `mise run video every-screen` runs acceptance/demos/every-screen.demo.feature and makes acceptance/.axx/demo/every-screen/every-screen.mp4 (needs Xcode, ffmpeg and a voice at DEMO_VOICE_URL: acceptance/README.md)"
+dir = "acceptance"
+# The terminal in the picture shows each command as somebody types it, so `appd` has to be found by its name alone.
+usage = 'arg "<video>" help="its name, as in acceptance/demos/<video>.demo.feature"'
+run = ['PATH="$PWD/../framework/cli:$PATH" axx demo --profile docs "demos/$usage_video.demo.feature"', 'python3 demos/voice-timing.py --heard ".axx/demo/$usage_video"']
+
+[tasks.ios]
+description = "Build Hartwell's iOS app, for the simulator: examples/omnichannel/ios/build/Hartwell.app (needs Xcode)"
+run = "sh examples/omnichannel/ios/build.sh"
+
+[tasks.calculator]
+description = "Build the calculator, an iPhone app that works with no connection once it was opened with one, for the simulator: examples/calculator/ios/build/Calculator.app (needs Xcode, and a running host that the app gets its component from, `mise run serve`)"
+run = ["framework/cli/appd apply examples/calculator/compositions/calculator.yaml", "sh examples/calculator/ios/build.sh"]
+
+[tasks.android]
+description = "Build Hartwell's Android app: examples/omnichannel/android/build/outputs/apk/debug/hartwell-debug.apk (needs the Android SDK with its NDK)"
+run = "sh examples/omnichannel/android/build.sh"
+
+[tasks.demo]
+description = "Walk the omnichannel story against a running host (start one with `mise run serve`)"
+run = "node examples/omnichannel/demo.mjs"
+
+[tasks.media]
+description = "The shop's photos: make them in three widths (it needs ffmpeg and cwebp), start an S3 bucket for them (Docker, examples/omnichannel/compose.yaml) and fill it. `docker compose -f examples/omnichannel/compose.yaml down -v` removes it"
+run = ["node examples/omnichannel/media.mjs make", "docker compose -f examples/omnichannel/compose.yaml run --rm photos"]
+
+[tasks.provider]
+description = "What stands in for the store's payment provider, on http://127.0.0.1:8789: it charges cards, keeps books of its own, and loses answers for the cards that ask for it"
+run = "node examples/omnichannel/provider.mjs"
+
+[tasks.shop]
+description = "Compose Hartwell, the retail store, on a running host (`mise run serve`, with `mise run provider` to charge its cards and `mise run media` for its photos), and print where to open it"
+run = "node examples/omnichannel/shop.mjs"
+
+[tasks.distribution]
+description = "Compose Distribution, two distribution centers, on a running host (`mise run serve`), work a morning at one of them, and print where to open it"
+run = "node examples/distribution/day.mjs"
+
+[tasks.mission]
+description = "Compose Mission control, which watches Hartwell and Distribution (`mise run shop`, `mise run distribution`), on the same running host, and print where to open it and what to try"
+run = "node examples/mission/open.mjs"
+
+[tasks.kubernetes]
+description = "A small Kubernetes, all of it with this one command (needs Docker and kubectl): an instance of appd with it on http://127.0.0.1:8777, two machines on this computer, and three pods that answer on http://localhost:8080, or on the next ports that are free. It says what to try. With `-- --building` the machines are behind a building's own server, whose line can be cut. Ctrl-C ends everything"
+run = "node examples/kubernetes/open.mjs"
+raw = true
+
+[tasks.cloud]
+description = "The origin as it runs in production, on http://127.0.0.1:8787, in containers (acceptance/cloud/compose.yaml, which says how to break it; needs Docker): two regions with two zones each, load balancers, followers, and a bucket in each region, with what appd comes with, the examples and the test components published. `docker compose -f acceptance/cloud/compose.yaml down -v` removes it"
+run = ["framework/cli/appd build framework/defaults examples/*/components examples/*/web acceptance/test-components acceptance/test-web", "node framework/cli/image.mjs", "framework/cli/appd keygen .appd/operator.json | sed -n 's/.*\"key\": \"\\(.*\\)\".*/APPD_OPERATORS=operator=\\1/p' > acceptance/cloud/.env", "docker compose -f acceptance/cloud/compose.yaml up --build --wait"]
+
+[tasks.server]
+description = "Run an edge server on http://127.0.0.1:8790 for development, in workerd, with its files under .data/server: what others in a building depend on (ADR 87). It answers what `mise run edge` does. As they are installed, with a store, one or three: acceptance/cloud/edge-servers.mjs"
+run = "node framework/cli/edge.mjs serve --port 8790 --data .data/server"
+
+[tasks.edge]
+description = "Run an edge host on http://127.0.0.1:8790: what runs the components that are embedded on a device the operator enrolled, or on somebody's own. Nodes are started over HTTP (framework/edge/src/front.rs)"
+run = "cargo run --release --quiet -p appd-edge -- serve --port 8790"

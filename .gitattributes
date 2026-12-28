@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.patch text -whitespace
+*.png binary
+*.jpg binary
+*.webp binary
+*.woff2 binary
+
+# Made by a generator: collapsed in diffs, and left out of the language statistics.
+*.gen.rs linguist-generated=true
+*.gen.ts linguist-generated=true
+*.gen.kt linguist-generated=true
+*.gen.go linguist-generated=true
+*.gen.swift linguist-generated=true
+*.gen.dart linguist-generated=true

@@ -1,0 +1,42 @@
+/* The `where` surface: see where.js. Sizes in vmin, colors from the stage's own. The whole
+   window is under 58vmin high: the room a surface has over a subtitle of three lines. */
+.where-pane { width: 152vmin; max-width: 100%; max-height: 100%; margin: auto; display: flex; flex-direction: column; }
+[data-slot="half"] > .where-pane { width: 100%; }
+.where-body { padding: 1.8vmin 2.6vmin 2.2vmin; display: flex; flex-direction: column; font-family: var(--text-font); color: var(--text); }
+.where-place { border: .22vmin solid var(--rule); border-radius: 1.3vmin; background: color-mix(in srgb, var(--surface) 70%, transparent); padding: 1.2vmin 1.8vmin 1.4vmin; min-width: 0; }
+/* What a place is, on one line: its kind, its name, and how it stands. */
+.where-head { display: flex; align-items: baseline; gap: 1.2vmin; white-space: nowrap; }
+.where-kind { font-size: 1.45vmin; letter-spacing: .22vmin; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.where-name { font-size: 2.5vmin; font-weight: 700; }
+.where-label { font-size: 1.7vmin; color: var(--muted); }
+.where-cloud .where-head { justify-content: center; }
+
+/* The two lines to the cloud stand over the two devices. */
+.where-links, .where-devices { display: grid; grid-template-columns: 1fr 13vmin 1fr; }
+.where-links { height: 6.4vmin; padding: 0 1.8vmin; }
+.where-link { position: relative; display: flex; justify-content: center; }
+.where-link i { width: .55vmin; height: 100%; background: var(--seen); }
+.where-link span { position: absolute; left: calc(50% + 1.6vmin); top: 50%; transform: translateY(-50%); font-size: 1.75vmin; font-weight: 600; color: var(--seen); white-space: nowrap; }
+.where-link[data-line="down"] i { background: repeating-linear-gradient(to bottom, var(--failed) 0 .9vmin, transparent .9vmin 1.9vmin); opacity: .75; }
+.where-link[data-line="down"] span { color: var(--failed); }
+.where-link[data-line="down"]::after { content: "✕"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 2.3vmin; font-weight: 800; color: var(--failed); background: var(--background); border-radius: 50%; width: 3.2vmin; height: 3.2vmin; display: flex; align-items: center; justify-content: center; }
+/* What a device did while it was cut off goes up its line (--go is the film's time). */
+.where-link[data-line="sending"] i { width: .8vmin; background: repeating-linear-gradient(to top, var(--accent) 0 1.4vmin, var(--seen) 1.4vmin 3vmin); background-size: 100% 6vmin; background-position: 0 calc(var(--go, 0) * -1vmin); }
+.where-link[data-line="sending"] span { color: var(--accent); }
+
+.where-store { border: .22vmin dashed var(--muted); border-radius: 1.6vmin; padding: 1vmin 1.8vmin 1.6vmin; display: flex; flex-direction: column; gap: .8vmin; }
+.where-state { margin-left: auto; font-size: 1.7vmin; font-weight: 600; color: var(--seen); }
+.where-device.alone { border-color: var(--accent); }
+.where-device.alone .where-state { color: var(--accent); }
+.where-chips { display: flex; flex-wrap: wrap; gap: .5vmin .55vmin; margin-top: 1vmin; }
+.where-chip { font-family: var(--font); font-size: 1.5vmin; line-height: 1; padding: .5vmin .7vmin; border-radius: .65vmin; border: .15vmin solid var(--rule); color: var(--text); white-space: nowrap; }
+/* What the store shares with the shop online, and what is the store's alone. */
+.where-chip[data-scope="ecommerce"] { border-color: color-mix(in srgb, var(--sent) 55%, transparent); }
+
+/* The two devices beside each other, and what goes between them. */
+.where-mesh { position: relative; display: flex; align-items: center; justify-content: center; }
+.where-mesh i { width: 100%; height: .5vmin; background: repeating-linear-gradient(to right, var(--muted) 0 .9vmin, transparent .9vmin 1.9vmin); opacity: .7; }
+.where-mesh span { position: absolute; left: 50%; top: calc(50% + 1.2vmin); transform: translateX(-50%); width: 12vmin; text-align: center; font-size: 1.55vmin; font-weight: 600; color: var(--muted); line-height: 1.25; }
+.where-mesh.quiet i { opacity: .3; }
+.where-mesh.on i { background: var(--seen); opacity: 1; height: .65vmin; }
+.where-mesh.on span { color: var(--seen); }

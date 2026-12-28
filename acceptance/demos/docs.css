@@ -1,0 +1,38 @@
+/* The website's videos (axx.docs.yaml) are looked at beside text, at less than half their size: whatever is to be read in them is large. */
+#stage .surfaces { inset: 0 0 18.5vmin 0; padding: 3.5vmin 3vw 0; gap: 2.4vw; }
+#stage .subtitle { height: 12vmin; }
+#stage .subtitle p { font-size: 4.2vmin; }
+#stage .term { max-width: 164vmin; max-height: 64vmin; }
+#stage .term .term-lines { padding: 2.6vmin 3vmin; font-size: 2.9vmin; line-height: 1.5; word-break: normal; overflow-wrap: anywhere; }
+/* What has scrolled away fades out at the top: no line is cut through. */
+#stage .term .term-body { mask: linear-gradient(transparent .8vmin, #000 3.2vmin); }
+/* Beside a page it is as wide as the page: the two stand in the middle, with as much room left of them as right. */
+#stage .surface[data-slot="half"] .term { max-width: 75.7vmin; }
+/* 54 letters across: the longest address in these videos stays on one line. */
+#stage .surface[data-slot="half"] .term .term-lines { padding: 2.6vmin 2vmin; font-size: 2.15vmin; }
+#stage .ed { max-width: 164vmin; max-height: 76vmin; }
+#stage .ed-lines { font-size: min(2.7vmin, calc(70vmin / var(--lines, 24) / 1.5)); }
+/* A long line goes on below, as in an editor that wraps them: none ends at the window's edge. */
+#stage .ed-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The letters on a phone are small, so it stands closer than what is beside it, and its lower end fades out, with the hand that works it. (It is
+   tilted, so a corner of it stands out above its place: hence the room above it.) What stands at its left is whole. */
+#stage .surfaces { overflow: hidden; --fades: linear-gradient(#000 calc(100% - 7vmin), transparent calc(100% - 0.8vmin)); }
+#stage .surfaces:has(> .surface-phone:not([hidden])) { mask: var(--fades); }
+#stage .surfaces:has(> .surface-phone[data-slot="half"]:not([hidden])) { mask: linear-gradient(#000, #000) left / 52% 100% no-repeat, var(--fades) right / 48.1% 100% no-repeat; }
+#stage .surface-phone { box-sizing: border-box; align-self: flex-start; height: calc(150% + 4vmin); margin: -2.5vmin 8.4vw 0 0; padding-top: 4vmin; }
+#stage .surface-phone[data-slot="solo"] { margin-right: 0; }
+/* Where a cue says [whole] (docs.js), a phone stands there as a whole. Only the hand that works it fades out below it. */
+#stage[data-whole] .surface-phone { height: calc(100% - 7.5vmin); margin: 0; padding: 0; }
+#stage[data-whole] .surfaces:has(> .surface-phone:not([hidden])) { mask: var(--fades); }
+/* Of a file only the few lines that are talked about, and those large (source.js goes by the two numbers). */
+#stage { --source-rows: 11; --source-across: 76; }
+#stage .src-lines { font-size: 3.2vmin; }
+#stage .ap { max-width: 164vmin; }
+#stage .ap-line { font-size: 2.7vmin; }
+#stage .ap-pane { padding: 2vmin 2.4vmin 2.4vmin; }
+#stage .ap-pane h6 { font-size: 1.8vmin; }
+#stage .ap-pane pre { font-size: 2.9vmin; line-height: 1.5; }
+#stage .win-address { font-size: 1.9vmin; }
+/* The logo before the title card (docs.js), on the ground of everything else. */
+#stage .logo { position: absolute; inset: 0; z-index: 20; background: var(--background); }
+#stage .logo svg { display: block; width: 100%; height: 100%; }

@@ -1,0 +1,148 @@
+# Two distribution centers: things come in by the pallet, are put away, fill the shelves people
+# pick from, and go out again by the truck. What it follows is in ../design.md.
+#
+# One application. `center` is what every center runs; it never runs itself. A center is a scope
+# that extends it and says only what is its own: its people, its places and its doors. Nothing
+# in one center can see anything in the other.
+#
+# Everything is embedded on the devices the company registered: the handhelds, because half of a
+# building this size has no signal, and the machine in the building that they ask first (its node:
+# `first`, ADR 79), so that the building goes on when its way out is gone.
+application: distribution
+
+compositions:
+  center:
+    abstract: true
+    components:
+      # What makes a device the company's: the operator registered it (`appd enrol`).
+      company-device: registered-device@1.0.0
+
+      # The shells: one for the floor, one for the office. Nobody sees anything before signing in.
+      handheld:
+        artifact: shell@1.0.0
+        web: distribution-web@1.0.0
+        embed: { when: [company-device] }
+        config: { brand: Distribution, accent: "#b3470e", layout: narrow, tagline: The floor, signIn: sign-in }
+      office:
+        artifact: shell@1.0.0
+        web: distribution-web@1.0.0
+        embed: { when: [company-device] }
+        config: { brand: Distribution, accent: "#b3470e", tagline: The office, signIn: sign-in }
+      staff-sign-in-handheld: 1.0.0
+      staff-sign-in-office: 1.0.0
+      # How the screen to sign in looks: with the login team's component comes what its letters and buttons are drawn by.
+      look: 1.0.0
+      drawing: 1.0.0
+
+      # Floor team: what there is to do, and who is doing it. It knows no kind of work: those
+      # below register with it, and one more can be installed while people are working (sampling).
+      work: 1.0.0
+      work-ui: 1.0.0
+      work-overview: 1.0.0
+
+      # Inbound team: what comes off the trucks, and where it goes.
+      receiving: 1.0.0
+      receiving-ui: 1.0.0
+      putaway: 1.0.0
+
+      # Stock control team: what is where, of which batch; what may not be sent; and counting.
+      holds: 1.0.0
+      holds-ui: 1.0.0
+      holds-desk: 1.0.0
+      quarantine: 1.0.0
+      counting: 1.0.0
+      count-desk: 1.0.0
+      stock-overview: 1.0.0
+
+      # Replenishment team: the shelves people pick from are filled from pallets.
+      refill: 1.0.0
+      refill-work: 1.0.0
+
+      # Outbound team: which goods go, picking them, and packing them.
+      allocation: 1.0.0
+      shipments: 1.0.0
+      picking: 1.0.0
+      pallet-picking: 1.0.0
+      packing: 1.0.0
+      shipments-overview: 1.0.0
+
+      # Transport team: the doors, and the trucks that stand there.
+      trucks-ui: 1.0.0
+
+      # Assurance team: does none of it, and sees to it that it happens.
+      assurance: 1.0.0
+      assurance-ui: 1.0.0
+
+  reno:
+    extends: center
+    components:
+      accounts:
+        artifact: accounts@1.0.0
+        config:
+          kind: staff
+          rounds: 60000
+          people:
+            - { id: staff_9c41d2a7e05b38f6, login: "3141", name: Rosa Lindqvist, salt: 18f862a2-f3fa-455b-915d-7ba29f33a089, hash: 095dd695a0b9b55d3612eb2428965007fcf96a10e48a2a629d7579a393624480, keyHash: 5af6be76e6e1f99261d9a037cda682d9a4f67620a954942b21bfab10df53dc64 }
+            - { id: staff_4e7b10c6f2a98d53, login: "2718", name: Devon Park, salt: cddddc25-33cd-4024-bc49-f7575a9c257d, hash: 004d6ecc43bf531fa8248f84f9b7bad5842a1a98a54580fea499948981a98dde, keyHash: 45030a618be59fa409282cabb7e76c3834b8d50f5f47410ab4ec0c2d7c796d20 }
+            - { id: staff_2d8e6b1f4a9073c5, login: "5772", name: Marta Ruiz, salt: 92950bb9-7d43-41ba-9329-05b2782b69c7, hash: 0e8ebd8f2fa0234de0bdc83d2bfa7a283beead36d77ae0e11d70b9beed191d00, keyHash: 3c8bea0f75631bd139cbe56de48bf04d7938a230e2cfbc19d1de5467ab79fdd9 }
+            - { id: staff_71c0a5e39b26f84d, login: "6180", name: Sam Whitlock, salt: 971d5ab6-892c-4bfd-b391-938a379eff1e, hash: 1f8bbcc5cceb9c39360d806e9a70acea0c8dd81a4cb6f549309199cdb31d485f, keyHash: 4051c71fe598e344ff1092586931d3c116b522384a2d6a2e94ca104d667eb36c }
+            # A program: what plans deliveries and shipments, and says so here.
+            - &planning { id: program_planning, login: planning, name: Planning, salt: 46c406cb-863c-4299-8ed6-0a0ecc9149de, hash: 95f61e441c3e8d98c28ef621260af9ab079901e84838cb4fda9d4a8fdb05be36, keyHash: 5f8039103e88a962c8673230721b86413fb9ff96ec4e54277f9b055153788b96 }
+      # Safety team: who may drive a lift, and until when.
+      lift-certified:
+        artifact: certified@1.0.0
+        config: { until: { staff_9c41d2a7e05b38f6: "2099-12-31", staff_4e7b10c6f2a98d53: "2026-06-30" } }
+      # Who may let a batch go again, and say what a count is worth.
+      supervisor:
+        artifact: certified@1.0.0
+        config: { until: { staff_2d8e6b1f4a9073c5: "2099-12-31" } }
+      stock:
+        artifact: stock@1.0.0
+        config:
+          items: &items
+            - { sku: coffee, name: Ground Coffee, code: "0490001000404" }
+            - { sku: mug, name: Stoneware Mug, code: "0490001000077" }
+            - { sku: towels, name: Bath Towels, code: "0490001000091" }
+          faces: # what people pick from: one thing each, filled up to `max` when it is under `min`
+            - { place: A-01, sku: coffee, min: 10, max: 30 }
+            - { place: A-02, sku: mug, min: 6, max: 24 }
+            - { place: A-03, sku: towels, min: 5, max: 20 }
+          bulk: [F-01, F-02, F-03, F-04, F-05, F-06]
+          doors: [D-1, D-2]
+          aside: Q-01
+      # Transport team: which door a truck stands at, and where it goes.
+      loading:
+        artifact: loading@1.0.0
+        config: { doors: { D-1: Mission Street, D-2: Online orders } }
+
+  columbus:
+    extends: center
+    components:
+      accounts:
+        artifact: accounts@1.0.0
+        config:
+          kind: staff
+          rounds: 60000
+          people:
+            - { id: staff_b63f08e1d9a7c245, login: "1618", name: Ines Okafor, salt: 4e886a8b-76ff-474a-b88d-fbb2af3a3367, hash: e878b161ac44976aab7e23c4a82ca5ec1c884cad922e86530d5f69d06044a258, keyHash: 5d7a6b06fb737fee583cde3269ed74a205856650453154f61aaa70d6373c217d }
+            - *planning
+      lift-certified:
+        artifact: certified@1.0.0
+        config: { until: { staff_b63f08e1d9a7c245: "2099-12-31" } }
+      supervisor:
+        artifact: certified@1.0.0
+        config: { until: { staff_b63f08e1d9a7c245: "2099-12-31" } }
+      stock:
+        artifact: stock@1.0.0
+        config:
+          items: *items
+          faces:
+            - { place: A-01, sku: coffee, min: 10, max: 30 }
+            - { place: A-02, sku: mug, min: 6, max: 24 }
+            - { place: A-03, sku: towels, min: 5, max: 20 }
+          bulk: [F-01, F-02]
+          doors: [D-1]
+          aside: Q-01
+      loading:
+        artifact: loading@1.0.0
+        config: { doors: { D-1: Harbor Road } }

@@ -1,0 +1,47 @@
+{
+  "scopes": {
+    "main": {
+      "components": {
+        "desk": { "artifact": "shell@1.0.0" },
+        "placard": {
+          "artifact": "placard@1.0.0",
+          "config": {
+            "screens": [{ "at": "home", "title": "Home" }],
+            "panels": [
+              {"id": "p01", "screen": "home", "slot": "main", "says": "The first of thirty"},
+              {"id": "p02", "screen": "home", "slot": "main", "says": "The second of thirty"},
+              {"id": "p03", "screen": "home", "slot": "main", "says": "The third of thirty"},
+              {"id": "p04", "screen": "home", "slot": "main", "says": "The fourth of thirty"},
+              {"id": "p05", "screen": "home", "slot": "main", "says": "The fifth of thirty"},
+              {"id": "p06", "screen": "home", "slot": "main", "says": "The sixth of thirty"},
+              {"id": "p07", "screen": "home", "slot": "main", "says": "The seventh of thirty"},
+              {"id": "p08", "screen": "home", "slot": "main", "says": "The eighth of thirty"},
+              {"id": "p09", "screen": "home", "slot": "main", "says": "The ninth of thirty"},
+              {"id": "p10", "screen": "home", "slot": "main", "says": "The tenth of thirty"},
+              {"id": "p11", "screen": "home", "slot": "main", "says": "The eleventh of thirty"},
+              {"id": "p12", "screen": "home", "slot": "main", "says": "The twelfth of thirty"},
+              {"id": "p13", "screen": "home", "slot": "main", "says": "The thirteenth of thirty"},
+              {"id": "p14", "screen": "home", "slot": "main", "says": "The fourteenth of thirty"},
+              {"id": "p15", "screen": "home", "slot": "main", "says": "The fifteenth of thirty"},
+              {"id": "p16", "screen": "home", "slot": "main", "says": "The sixteenth of thirty"},
+              {"id": "p17", "screen": "home", "slot": "main", "says": "The seventeenth of thirty"},
+              {"id": "p18", "screen": "home", "slot": "main", "says": "The eighteenth of thirty"},
+              {"id": "p19", "screen": "home", "slot": "main", "says": "The nineteenth of thirty"},
+              {"id": "p20", "screen": "home", "slot": "main", "says": "The twentieth of thirty"},
+              {"id": "p21", "screen": "home", "slot": "main", "says": "The twenty-first of thirty"},
+              {"id": "p22", "screen": "home", "slot": "main", "says": "The twenty-second of thirty"},
+              {"id": "p23", "screen": "home", "slot": "main", "says": "The twenty-third of thirty"},
+              {"id": "p24", "screen": "home", "slot": "main", "says": "The twenty-fourth of thirty"},
+              {"id": "p25", "screen": "home", "slot": "main", "says": "The twenty-fifth of thirty"},
+              {"id": "p26", "screen": "home", "slot": "main", "says": "The twenty-sixth of thirty"},
+              {"id": "p27", "screen": "home", "slot": "main", "says": "The twenty-seventh of thirty"},
+              {"id": "p28", "screen": "home", "slot": "main", "says": "The twenty-eighth of thirty"},
+              {"id": "p29", "screen": "home", "slot": "main", "says": "The twenty-ninth of thirty"},
+              {"id": "p30", "screen": "home", "slot": "main", "says": "The last of thirty"}
+            ]
+          }
+        }
+      }
+    }
+  }
+}

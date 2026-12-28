@@ -1,0 +1,7 @@
+{
+  "name": "kafka-attention-screen",
+  "version": "1.0.0",
+  "requires": { "console.ui": "^1.0.0", "watch": "^1.0.0" },
+  "activate": "Face",
+  "claims": { "console.ui": { "screen": ["cluster/attention"] } }
+}

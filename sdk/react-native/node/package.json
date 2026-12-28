@@ -1,0 +1,17 @@
+{
+  "name": "@appd/react-native-node",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "What a React Native app names to go on with no connection: appd's edge host, inside the app.",
+  "exports": { ".": "./src/index.ts", "./package.json": "./package.json" },
+  "types": "./src/index.ts",
+  "peerDependencies": { "react-native": "*" },
+  "codegenConfig": {
+    "name": "AppdNodeSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": { "javaPackageName": "dev.appd.reactnative.node" },
+    "ios": { "modulesProvider": { "AppdNode": "AppdNode" } }
+  }
+}

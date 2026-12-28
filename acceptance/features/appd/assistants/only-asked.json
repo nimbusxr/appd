@@ -1,0 +1,40 @@
+{
+  "only-asks": {
+    "method": "GET",
+    "path": "/signin-nobody/_oauth/authorize?response_type=code&client_id=http%3A%2F%2Fassistant.localhost%3A8086%2Fassistant%2Fclient.json&redirect_uri=http%3A%2F%2Fassistant.localhost%3A8086%2Fassistant%2Fback&code_challenge=word-only-asked-b83e09-b83e09-b83e09-gggg-0&code_challenge_method=S256&state=signin-nobody&scope=read&resource=http%3A%2F%2F127.0.0.1%3A8787%2Fsignin-nobody%2Fmain%2F_mcp%2Fdesk"
+  },
+  "asks": {
+    "method": "GET",
+    "path": "/signin-nobody/_oauth/authorize?response_type=code&client_id=http%3A%2F%2Fassistant.localhost%3A8086%2Fassistant%2Fclient.json&redirect_uri=http%3A%2F%2Fassistant.localhost%3A8086%2Fassistant%2Fback&code_challenge=word-let-in-41c7d2-41c7d2-41c7d2-41c7d2-gg0&code_challenge_method=S256&state=signin-nobody&scope=read&resource=http%3A%2F%2F127.0.0.1%3A8787%2Fsignin-nobody%2Fmain%2F_mcp%2Fdesk",
+    "keep": {
+      "asked": "request: \"([^\"]+)\""
+    }
+  },
+  "allowed": {
+    "method": "POST",
+    "path": "/signin-nobody/_oauth/authorize",
+    "headers": {
+      "origin": "http://127.0.0.1:8787",
+      "authorization": "Bearer key-robin"
+    },
+    "body": {
+      "request": "{asked}",
+      "allow": true
+    },
+    "keep": {
+      "code": "[?&]code=([^&\"]+)"
+    }
+  },
+  "allowed-again": {
+    "method": "POST",
+    "path": "/signin-nobody/_oauth/authorize",
+    "headers": {
+      "origin": "http://127.0.0.1:8787",
+      "authorization": "Bearer key-robin"
+    },
+    "body": {
+      "request": "{asked}",
+      "allow": true
+    }
+  }
+}

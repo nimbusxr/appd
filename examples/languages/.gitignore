@@ -1,0 +1,5 @@
+kotlin/build/
+kotlin/.gradle/
+kotlin/.kotlin/
+kotlin/kotlin-js-store/
+kotlin/gradle/

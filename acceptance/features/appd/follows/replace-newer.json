@@ -1,0 +1,7 @@
+{
+  "method": "PUT",
+  "path": "/_admin/apps/follows-newer/scopes/main/components/dominoes",
+  "body": {
+    "artifact": "dominoes@2.0.0"
+  }
+}

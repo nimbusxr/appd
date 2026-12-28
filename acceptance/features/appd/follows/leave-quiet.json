@@ -1,0 +1,7 @@
+{
+  "method": "POST",
+  "path": "/follows-quiet/main/greeter/goodbye",
+  "headers": {
+    "authorization": "Bearer guest-ada"
+  }
+}

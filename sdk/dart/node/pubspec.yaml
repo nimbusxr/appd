@@ -1,0 +1,14 @@
+name: appd_node
+description: The node that an app carries, so that it goes on with no connection. It is appd's edge host as a library, for an iPhone and for Android.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+dependencies:
+  flutter: { sdk: flutter }
+flutter:
+  plugin:
+    platforms:
+      ios: { pluginClass: AppdNodePlugin }
+      android: { package: dev.appd, pluginClass: AppdNodePlugin }

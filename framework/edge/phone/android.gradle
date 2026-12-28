@@ -1,0 +1,18 @@
+// What an Android library needs that carries the edge host (`apply from` this file; sdk/android says it in its own build file). The host itself is what build.sh put into `native/`, beside
+// the library's own build file.
+
+// Where the authors of rustls keep the one library of theirs that is for Android; nothing else is taken from there.
+rootProject.allprojects {
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url = uri("https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/") } }
+            filter { includeModule("org.rustls", "rustls-platform-verifier") }
+        }
+    }
+}
+def here = buildscript.sourceFile.parentFile
+android {
+    defaultConfig { consumerProguardFiles new File(here, "keep.pro") }
+    sourceSets { main { java.srcDir(new File(here, "java")); jniLibs.srcDir("native") } }
+}
+apply from: new File(here, "network.gradle")

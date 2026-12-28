@@ -1,0 +1,22 @@
+{
+  "name": "outcomes",
+  "version": "1.0.0",
+  "embed": { "when": ["company-device"] },
+  "requires": { "office.ui": "^1.0.0" },
+  "provides": {
+    "outcomes": {
+      "version": "1.0.0",
+      "entrypoint": "Outcomes",
+      "operations": { "application": {}, "business": {}, "product": {}, "technical": {}, "trial": {}, "stream": {}, "decision": {} }
+    }
+  },
+  "activate": "Face",
+  "claims": { "office.ui": { "screen": ["home", "business", "product", "technical", "needs"] } },
+  "every": { "Every": { "each": "1m", "offline": "never" } },
+  "entities": { "decided": { "schema": 1, "copy": { "when": ["company-device"] } } },
+  "warm": ["/outcomes/decided"],
+  "routes": [
+    { "method": "GET", "path": "/outcomes/decided", "entrypoint": "Decided" },
+    { "method": "POST", "path": "/outcomes/look", "entrypoint": "Look" }
+  ]
+}
