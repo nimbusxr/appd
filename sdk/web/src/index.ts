@@ -66,6 +66,10 @@ export interface Answered { ok: boolean; status: number; body: any; answer: any;
 /** `on`: the screen it is asked from. `lasts`: sent again after its answer was lost, it is the same change, and not one more. `key`: it
  *  is this change, which was sent before. */
 interface Asks { on?: Screen; then?: boolean; reads?: boolean; lasts?: boolean; quiet?: boolean; over?: AbortSignal; key?: string }
+/** A change that is about to be sent. `said`: its body as it is sent. `key`: its own, from the first time that it is sent. @internal */
+export interface Sends { method: string; path: string; said?: string; lasts?: boolean; key?: string }
+/** One of those that have no answer. */
+interface Unanswered { what: string; key: string; at: number }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 /** How long to wait before asking again: about this long, and never as long as everybody else who was refused in the
@@ -311,14 +315,40 @@ export class App {
     this.load();
   }
   /** The last change asked for at each path, while it has no answer: written down, with its key, before it is sent. Sent again, even
-   *  after the page was closed, it is the same change, and not one more; unless something else was asked for there since. */
-  private unanswered(): Record<string, { what: string; key: string; at: number }> {
-    try { return Object.fromEntries(Object.entries<any>(JSON.parse(this.recall("unanswered") || "{}")).filter(([, { at }]) => Date.now() - at < LASTS_MS)); } catch { return {}; }
+   *  after the page was closed, it is the same change, and not one more; unless something else was asked for there since. Several, where
+   *  they went in one request: nobody knows of any of them whether it was done. */
+  private unanswered(): Map<string, Unanswered[]> {
+    try {
+      const all = Object.entries<Unanswered | Unanswered[]>(JSON.parse(this.recall("unanswered") || "{}")).map(([path, had]) => [path, [had].flat().filter(({ at }) => Date.now() - at < LASTS_MS)] as const);
+      return new Map(all.filter(([, had]) => had.length));
+    } catch { return new Map(); }
   }
-  private unanswer(path: string, change?: { what: string; key: string }): Promise<void> | undefined {
-    const { [path]: _, ...all } = this.unanswered();
-    if (change) all[path] = { ...change, at: Date.now() };
-    return this.keep("unanswered", Object.keys(all).length ? JSON.stringify(all) : "");
+  private unanswer(all: Map<string, Unanswered[]>): Promise<void> | undefined { return this.keep("unanswered", all.size ? JSON.stringify(Object.fromEntries(all)) : ""); }
+  /** Each of these gets the key it is sent with, and those that last are written down: what this returns is over once they are. */
+  private keyed(sends: Sends[]): Promise<void> | undefined {
+    const all = this.unanswered(), these = new Set<string>(), at = Date.now();
+    let noted = false;
+    for (const one of sends) {
+      const had = all.get(one.path) ?? [], what = `${one.method} ${one.said ?? ""}`;
+      const it = one.lasts ? had.findLast((it) => (one.key ? it.key === one.key : it.what === what && !these.has(it.key))) : undefined, anew = !one.key && !it;
+      one.key ??= it?.key ?? this.newKey();
+      these.add(one.key);
+      if (it) it.at = at; else if (one.lasts && anew) all.set(one.path, [...had.filter(({ key }) => these.has(key)), { what, key: one.key, at }]);
+      noted ||= !!it || !!(one.lasts && anew);
+    }
+    return noted ? this.unanswer(all) : undefined;
+  }
+  /** These have their answers. One that a device kept and has not done yet (202), asked for again, is still that change; and what was asked
+   *  for before one of them, at the same path, is over either way. */
+  private told(sends: Sends[], answers: Answered[]): void {
+    const all = this.unanswered();
+    let less = false;
+    answers.forEach(({ away, status }, n) => {
+      const { path, key, lasts } = sends[n]!, had = all.get(path) ?? [], i = lasts && !away ? had.findIndex((one) => one.key === key) : -1, left = had.slice(status === 202 ? i : i + 1);
+      if (i < 0 || left.length === had.length) return;
+      less = true; if (left.length) all.set(path, left); else all.delete(path);
+    });
+    if (less) this.unanswer(all);
   }
   /** Ask, and ask again while nobody is there to answer: what holds this application is being
    *  taken over by another process, or another region. That takes seconds, or half a minute. What else answers in appd's place (a page
@@ -339,29 +369,55 @@ export class App {
   /** Ask a route of the application, as whoever is at the page. To press a button is the way to do what an
    *  action says; this is for what a page has to know that no panel told it. Where somebody else is at the page before it is
    *  answered, it fails, as it does where nobody answers: what comes is not for them. */
-  async ask(method: string, path: string, body?: unknown, { on, then, reads, lasts, quiet, over, key: sent }: Asks = {}): Promise<Answered> {
-    const { session } = this, { who } = this.view, headers: Record<string, string> = { accept: "application/json", ...on?.says({ then, reads }) };
-    if (session) headers.authorization = `Bearer ${session}`;
-    if (body !== undefined) headers["content-type"] = "application/json";
+  async ask(method: string, path: string, body?: unknown, { on, then, reads, lasts, quiet, over, key }: Asks = {}): Promise<Answered> {
     // A change has a key of its own: sent again with it, it still happens once.
     // (What is said to sign in is not written down; signing in twice does no harm.)
-    const said = body === undefined ? undefined : JSON.stringify(body), what = `${method} ${said ?? ""}`, had = lasts ? this.unanswered()[path] : undefined;
-    const key = looks(method) ? "" : sent ?? (had?.what === what ? had.key : this.newKey());
-    if (key) headers["idempotency-key"] = key;
-    const kept = lasts && (!sent || had?.key === sent) ? this.unanswer(path, { what, key }) : undefined;
-    if (kept) await kept;
-    const r = await this.persist(who, () => this.send(this.base + path.replace(/^\//, ""), { method, headers, body: said, signal: over }), quiet, over);
-    const text = await r.text().catch(() => ""); let all: any = null;
+    const { session } = this, { who } = this.view, one: Sends = { method, path, said: body === undefined ? undefined : JSON.stringify(body), lasts, key }, noted = looks(method) ? undefined : this.keyed([one]);
+    if (noted) await noted;
+    const { r, all } = await this.requests(who, session, this.base + path.replace(/^\//, ""), one, { ...on?.says({ then, reads }), ...(one.key && { "idempotency-key": one.key }) }, { on, quiet, over });
+    const both = then && all && "answer" in all, answer = both ? all.answer : all, away = !!r.headers.get("retry-after") || answer?.error?.code === "OFFLINE";
+    const answered = { ok: r.ok, status: r.status, body: all, answer, then: both ? all.then : null, away, pending: r.headers.get("x-appd-pending"), session, key: one.key ?? "" };
+    if (lasts) this.told([one], [answered]);
+    if (who !== this.view.who) throw new Error("somebody else is here now");
+    return answered;
+  }
+  /** Nobody there takes several changes in one request: they are sent one by one, until the page is opened again. */
+  private apart = false;
+  /** Several changes in one request, done in their order (framework/core/src/together.rs): an answer for each, as if it had been asked for by
+   *  itself. Fewer: the rest was not begun. None: these are to be sent one by one, under the keys they have by now. @internal */
+  async together(sends: Sends[], { on, then }: { on: Screen; then: boolean }): Promise<Answered[]> {
+    const { session } = this, { who } = this.view, [, start, scope] = /^(.*\/)([^/]*)\/$/.exec(this.base)!, noted = this.keyed(sends);
+    if (noted) await noted;
+    const said = JSON.stringify({ scope, asks: sends.map(({ key, method, path, said }) => ({ key, method, path: `/${path.replace(/^\//, "")}`, body: said })) });
+    const { r, all } = await this.requests(who, session, `${start}_together`, { method: "POST", said }, on.says({ then }), { on });
+    if (who !== this.view.who) throw new Error("somebody else is here now");
+    if (!Array.isArray(all?.answers)) {
+      if (r.headers.has("retry-after")) throw new Error("nobody is there to answer");
+      // (An appd that knows nothing of it takes it for an address where nothing is.)
+      if (r.status === 404) this.apart = true;
+      return [];
+    }
+    const answers = all.answers.map(({ status, headers, answer }: any, n: number): Answered => ({
+      ok: status >= 200 && status < 300, status, body: answer, answer, then: n === all.answers.length - 1 ? all.then : null,
+      away: answer?.error?.code === "OFFLINE", pending: headers["x-appd-pending"] ?? null, session, key: sends[n]!.key!,
+    }));
+    this.told(sends, answers);
+    return answers;
+  }
+  /** Whether several changes may go in one request. @internal */
+  get joins(): boolean { return !this.apart; }
+  /** One request, until somebody answers it, and what is in the answer. */
+  private async requests(who: number, session: string, path: string, { method, said }: Pick<Sends, "method" | "said">, more: Record<string, string>, { on, quiet, over }: Asks): Promise<{ r: Response; all: any }> {
+    const headers: Record<string, string> = { accept: "application/json", ...more };
+    if (session) headers.authorization = `Bearer ${session}`;
+    if (said !== undefined) headers["content-type"] = "application/json";
+    const r = await this.persist(who, () => this.send(path, { method, headers, body: said, signal: over }), quiet, over), text = await r.text().catch(() => "");
+    let all: any = null;
     // (For somebody else by now: nothing of it is remembered.)
     try { all = on && who === this.view.who ? on.reads(text) : JSON.parse(text); } catch { /* no JSON */ }
-    const both = then && all && "answer" in all, answer = both ? all.answer : all;
-    const away = !!r.headers.get("retry-after") || answer?.error?.code === "OFFLINE";
-    // Kept by a device and not done yet (202), or not answered: asked for again, it is still that change.
-    if (lasts && !away && r.status !== 202 && this.unanswered()[path]?.key === key) this.unanswer(path);
     // Answered by a device that could not reach the origin.
     if (r.headers.get("x-appd-offline")) { this.node ||= "default"; this.recheck(); } else if (this.view.link.down) this.recheck();
-    if (who !== this.view.who) throw new Error("somebody else is here now");
-    return { ok: r.ok, status: r.status, body: all, answer, then: both ? all.then : null, away, pending: r.headers.get("x-appd-pending"), session, key };
+    return { r, all };
   }
   /** Something this device did by itself, and what the origin makes of it. Nobody is asked before somebody wants to know. `body`: as the
    *  button says it, for the names of its inputs. @internal */

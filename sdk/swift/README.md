@@ -60,7 +60,8 @@ struct LendForm: View {
 **A button knows how it is doing.** `sending` is true from the tap until there is an outcome. The outcome is `.done`,
 `.refused` (with the component's words, and which field is wrong), `.kept` (no connection: it is sent later, and
 `await change.settled` says what came of it) or `.unreachable` (nobody knows; pressed again it is still that one change).
-What was pressed arrives in the order it was pressed in, for the whole app. Where somebody else has signed in before
+What was pressed arrives in the order it was pressed in, for the whole app: the first at once, and what is pressed before
+its answer is there together, in the next request. Where somebody else has signed in before
 the answer comes, it is `.unreachable`, and they are told nothing of it.
 
 **What became of a press is said once more**, for a line at the edge of the screen: `app.notice`. Where the component said it, that is

@@ -1,0 +1,30 @@
+{
+  "sent": {
+    "method": "POST",
+    "path": "/together-refused/_together",
+    "until": "answers.2.status=200",
+    "body": {
+      "scope": "main",
+      "asks": [
+        {
+          "key": "first",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"A\"}"
+        },
+        {
+          "key": "second",
+          "method": "POST",
+          "path": "/lines",
+          "body": "{\"name\":\"E\",\"says\":\"A lovely evening\"}"
+        },
+        {
+          "key": "third",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"B\"}"
+        }
+      ]
+    }
+  }
+}

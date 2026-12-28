@@ -63,6 +63,7 @@ use appd_core::merge::{self, Doc};
 use appd_core::method::looks;
 use appd_core::nodes::{self, Enrolled};
 use appd_core::once::{self, Promised};
+use appd_core::together::TOGETHER;
 use appd_core::{replay, sequence, tools};
 use appd_engine::Snapshot;
 use serde_json::{json, Value};
@@ -82,7 +83,7 @@ pub(crate) const CLOCK_SLACK_MS: u64 = 5 * 60_000;
 /// How long somebody at this node waits for the origin before the node answers by itself. A line
 /// that has gone dead says nothing: whoever waits for it to waits a minute. Nothing is done
 /// twice if the origin was only slow (framework/core/src/once.rs). A building's line is better than a phone's.
-const ENROLLED_WAITS: Duration = Duration::from_secs(4);
+pub(crate) const ENROLLED_WAITS: Duration = Duration::from_secs(4);
 pub(crate) const DEVICE_WAITS: Duration = Duration::from_secs(10);
 /// How long somebody at their own device waits for the origin to be told what was done there while it
 /// was out of reach. When it takes longer, the device goes on by itself until that is done.
@@ -312,11 +313,11 @@ struct Again {
     why: Option<String>,
 }
 
-/// Whoever has this is the only one working on a change. Dropped, the next may.
-pub(crate) struct Alone<'a> { node: &'a Node, id: String }
+/// Whoever has this is the only one working on a change, or on several. Dropped, the next may.
+pub(crate) struct Alone<'a> { node: &'a Node, ids: Vec<String> }
 impl Drop for Alone<'_> {
     fn drop(&mut self) {
-        self.node.going.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
+        self.node.going.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|id| !self.ids.contains(id));
         self.node.going.1.notify_all();
     }
 }
@@ -1004,6 +1005,9 @@ impl Node {
         if let Some(refused) = self.shut().filter(|refused| refused.status == 403 || !self.online()) {
             return refused;
         }
+        if on.is_none() && scope == TOGETHER && rest == "/" && incoming.method == "POST" {
+            return self.together(incoming);
+        }
         if on.is_some_and(|on| !on.node.scopes.contains(&scope)) && !self.online() {
             return Response::error(503, "OFFLINE", "this node cannot reach the origin, and decides for others only in scopes they hold");
         }
@@ -1044,7 +1048,7 @@ impl Node {
         // Asked for again while it is still being done (its sender has given up on the first
         // answer, not on the change): that is one change. Whoever asks second waits, and hears
         // what became of the first.
-        let _alone = named.as_ref().map(|id| self.alone(id));
+        let _alone = self.alone(named.as_slice());
         // A request that changes something may name a path to read afterwards: both at once.
         let with_then = |first: Response, shows: Option<&Shows>| -> Response {
             let Some(then) = incoming.header("x-then").filter(|_| changes) else { return first };
@@ -1106,7 +1110,7 @@ impl Node {
         }
         if online && first.is_none() {
             let waits = if own { DEVICE_WAITS.saturating_sub(began.elapsed()) } else { ENROLLED_WAITS };
-            if let Some(response) = self.through(incoming, &scope, &rest, &session, shows.as_ref(), key.as_deref(), named.as_deref().zip(promised.as_ref()), on, waits) {
+            if let Ok(response) = self.through(incoming, &scope, &rest, &session, shows.as_ref(), key.as_deref(), named.as_deref().zip(promised.as_ref()), on, waits) {
                 let said = serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null);
                 let waits = response.headers.iter().find(|(name, _)| name == "x-appd-pending").map(|(_, id)| id.clone());
                 done(&shows, &response, if incoming.header("x-then").is_some() { &said["answer"] } else { &said }, waits.as_deref().unwrap_or(""), waits.is_none());
@@ -1162,29 +1166,40 @@ impl Node {
         }
     }
 
-    /// Wait until nobody is working on the change of this name, and be the one who is.
-    pub(crate) fn alone(&self, id: &str) -> Alone<'_> {
+    /// Wait until nobody is working on any of the changes of these names, and be the one who is. (On all or none: two that had some each
+    /// would wait for each other.)
+    pub(crate) fn alone(&self, ids: &[String]) -> Alone<'_> {
         let mut going = self.going.0.lock().unwrap_or_else(|e| e.into_inner());
-        while going.contains(id) {
+        while ids.iter().any(|id| going.contains(id)) {
             going = os::wait(&self.going.1, &self.going.0, going);
         }
-        going.insert(id.to_string());
-        Alone { node: self, id: id.to_string() }
+        going.extend(ids.iter().cloned());
+        Alone { node: self, ids: ids.to_vec() }
     }
 
     /// What a change is to be given, here or at the origin: the time, a seed for its ids, and
     /// a number of each sequence this node has a block of.
-    fn promise(&self, id: &str) -> Promised {
+    pub(crate) fn promise(&self, id: &str) -> Promised {
         let exec = self.exec.read().unwrap().clone();
         let sequences = exec.map(|exec| sequence::sequences(&exec.published, &exec.holder())).unwrap_or_default();
         let db = self.db.lock();
         db.pass(id, || Promised { at: now_ms(), seed: format!("{}{}", sign::uuid(), sign::uuid()), numbers: sequences.into_keys().filter_map(|key| db.draw(&key).map(|n| (key, vec![n]))).collect() }, now_ms())
     }
 
-    /// Pass a request to the origin and its answer back. None when the origin did not answer within
-    /// this time.
+    /// Of what a change was promised the origin used this. The rest is free, and nothing of it is kept any more.
+    pub(crate) fn took(&self, db: &Db, id: &str, promised: &Promised, took: &BTreeMap<String, Vec<u64>>) {
+        for (key, n) in promised.numbers.iter().flat_map(|(key, numbers)| numbers.iter().map(move |n| (key, *n))) {
+            if !took.get(key).is_some_and(|used| used.contains(&n)) {
+                db.give_back(key, n);
+            }
+        }
+        db.passed(id);
+    }
+
+    /// Pass a request to the origin and its answer back. Err when the origin did not answer within
+    /// this time: whether it may have heard it.
     #[allow(clippy::too_many_arguments)]
-    fn through(&self, incoming: &Incoming, scope: &str, rest: &str, session: &Value, shows: Option<&Shows>, key: Option<&str>, promised: Option<(&str, &Promised)>, on: Option<&Asker>, waits: Duration) -> Option<Response> {
+    pub(crate) fn through(&self, incoming: &Incoming, scope: &str, rest: &str, session: &Value, shows: Option<&Shows>, key: Option<&str>, promised: Option<(&str, &Promised)>, on: Option<&Asker>, waits: Duration) -> Result<Response, bool> {
         let (left, changes) = (self.left.load(Ordering::SeqCst), !looks(&incoming.method));
         let path = if incoming.query.is_empty() { incoming.path.clone() } else { format!("{}?{}", incoming.path, incoming.query) };
         let mut headers: Vec<(String, String)> = incoming.headers.iter().filter(|(n, _)| !["host", "connection", "content-length", "accept-encoding", "upgrade", "x-appd-presented", "x-appd-node", "x-appd-time", "x-appd-asks", "x-appd-signature", "x-appd-promise", "x-appd-vouch", "idempotency-key"].contains(&n.to_ascii_lowercase().as_str())).cloned().collect();
@@ -1238,7 +1253,7 @@ impl Node {
             if let Some(id) = named.filter(|_| !heard && before == Some(false)) {
                 self.db.lock().passing(&id, false);
             }
-            return None;
+            return Err(heard);
         };
         if let Some(id) = named.filter(|_| answer.header("retry-after").is_none()) {
             self.db.lock().passing(&id, false);
@@ -1248,13 +1263,7 @@ impl Node {
         if let (Some((id, _)), Some(_)) = (promised, on) {
             self.db.lock().passed(id);
         } else if let (Some((id, promised)), Some(took)) = (promised, answer.header("x-appd-took").and_then(|said| serde_json::from_str::<BTreeMap<String, Vec<u64>>>(said).ok())) {
-            let db = self.db.lock();
-            for (key, n) in promised.numbers.iter().flat_map(|(key, numbers)| numbers.iter().map(move |n| (key, *n))) {
-                if !took.get(key).is_some_and(|used| used.contains(&n)) {
-                    db.give_back(key, n);
-                }
-            }
-            db.passed(id);
+            self.took(&self.db.lock(), id, promised, &took);
         }
         let content_type = answer.header("content-type").unwrap_or("application/json").to_string();
         // What is remembered for later: who is asking here, what they read, and that the copy
@@ -1262,7 +1271,9 @@ impl Node {
         let kept = answer.header("x-appd-pending").is_some() && changes;
         // Not who was using this node until now, or no longer anyone the origin knows: what it
         // is given may be something else.
-        if on.is_none() && !unnoted && (answer.status == 401 || (session.as_object().is_some_and(|carried| !carried.is_empty()) && !self.db.lock().sessions().iter().any(|(s, had)| s == scope && had == session))) {
+        // (Of several in one request, which have keys of their own, each has its own answer.)
+        let unknown_to_it = answer.status == 401 || (changes && key.is_none() && answer.json()["answers"].as_array().is_some_and(|all| all.iter().any(|one| one["status"] == json!(401))));
+        if on.is_none() && !unnoted && (unknown_to_it || (session.as_object().is_some_and(|carried| !carried.is_empty()) && !self.db.lock().sessions().iter().any(|(s, had)| s == scope && had == session))) {
             self.dirty.store(true, Ordering::SeqCst);
         }
         // The operator removed it: it hears so from the origin itself, next.
@@ -1276,7 +1287,7 @@ impl Node {
             // somebody using this node: whoever was is still who reads ahead are made as.
             // (Many ask through this node. One of them is enough to read ahead as.)
             let stands = on.is_some() && db.session_at(scope).is_some_and(|at| now_ms().saturating_sub(at) < SESSION_MS);
-            if session.as_object().is_some_and(|carried| !carried.is_empty()) && answer.status != 401 && !stands {
+            if session.as_object().is_some_and(|carried| !carried.is_empty()) && !unknown_to_it && !stands {
                 db.note_session(scope, session, now_ms());
             }
             // Nor what was read on the strength of what somebody showed: it is not this
@@ -1309,7 +1320,7 @@ impl Node {
                 response.headers.push((name.clone(), value.clone()));
             }
         }
-        Some(response)
+        Ok(response)
     }
 
     /// Answer a request here, with what this node has. `served` is told which component did, if
@@ -1568,7 +1579,7 @@ impl Node {
     /// Somebody's own device is back when the origin knows what was done there, not when it can be
     /// reached: it is told at once, and asked for nothing else before. (An enrolled one goes on
     /// deciding meanwhile: `answer`.) `waits`: somebody does, and no longer than `TELLS` after it began.
-    fn tell_first(&self, waits: bool) {
+    pub(crate) fn tell_first(&self, waits: bool) {
         if self.config.enrolled() {
             return;
         }

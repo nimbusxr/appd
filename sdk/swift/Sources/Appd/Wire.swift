@@ -92,6 +92,16 @@ struct Answer {
     /// A node keeps it, and it is not done yet.
     var kept: Bool { status == 202 && answer["pending"].isTrue }
 
+    /// Nobody there can do it now, and it is not kept.
+    var away: Bool { status == 503 && answer["error"]["code"].text == "OFFLINE" }
+
+    /// One of several that were asked for together.
+    init(one: JSON) {
+        (status, answer, then) = (Int(one["status"].number ?? 0), one["answer"], .null)
+        let said = one["headers"]
+        alone = said["x-appd-offline"].text == "true"
+        pending = said["x-appd-pending"].text.isEmpty ? nil : said["x-appd-pending"].text
+    }
     init(_ body: JSON, _ http: HTTPURLResponse, to request: URLRequest) {
         status = http.statusCode
         // Both are in one answer where both were asked for; where it did not come to that, there is only why.
@@ -119,6 +129,33 @@ struct Answer {
     /// What only looks: it never waits for a turn.
     var looking: [Press] = []
     var working = false
+    /// Nobody there takes several in one request: they are sent one by one, until the app is opened again.
+    var apart = false
+    /// So much goes in one request: this many presses, and this many bytes (four times that is what appd takes in, and text may grow on its way).
+    private static let most = 32, much = 1_000_000
+    /// What goes out now: the first, whose turn it is, and what was pressed after it, up to something that goes by itself or was pressed on
+    /// another screen.
+    func joined() -> [Press] {
+        guard let first = line.first else { return [] }
+        let may = { (one: Press) in !one.alone && !one.action["aside"].isTrue && !one.action.has("session") && one.screen === first.screen }
+        guard !apart, may(first) else { return [first] }
+        var much = 0
+        return Array(line.prefix(Self.most).prefix { one in
+            much += (one.body.flatMap { try? JSONSerialization.data(withJSONObject: $0.any, options: .fragmentsAllowed).count } ?? 0) + one.action["path"].text.utf8.count
+            return one === first || (may(one) && much <= Self.much)
+        })
+    }
+    /// These in one request, each as it would be sent by itself.
+    func together(_ all: [URLRequest], then: String?, watch: String?, presented: String?) -> URLRequest? {
+        let base = site.base.dropLast(), scope = base.split(separator: "/").last ?? ""
+        let asks = all.map { one in
+            var it: [String: JSON] = ["key": .string(one.value(forHTTPHeaderField: "idempotency-key") ?? ""), "method": .string(one.httpMethod ?? ""), "path": .string("/" + (one.url?.absoluteString.dropFirst(site.base.count) ?? ""))]
+            // (Letter for letter what it would be by itself: a change is known again by that.)
+            it["body"] = one.httpBody.map { .string(String(decoding: $0, as: UTF8.self)) }
+            return JSON.object(it)
+        }
+        return request("POST", at: base.dropLast(scope.count) + "_together", body: .object(["scope": .string(String(scope)), "asks": .array(asks)]), then: then, watch: watch, presented: presented)
+    }
     /// Whether it still counts: not where somebody signed out meanwhile, or another application was opened.
     func has(_ press: Press) -> Bool { line.first === press || (aside + looking).contains { $0 === press } }
     func over(_ press: Press) {
@@ -135,7 +172,10 @@ struct Answer {
     /// One request, as it is sent; none where a component did not say which. `then`: the address of a screen to have in
     /// the same answer.
     func request(_ method: String, _ path: String, body: JSON? = nil, then: String? = nil, watch: String? = nil, presented: String? = nil) -> URLRequest? {
-        guard !method.isEmpty, let url = URL(string: site.base + path) else { return nil }
+        request(method, at: site.base + path, body: body, then: then, watch: watch, presented: presented)
+    }
+    private func request(_ method: String, at address: String, body: JSON?, then: String?, watch: String?, presented: String?) -> URLRequest? {
+        guard !method.isEmpty, let url = URL(string: address) else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.httpMethod = method
         if site.node != nil { Node.say(in: &request) }
@@ -199,7 +239,8 @@ struct Answer {
     }
 }
 
-/// The key of the last change that was asked for at each address, while it has no answer. The same thing asked for again is
+/// The key of the last change that was asked for at each address, while it has no answer: of several, where they went in one
+/// request, for nobody knows of any of them whether it was done. The same thing asked for again is
 /// still that one change, unless something else was asked for there since; also when the app was closed in between: so a key
 /// is written down before it is sent.
 @MainActor final class Keys {
@@ -207,35 +248,49 @@ struct Answer {
     private struct Held: Codable { let what: String, key: String, at: Date, written: Bool }
     private let place: String, defaults: UserDefaults
     /// By their addresses. That and what each is are fingerprints: what was sent is nobody's business but the application's.
-    private var held: [String: Held]
+    private var held: [String: [Held]]
 
     init(of shell: String, in defaults: UserDefaults) {
         (place, self.defaults) = ("unanswered:\(shell)", defaults)
-        held = defaults.data(forKey: place).flatMap { try? JSONDecoder().decode([String: Held].self, from: $0) } ?? [:]
+        let read = JSONDecoder(), kept = defaults.data(forKey: place) ?? Data()
+        // (As it was written down before several could go in one request.)
+        held = (try? read.decode([String: [Held]].self, from: kept)) ?? (try? read.decode([String: Held].self, from: kept))?.mapValues { [$0] } ?? [:]
     }
 
     static func new() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 
     /// Gives a request the key of the change it is, and says which that is. `each`: it is another one each time. `write`:
-    /// also for after a restart.
-    func give(_ request: inout URLRequest, at path: String, each: Bool, write: Bool) -> String {
+    /// also for after a restart. `had`: it was sent before, with this one. `with`: those of what waits with it, which are other changes.
+    func give(_ request: inout URLRequest, at path: String, each: Bool, write: Bool, had: String? = nil, with others: [String] = []) -> String {
+        if let had {
+            request.setValue(had, forHTTPHeaderField: "idempotency-key")
+            return had
+        }
         let print = { (data: Data) in SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
         let said = [request.httpMethod ?? "", path, request.value(forHTTPHeaderField: "authorization") ?? "", ""].joined(separator: "\n")
         let at = print(Data(path.utf8)), what = each ? "" : print(Data(said.utf8) + (request.httpBody ?? Data()))
-        held = held.filter { $0.value.at > Date.now.addingTimeInterval(-12 * 3600) }
-        let had = held[at], one = if let had, !each, had.what == what { had } else { Held(what: what, key: Self.new(), at: .now, written: write) }
-        if one.key != had?.key {
-            held[at] = one
+        held = held.compactMapValues { all in
+            let left = all.filter { $0.at > Date.now.addingTimeInterval(-12 * 3600) }
+            return left.isEmpty ? nil : left
+        }
+        let there = held[at] ?? [], known = each ? nil : there.last { $0.what == what && !others.contains($0.key) }
+        let one = known ?? Held(what: what, key: Self.new(), at: .now, written: write)
+        if known == nil {
+            held[at] = there.filter { others.contains($0.key) } + [one]
             // The app may be gone in a moment.
-            if write || had?.written == true { save(); defaults.synchronize() }
+            if write || there.contains(where: \.written) { save(); defaults.synchronize() }
         }
         request.setValue(one.key, forHTTPHeaderField: "idempotency-key")
         return one.key
     }
-    /// The change with this key has an answer: asked for again, it is another.
-    func over(_ key: String) {
-        guard let at = held.first(where: { $0.value.key == key })?.key, let one = held.removeValue(forKey: at) else { return }
-        if one.written { save() }
+    /// The change with this key has an answer: asked for again, it is another. `kept`: this device has it, and it is still that one. What
+    /// was asked for before it at the same address is over either way.
+    func over(_ key: String, kept: Bool = false) {
+        guard let (at, all) = held.first(where: { $0.value.contains { $0.key == key } }), let i = all.firstIndex(where: { $0.key == key }) else { return }
+        let left = Array(all[(kept ? i : i + 1)...])
+        guard left.count < all.count else { return }
+        held[at] = left.isEmpty ? nil : left
+        if all.contains(where: \.written) { save() }
     }
     func forget() {
         held = [:]
@@ -243,7 +298,7 @@ struct Answer {
     }
 
     private func save() {
-        let all = held.filter(\.value.written)
+        let all = held.compactMapValues { all in all.contains(where: \.written) ? all.filter(\.written) : nil }
         if all.isEmpty { defaults.removeObject(forKey: place) } else { defaults.set(try? JSONEncoder().encode(all), forKey: place) }
     }
 }

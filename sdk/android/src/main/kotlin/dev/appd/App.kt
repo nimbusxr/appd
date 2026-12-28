@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -460,19 +461,67 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
                 }
                 // It goes first all the same.
                 yield()
-            } else send(next, talk)
+            } else {
+                val all = talk.joined()
+                if (all.size > 1) send(all, talk) else send(next, talk)
+            }
         }
         talk.working = false
         catchUp()
     }
 
+    /** Sends what waits, in one request (framework/core/src/together.rs, ADR 141): appd does one after the other, and says of each what came of it. */
+    private suspend fun send(all: List<Press>, talk: Talk) {
+        val first = all[0]
+        for (one in all) { key(one, talk); if (!talk.has(first)) return }
+        val from = first.screen.takeIf { it.shown } ?: shown.lastOrNull(); val read = tick()
+        val on = from?.takeIf { all.size == talk.line.size && all.last().action["go"].text.isEmpty() }
+        val asks = all.mapNotNull { talk.request(it.action["method"].text, it.action["path"].text, it.body, presented = it.screen.presented, key = it.key) }
+        // (A component that did not say what to ask for: whoever pressed that hears so by itself.)
+        if (asks.size < all.size) return all.forEach { it.alone = true }
+        val request = talk.together(asks, on?.asks, on?.let { noted(it, read) }, first.screen.presented)
+        val heard = talk.ask(request, again = true) { if (talk.has(first)) tell(Notice.What.Waiting) }
+        if (!talk.has(first)) return
+        if (heard !is Talk.Heard.Said) return unanswered(talk, first, (heard as Talk.Heard.Nobody).said, alone = false)
+        val answers = heard.answer.answer["answers"] as? JsonArray
+        if (answers == null) {
+            // Nobody there takes several at once, or not these: nothing of it was done, and each goes by itself.
+            all.forEach { it.alone = true }
+            // (An appd that knows nothing of it takes it for an address where nothing is.)
+            if (heard.answer.status == 404) talk.apart = true
+            return
+        }
+        answered(heard.answer, talk, changed = true)
+        // The screen shows what came of all of them. What has no answer was not begun, and goes in the next request.
+        val done = all.zip(answers.map(::Answer)); val then = heard.answer.answer["then"]
+        val go = done.any { (one, its) -> its.ok && one.there && onGo != null && one.action["go"].text.isNotEmpty() }
+        (on ?: first.screen).atOnce {
+            val seen = !then.isNull && !go && on?.take(then, read, talk) == true
+            for ((at, one) in done.withIndex()) {
+                val (press, its) = one
+                if (!talk.has(press)) return@atOnce
+                if (its.away) return@atOnce unanswered(talk, press, its.answer["error"]["message"].text.ifEmpty { null }, alone = false)
+                came(press, its, asks[at], talk, null, read, seen = seen && on === press.screen)
+            }
+            if (!seen && !go) on?.load()
+        }
+    }
+
+    /**
+     * The key of a press, which it keeps from now on. Each press of a key on the screen is another change. What starts a session may
+     * hold a password: no trace of it is written down.
+     */
+    private suspend fun key(press: Press, talk: Talk, body: JsonElement? = press.body): String {
+        val action = press.action; val each = action["each"].isTrue
+        return press.key ?: talk.keys.give(action["method"].text, action["path"].text, talk.session, body, each, write = !action.has("session") && !each, others = talk.line.mapNotNull { it.key }).also { press.key = it }
+    }
+
     /** Sends one and says what came of it: to whoever waits, at the button, and in the notice. */
     private suspend fun send(press: Press, talk: Talk, aside: Boolean = false) {
-        val action = press.action; val method = action["method"].text; val path = action["path"].text; val sessions = action.has("session"); val each = action["each"].isTrue
+        val action = press.action; val method = action["method"].text; val path = action["path"].text; val sessions = action.has("session")
         // A request that starts or ends a session says which session it replaces.
         val body = if (sessions) (press.body ?: JsonNull).filled(mapOf("session" to JsonPrimitive(talk.session))) { null } else press.body
-        // Each press of a key is another one. What starts a session may hold a password: no trace of it is written down.
-        val key = talk.keys.give(method, path, talk.session, body, each, write = !sessions && !each)
+        val key = key(press, talk, body)
         if (!talk.has(press)) return
         // The screen as it is afterwards comes with the answer; if others wait behind it, the last one of them brings it.
         // One that leads somewhere else has no use for it; and what is done aside may be older than what others brought.
@@ -485,38 +534,42 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         if (heard !is Talk.Heard.Said) return unanswered(talk, press, (heard as Talk.Heard.Nobody).said, alone = aside)
         val answer = heard.answer
         answered(answer, talk, changed = true)
+        if (!sessions || !answer.ok || answer.kept) return came(press, answer, request, talk, from?.takeIf { last }, read)
+        talk.keys.over(key)
+        val outcome = outcome(action, answer.status, answer.answer)
+        val named = action["session"].text; val next = if (named.isEmpty()) "" else answer.answer[named].text
+        if (talk.session.isNotEmpty() && next != talk.session) talk.site.node?.leave(wire)
+        if (!talk.has(press)) return
+        talk.over(press)
+        become(next)
+        val leaves = finish(press, outcome, null, JsonNull, read, talk)
+        forget()
+        shown.toList().forEach { if (!(leaves && it === press.screen)) it.load() }
+        press.outcome.complete(outcome)
+    }
+
+    /** One has its answer. `on`: the screen that comes with it. `seen`: the screen that it was pressed on shows what came of it already. */
+    private fun came(press: Press, answer: Answer, request: Request?, talk: Talk, on: Screen?, read: Int, seen: Boolean = false) {
+        val action = press.action; val key = press.key.orEmpty(); val changes = changes
+        talk.over(press)
+        talk.keys.over(key, answer.kept)
         if (answer.kept) {
-            talk.over(press)
             keep(press, answer, request, key, talk)
-            if (last && from != null) { if (answer.then.isNull) from.load() else from.take(answer.then, read, talk) }
+            if (on != null) { if (answer.then.isNull) on.load() else on.take(answer.then, read, talk) }
             return
         }
-        talk.keys.over(key)
-        val changes = changes
         val change = answer.pending?.takeIf { answer.ok && changes != null }?.let { id -> Change(id) { changes!!.settled(id, action) } }
         val outcome = outcome(action, answer.status, answer.answer, change)
-        if (sessions && answer.ok) {
-            val named = action["session"].text; val next = if (named.isEmpty()) "" else answer.answer[named].text
-            if (talk.session.isNotEmpty() && next != talk.session) talk.site.node?.leave(wire)
-            if (!talk.has(press)) return
-            talk.over(press)
-            become(next)
-            val leaves = finish(press, outcome, null, JsonNull, read, talk)
-            forget()
-            shown.toList().forEach { if (!(leaves && it === press.screen)) it.load() }
-        } else {
-            talk.over(press)
-            finish(press, outcome, from?.takeIf { last }, answer.then, read, talk)
-        }
+        finish(press, outcome, on, answer.then, read, talk, seen)
         press.outcome.complete(outcome)
     }
 
     /** What came of a press, and the screen as it is now, in one update of whatever shows them. Says whether it leads somewhere else. */
-    private fun finish(press: Press, outcome: Outcome, on: Screen?, then: JsonElement, read: Int, talk: Talk): Boolean {
+    private fun finish(press: Press, outcome: Outcome, on: Screen?, then: JsonElement, read: Int, talk: Talk, had: Boolean = false): Boolean {
         val go = (outcome as? Outcome.Done)?.go?.takeIf { press.there && onGo != null }
         // Where it leads somewhere else, the screen that is left does not change under whoever leaves it.
         val seen = press.screen.atOnce {
-            (go == null && !then.isNull && on?.take(then, read, talk) == true).also { press.doing.came(press.number, outcome, it && on === press.screen, clock, press.there) }
+            (go == null && !then.isNull && on?.take(then, read, talk) == true).also { press.doing.came(press.number, outcome, had || it && on === press.screen, clock, press.there) }
         }
         tell(outcome)
         if (go != null) {

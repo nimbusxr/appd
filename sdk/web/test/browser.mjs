@@ -19,6 +19,9 @@ give("fetch", (url, { method = "GET", headers = {}, body, signal } = {}) => new 
     instead: (text, status = 200) => { on(new Response(text, { status })); return soon(); },
     /** The same for a press that asked for the screen too. */
     with: (answer, then, status = 200, more = {}) => it.says({ status, answer, then }, status, more),
+    /** Several presses in one request: what each of them was, and an answer for each, or for the first of them: `[answer, status, headers]`. */
+    asks: body?.includes('"asks"') ? JSON.parse(body).asks.map((one) => ({ ...one, body: one.body && JSON.parse(one.body) })) : undefined,
+    each: (answers, then = null, more = {}) => it.says({ answers: answers.map(([answer, status = 200, headers = {}]) => ({ status, headers, answer })), then }, 200, more),
     /** The connection breaks. */
     breaks: () => { off(new TypeError("fetch failed")); return soon(); },
   };

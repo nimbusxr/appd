@@ -155,6 +155,9 @@ internal class Press(val action: JsonElement, val body: JsonElement?, val doing:
     val outcome = CompletableDeferred<Outcome>()
     /** What is under way of one that only looks. */
     var looks: Job? = null
+    /** The key it was sent with, from the first time; and whether it goes in a request of its own. */
+    var key: String? = null
+    var alone = false
 
     /** The person is still where they pressed it. */
     val there get() = screen.stays && screen.visit == visit

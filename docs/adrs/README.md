@@ -144,7 +144,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 114 | [One alarm does for all the changes of an application, and workerd is left as it is](0114-one-alarm-does-for-all-the-changes-of-an-application-and-workerd-is-left-as-it-is.md) | accepted |
 | 115 | [A component may be connected to a system that does not speak HTTP](0115-a-component-may-be-connected-to-a-system-that-does-not-speak-http.md) | accepted |
 | 116 | [What has to follow a change is run by the record that changed](0116-what-has-to-follow-a-change-is-run-by-the-record-that-changed.md) | accepted |
-| 117 | [Whoever presses a button hears what came of it, and an SDK keeps nothing that a UI library keeps itself](0117-whoever-presses-a-button-hears-what-came-of-it.md) | accepted, changes 84 |
+| 117 | [Whoever presses a button hears what came of it, and an SDK keeps nothing that a UI library keeps itself](0117-whoever-presses-a-button-hears-what-came-of-it.md) | accepted, changes 84; what waits goes out together since 141 |
 | 118 | [Only what appd answered is the origin's word](0118-only-what-appd-answered-is-the-origins-word.md) | accepted |
 | 119 | [A request that comes back to a record it is in is refused, and of two that cross one gives way](0119-a-request-that-comes-back-to-a-record-is-refused-and-of-two-that-cross-one-gives-way.md) | accepted |
 | 120 | [A version runs only where it can read all that may be stored](0120-a-version-runs-only-where-it-can-read-all-that-may-be-stored.md) | accepted |
@@ -168,6 +168,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 138 | [What was said in an app on a phone is said again there too, to one person](0138-what-was-said-on-a-device-is-said-again-there-too.md) | accepted, adds to 106 |
 | 139 | [A release that would stop what runs is refused](0139-a-release-that-would-stop-what-runs-is-refused.md) | accepted |
 | 140 | [A press may be signed instead of sent, once somebody said yes to a sentence, and the sentence is signed with it](0140-a-press-may-be-signed-and-the-sentence-with-it.md) | accepted, adds to 35 |
+| 141 | [What is pressed before an answer is there goes out in one request](0141-what-is-pressed-meanwhile-goes-out-in-one-request.md) | accepted, changes 117 |
 | 142 | [The website and its videos are two buckets behind one address](0142-the-website-and-its-videos-are-two-buckets-behind-one-address.md) | accepted; the videos have an address of their own since 145 |
 | 143 | [appd is one program, and everything of it is installed from GitHub](0143-appd-is-one-program-installed-from-github.md) | accepted |
 | 144 | [An app may do everything by itself, with components that it fetches once and renews while it is used](0144-an-app-may-do-everything-by-itself-with-components-it-fetches-once.md) | a trial |

@@ -104,6 +104,8 @@ public struct Showing: Identifiable, Sendable {
     let outcome = Promise<Outcome>()
     /// What is under way of one that only looks.
     var looks: Task<Void, Never>?
+    /// The key it was sent with, from the first time; and whether it goes in a request of its own.
+    var key: String?, alone = false
 
     init(_ action: JSON, _ body: JSON?, _ doing: Doing, in panel: Panel, on screen: Screen) {
         (self.action, self.body, self.doing, self.panel, self.screen, visit) = (action, body, doing, panel, screen, screen.visit)
@@ -505,24 +507,66 @@ public final class AppdApp {
                 Task { await send(next, of: talk, aside: true) }
                 // It goes first all the same.
                 await Task.yield()
-            } else { await send(next, of: talk) }
+            } else {
+                let all = talk.joined()
+                if all.count > 1 { await send(all, of: talk) } else { await send(next, of: talk) }
+            }
         }
         talk.working = false
         catchUp()
     }
 
+    /// Sends what waits, in one request (framework/core/src/together.rs, ADR 141): appd does one after the other, and says of each what came of it.
+    private func send(_ all: [Press], of talk: Talk) async {
+        let first = all[0], from = first.screen.shown ? first.screen : shown.last, read = tick()
+        let on = all.count == talk.line.count && all.last!.action["go"].text.isEmpty ? from : nil
+        let asks = all.compactMap { one in asking(one, of: talk).map { (one, $0) } }
+        // (A component that did not say what to ask for: whoever pressed that hears so by itself.)
+        guard asks.count == all.count else { return all.forEach { $0.alone = true } }
+        let request = talk.together(asks.map(\.1), then: on?.asks, watch: on.flatMap { noted($0, read) }, presented: first.screen.presented)
+        let heard = await talk.ask(request, again: true) { if talk.has(first) { tell(.waiting) } }
+        guard talk.has(first) else { return }
+        guard case .answer(let answer) = heard else {
+            if case .nobody(let said) = heard { stop(talk, first, said) }
+            return
+        }
+        guard case .array(let answers) = answer.answer["answers"] else {
+            // Nobody there takes several at once, or not these: nothing of it was done, and each goes by itself.
+            all.forEach { $0.alone = true }
+            // (An appd that knows nothing of it takes it for an address where nothing is.)
+            if answer.status == 404 { talk.apart = true }
+            return
+        }
+        answered(answer, by: talk, changed: true)
+        // The screen shows what came of all of them. What has no answer was not begun, and goes in the next request.
+        let done = Array(zip(asks, answers.map(Answer.init(one:)))), go = done.contains { it in it.1.ok && it.0.0.there && onGo != nil && !it.0.0.action["go"].text.isEmpty }
+        let then = answer.answer["then"], seen = !then.isNull && !go && on?.take(then, read, by: talk) == true
+        for ((press, request), answer) in done {
+            guard talk.has(press) else { return }
+            if answer.away { return stop(talk, press, answer.answer["error"]["message"].text.isEmpty ? nil : answer.answer["error"]["message"].text) }
+            came(press, answer, request, of: talk, on: nil, read, seen: seen && on === press.screen)
+        }
+        if let on, !seen, !go { on.load() }
+    }
+    /// One as it is sent by itself, with the key that it keeps from now on.
+    private func asking(_ press: Press, of talk: Talk, _ body: JSON?? = nil, then: String? = nil, watch: String? = nil) -> URLRequest? {
+        let action = press.action, path = action["path"].text, each = action["each"].isTrue
+        guard var request = talk.request(action["method"].text, path, body: body ?? press.body, then: then, watch: watch, presented: press.screen.presented) else { return nil }
+        // Each press of a key is another one. What starts a session may hold a password: no trace of it is written down.
+        press.key = talk.keys.give(&request, at: path, each: each, write: !action.has("session") && !each, had: press.key, with: talk.line.compactMap(\.key))
+        return request
+    }
+
     /// Sends one and says what came of it: to whoever waits, at the button, and in the notice.
     private func send(_ press: Press, of talk: Talk, aside: Bool = false) async {
-        let action = press.action, path = action["path"].text, sessions = action.has("session"), each = action["each"].isTrue
+        let action = press.action, sessions = action.has("session")
         // A request that starts or ends a session says which session it replaces.
         let body = sessions ? (press.body ?? .null).filled(with: ["session": .string(talk.session)]) { _ in nil } : press.body
         // The screen as it is afterwards comes with the answer; if others wait behind it, the last one of them brings it.
         // One that leads somewhere else has no use for it; and what is done aside may be older than what others brought.
         let last = !aside && talk.line.count == 1, from = press.screen.shown ? press.screen : shown.last
         let on = last && !sessions && action["go"].text.isEmpty ? from : nil, read = tick()
-        var request = talk.request(action["method"].text, path, body: body, then: on?.asks, watch: on.flatMap { noted($0, read) }, presented: press.screen.presented)
-        // Each press of a key is another one. What starts a session may hold a password: no trace of it is written down.
-        let key = request.map { _ in talk.keys.give(&request!, at: path, each: each, write: !sessions && !each) }
+        let request = asking(press, of: talk, body, then: on?.asks, watch: on.flatMap { noted($0, read) })
         let heard = await talk.ask(request, again: true) { if talk.has(press) { tell(.waiting) } }
         guard talk.has(press) else { return }
         // The screens are asked for again when it is over, and once no other waits.
@@ -534,41 +578,46 @@ public final class AppdApp {
             return
         }
         answered(answer, by: talk, changed: true)
-        if answer.kept {
-            talk.over(press)
-            keep(press, answer, request, key, of: talk)
-            if last, let from { if answer.then.isNull { from.load() } else { from.take(answer.then, read, by: talk) } }
+        guard sessions, answer.ok, !answer.kept else {
+            came(press, answer, request, of: talk, on: last ? from : nil, read)
             return
         }
-        if let key { talk.keys.over(key) }
+        if let key = press.key { talk.keys.over(key) }
+        let outcome = Outcome.of(action, status: answer.status, answer: answer.answer)
+        let named = action["session"].text, next = named.isEmpty ? "" : answer.answer[named].text
+        if !talk.session.isEmpty, next != talk.session { await talk.site.node?.leave(by: wire) }
+        guard talk.has(press) else { return }
+        talk.over(press)
+        become(next)
+        let leaves = finish(press, outcome, on: nil, .null, read, by: talk)
+        forget()
+        for screen in shown where !(leaves && screen === press.screen) { screen.load() }
+    }
+    /// One has its answer, and nobody is another for it. `on`: the screen that comes with it. `seen`: it shows this already.
+    private func came(_ press: Press, _ answer: Answer, _ request: URLRequest?, of talk: Talk, on: Screen?, _ read: Int, seen: Bool = false) {
+        let action = press.action
+        talk.over(press)
+        if let key = press.key { talk.keys.over(key, kept: answer.kept) }
+        if answer.kept {
+            keep(press, answer, request, press.key, of: talk)
+            if let on { if answer.then.isNull { on.load() } else { on.take(answer.then, read, by: talk) } }
+            return
+        }
         var change: Change?
         if answer.ok, let id = answer.pending, let changes { change = Change(id: id) { await changes.settled(id, action) } }
-        let outcome = Outcome.of(action, status: answer.status, answer: answer.answer, change: change)
-        if sessions, answer.ok {
-            let named = action["session"].text, next = named.isEmpty ? "" : answer.answer[named].text
-            if !talk.session.isEmpty, next != talk.session { await talk.site.node?.leave(by: wire) }
-            guard talk.has(press) else { return }
-            talk.over(press)
-            become(next)
-            let leaves = finish(press, outcome, on: nil, .null, read, by: talk)
-            forget()
-            for screen in shown where !(leaves && screen === press.screen) { screen.load() }
-        } else {
-            talk.over(press)
-            finish(press, outcome, on: last ? from : nil, answer.then, read, by: talk)
-        }
+        finish(press, Outcome.of(action, status: answer.status, answer: answer.answer, change: change), on: on, answer.then, read, by: talk, seen: seen)
     }
 
     /// What came of a press, and the screen as it is now, in one update of whatever shows them. Says whether it leads
     /// somewhere else.
     @discardableResult
-    private func finish(_ press: Press, _ outcome: Outcome, on: Screen?, _ then: JSON, _ read: Int, by talk: Talk) -> Bool {
+    private func finish(_ press: Press, _ outcome: Outcome, on: Screen?, _ then: JSON, _ read: Int, by talk: Talk, seen had: Bool = false) -> Bool {
         let there = press.there
         var go: Place?
         if case .done(let done) = outcome, there, onGo != nil { go = done.go }
         // Where it leads somewhere else, the screen that is left does not change under whoever leaves it.
         let seen = go == nil && !then.isNull && on?.take(then, read, by: talk) == true
-        press.end(outcome, seen: seen && on === press.screen, at: clock)
+        press.end(outcome, seen: had || (seen && on === press.screen), at: clock)
         tell(outcome)
         if let go {
             onGo?(go)

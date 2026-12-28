@@ -38,7 +38,8 @@ const USAGE = `usage: node acceptance/helper.mjs <command>        (files are nam
   send <file>                                     send the request a file holds, again while the answer is to ask again, and print the
                                                   answer; or several, each under a name, in their order. What one keeps of its
                                                   answer ("keep": { "code": "code=([^&]+)" }) those after it can say ("{code}").
-                                                  "until": 401 sends one that only looks again until that is its status
+                                                  "until": 401 sends one that only looks, or has a key, again until that is its status,
+                                                  "until": "a.b=value" until its answer says so
   let-in <app>/<scope>/<shell> --as <session> --grant <id>
                                                   somebody lets the scenarios' assistant in, and it comes with its code. The id is
                                                   what a token of its own has to name ("claim.grant")
@@ -337,7 +338,8 @@ async function main() {
       for (const [name, { keep = {}, until, ...request }] of Object.entries(file)) {
         const end = Date.now() + 60_000;
         const filled = JSON.parse(JSON.stringify(request).replace(/\{(\w+)\}/g, (as, word) => kept[word] ?? as));
-        do answers[name] = await send(filled); while (until && answers[name].status !== until && Date.now() < end && await new Promise((r) => setTimeout(r, 200, true)));
+        const enough = (said) => !until || (typeof until === "string" ? says(said, until) : said.status === until);
+        do answers[name] = await send(filled); while (!enough(answers[name]) && Date.now() < end && await new Promise((r) => setTimeout(r, 200, true)));
         const { body } = answers[name];
         for (const [word, where] of Object.entries(keep)) kept[word] = new RegExp(where).exec(typeof body === "string" ? body : JSON.stringify(body))?.[1];
       }

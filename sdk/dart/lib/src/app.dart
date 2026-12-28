@@ -59,6 +59,9 @@ final class Answered {
   bool get ok => status >= 200 && status < 300;
 }
 
+/// A change that is about to be sent. `said`: its body as it is sent. `key`: its own, from the first time that it is sent.
+final class Sends { Sends(this.method, this.path, this.said, {this.lasts = false, this.key}); final String method, path; final String? said; final bool lasts; String? key; }
+
 /// How long to wait before asking again: about this long, and never as long as everybody else who was refused in the same moment, or all of
 /// them would be back in the same moment too. `said`: for how many seconds whoever refused wants to be left alone, where that is more than a moment.
 Duration again(num wait, [String? said]) {
@@ -226,15 +229,38 @@ final class AppdApp {
   }
   Future<Heard> _send(String method, String path, Map<String, String> headers, String? body, {Over? over}) => device.ask(method, Uri.parse('${_to.origin}$path'), {...headers, ..._word}, body, over: over);
   /// The last change asked for at each path, while it has no answer: written down, with its key, before it is sent. Sent again, even after the
-  /// app was closed, it is the same change, and not one more; unless something else was asked for there since.
-  Map<String, Object?> _unanswered() {
+  /// app was closed, it is the same change, and not one more; unless something else was asked for there since. Several, where they went in one
+  /// request: nobody knows of any of them whether it was done.
+  Map<String, List<Json>> _unanswered() {
     final least = DateTime.now().subtract(_lasts).millisecondsSinceEpoch;
-    return {for (final (path, one) in Json.of(device.recall('${_from}unanswered')).entries) if ((one['at'].number ?? 0) > least) path: one.value};
+    return {for (final (path, had) in Json.of(device.recall('${_from}unanswered')).entries) path: [for (final one in had.isObject ? [had] : had.list) if ((one['at'].number ?? 0) > least) one]}..removeWhere((_, had) => had.isEmpty);
   }
-  FutureOr<void> _unanswer(String path, [String? what, String? key]) {
-    final all = _unanswered()..remove(path);
-    if (what != null) all[path] = {'what': what, 'key': key, 'at': DateTime.now().millisecondsSinceEpoch};
-    return _keep('unanswered', all.isEmpty ? '' : jsonEncode(all));
+  FutureOr<void> _unanswer(Map<String, List<Json>> all) => _keep('unanswered', all.isEmpty ? '' : jsonEncode(all));
+  /// Each of these gets the key it is sent with, and those that last are written down: what this returns is over once they are.
+  Future<void>? _keyed(List<Sends> sends) {
+    final all = _unanswered(), these = <String>{}; var noted = false;
+    for (final one in sends) {
+      final had = all[one.path] ?? const <Json>[], what = '${one.method} ${one.said ?? ''}', anew = one.key == null;
+      final it = !one.lasts ? null : had.where((it) => anew ? it['what'].text == what && !these.contains(it['key'].text) : it['key'].text == one.key).lastOrNull;
+      final key = one.key ??= it == null ? device.key() : it['key'].text, now = Json({'what': what, 'key': key, 'at': DateTime.now().millisecondsSinceEpoch});
+      these.add(key);
+      if (it == null && !(one.lasts && anew)) continue;
+      all[one.path] = it == null ? [...had.where((it) => these.contains(it['key'].text)), now] : [for (final it in had) it['key'].text == key ? now : it];
+      noted = true;
+    }
+    return noted ? Future.sync(() => _unanswer(all)) : null;
+  }
+  /// These have their answers. One that a device kept and has not done yet (202), asked for again, is still that change; and what was asked for
+  /// before one of them, at the same path, is over either way.
+  void _told(List<Sends> sends, List<Answered> answers) {
+    final all = _unanswered(); var less = false;
+    for (final (n, r) in answers.indexed) {
+      final one = sends[n], had = all[one.path] ?? const <Json>[], i = one.lasts && !r.away ? had.indexWhere((it) => it['key'].text == one.key) : -1;
+      final left = i < 0 ? had : had.skip(r.status == 202 ? i : i + 1).toList();
+      if (left.length == had.length) continue;
+      less = true; if (left.isEmpty) { all.remove(one.path); } else { all[one.path] = left; }
+    }
+    if (less) unawaited(Future.sync(() => _unanswer(all)));
   }
   /// Ask, and ask again while nobody is there to answer: what holds this application is being taken over by another process, or another region.
   /// That takes seconds, or half a minute. What else answers in appd's place (a page to sign in to a network, a firewall, a proxy that says when
@@ -258,20 +284,45 @@ final class AppdApp {
   /// Ask a route of the application, as whoever is here. To press a button is the way to do what an action says; this is for what an app has to
   /// know that no panel told it. Where somebody else is here before it is answered, it fails, as it does where nobody answers.
   Future<Answered> ask(String method, String path, {Object? body, Screen? on, bool then = false, bool reads = false, bool lasts = false, bool quiet = false, Over? over, String? key}) async {
-    final session = this.session, who = view.who, said = body == null ? null : sent(body), what = '$method ${said ?? ''}', had = lasts ? Json(_unanswered()[path]) : const Json(null);
     // A change has a key of its own: sent again with it, it still happens once. (What is said to sign in is not written down; signing in twice does no harm.)
-    final its = looksOnly(method) ? '' : key ?? (had['what'].text == what ? had['key'].text : device.key());
-    if (lasts && (key == null || had['key'].text == key)) await _unanswer(path, what, its);
-    final headers = {'accept': 'application/json', ...?on?.says(then: then, reads: reads), if (session.isNotEmpty) 'authorization': 'Bearer $session', if (said != null) 'content-type': 'application/json', if (its.isNotEmpty) 'idempotency-key': its};
-    final r = await _persist(who, () => _send(method, '$base${path.startsWith('/') ? path.substring(1) : path}', headers, said, over: over), quiet, over);
+    final session = this.session, who = view.who, one = Sends(method, path, body == null ? null : sent(body), lasts: lasts, key: key), noted = looksOnly(method) ? null : _keyed([one]);
+    if (noted != null) await noted;
+    final r = await _asked(who, session, method, '$base${_bare(path)}', one.said, {...?on?.says(then: then, reads: reads), 'idempotency-key': ?one.key}, quiet: quiet, over: over);
     final all = Json.of(r.body), both = then && all.has('answer'), answer = both ? all['answer'] : all;
     final away = r.headers.containsKey('retry-after') || answer['error']['code'].text == 'OFFLINE';
-    // Kept by a device and not done yet (202), or not answered: asked for again, it is still that change.
-    if (lasts && !away && r.status != 202 && Json(_unanswered()[path])['key'].text == its) unawaited(Future.sync(() => _unanswer(path)));
+    final answered = Answered(r.status, all, answer, both ? all['then'] : const Json(null), away, r.headers['x-appd-pending'], session, one.key ?? '');
+    if (lasts) _told([one], [answered]);
+    if (who != view.who) throw StateError('somebody else is here now');
+    return answered;
+  }
+  String _bare(String path) => path.startsWith('/') ? path.substring(1) : path;
+  /// Whether several changes may go in one request: until somebody is asked who does not take them, and then not before the app is opened again.
+  bool joins = true;
+  /// Several changes in one request, done in their order (framework/core/src/together.rs): an answer for each, as if it had been asked for by
+  /// itself. Fewer: the rest was not begun. None: these are to be sent one by one, under the keys they have by now.
+  Future<List<Answered>> together(List<Sends> sends, {required Screen on, required bool then}) async {
+    final session = this.session, who = view.who, noted = _keyed(sends), parts = base.split('/')..removeLast(), scope = parts.removeLast();
+    if (noted != null) await noted;
+    final said = jsonEncode({'scope': scope, 'asks': [for (final one in sends) {'key': one.key, 'method': one.method, 'path': '/${_bare(one.path)}', 'body': ?one.said}]});
+    final r = await _asked(who, session, 'POST', '${parts.join('/')}/_together', said, on.says(then: then)), all = Json.of(r.body), each = all['answers'];
+    if (who != view.who) throw StateError('somebody else is here now');
+    if (each.value is! List) {
+      if (r.headers.containsKey('retry-after')) throw StateError('nobody is there to answer');
+      // (An appd that knows nothing of it takes it for an address where nothing is.)
+      if (r.status == 404) joins = false;
+      return const [];
+    }
+    final answers = [for (final (n, it) in each.list.indexed) Answered(it['status'].whole ?? 0, it['answer'], it['answer'], n == each.list.length - 1 ? all['then'] : const Json(null), it['answer']['error']['code'].text == 'OFFLINE', it['headers']['x-appd-pending'].word, session, sends[n].key!)];
+    _told(sends, answers);
+    return answers;
+  }
+  /// One request, until somebody answers it.
+  Future<Heard> _asked(int who, String session, String method, String path, String? said, Map<String, String> more, {bool quiet = false, Over? over}) async {
+    final headers = {'accept': 'application/json', ...more, if (session.isNotEmpty) 'authorization': 'Bearer $session', if (said != null) 'content-type': 'application/json'};
+    final r = await _persist(who, () => _send(method, path, headers, said, over: over), quiet, over);
     // Answered by a device that could not reach the origin.
     if (r.headers.containsKey('x-appd-offline')) { if (_node.isEmpty) _node = 'default'; _recheck(); } else if (view.link.down) { _recheck(); }
-    if (who != view.who) throw StateError('somebody else is here now');
-    return Answered(r.status, all, answer, both ? all['then'] : const Json(null), away, r.headers['x-appd-pending'], session, its);
+    return r;
   }
   /// Something this device did by itself, and what the origin makes of it. `body`: as the button says it, for the names of its inputs.
   Change agreed(String id, Json body) => Change(id, () async {

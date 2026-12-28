@@ -8,7 +8,7 @@ import 'package:test/test.dart';
 const lend = {'label': 'Lend', 'method': 'POST', 'path': '/loans', 'body': {'book': {r'$value': 'book'}, 'to': {'name': {r'$value': 'reader'}}, 'desk': 'one'}, 'done': '{book} is lent'};
 Map<String, Object?> desk([String text = 'home', String name = 'home']) => {
   'shell': {'kind': 'desk', 'brand': 'Library', 'home': 'home'}, 'nav': [], 'screen': {'name': name, 'title': text},
-  'panels': [{'from': 'main/books', 'id': 'said', 'version': text, 'blocks': [{'text': text}, {'action': lend}, {'action': {'label': '1', 'method': 'POST', 'path': '/keys', 'body': {'key': 1}, 'each': true}}, {'action': {'label': 'Find', 'method': 'GET', 'path': '/books', 'body': {'find': {r'$value': 'find'}}}}, {'action': {...lend, 'path': '/quick', 'owner': 'To lend this'}}]}],
+  'panels': [{'from': 'main/books', 'id': 'said', 'version': text, 'blocks': [{'text': text}, {'action': lend}, {'action': {'label': '1', 'method': 'POST', 'path': '/keys', 'body': {'key': 1}, 'each': true}}, {'action': {'label': 'Find', 'method': 'GET', 'path': '/books', 'body': {'find': {r'$value': 'find'}}}}, {'action': {...lend, 'path': '/quick', 'owner': 'To lend this'}}, {'action': {'label': 'Write to all', 'method': 'POST', 'path': '/letters', 'aside': true}}]}],
 };
 const refused = {'error': {'code': 'REFUSED', 'message': 'That does not work', 'why': 'held', 'fields': {'book': 'Nobody has it', 'to.name': 'Who is that?', 'due': 'Not before today'}}};
 
@@ -21,6 +21,9 @@ class Asked {
   Future<void> says(Object? body, {int status = 200, Map<String, String> headers = const {}}) async { heard.complete(Heard(status, {'x-appd': '1', ...headers}, jsonEncode(body))); await soon(); }
   /// The screen comes along only where it was asked for.
   Future<void> answers(Object? answer, [Object? then, int status = 200, Map<String, String> headers = const {}]) => says(this.headers.containsKey('x-then') ? {'status': status, 'answer': answer, 'then': then} : answer, status: status, headers: headers);
+  /// What was asked for together, and an answer for each, or for the first of them.
+  List<({String? key, String method, String path, Object? body})> get asks => [for (final one in Json(body)['asks'].list) (key: one['key'].word, method: one['method'].text, path: one['path'].text, body: one['body'].word == null ? null : jsonDecode(one['body'].text))];
+  Future<void> each(List<(Object? answer, int status, Map<String, String> headers)> all, [Object? then]) => says({'answers': [for (final (answer, status, headers) in all) {'status': status, 'headers': headers, 'answer': answer}], 'then': headers.containsKey('x-then') ? then : null});
   Future<void> isLost() async { heard.completeError(StateError('nobody')); await soon(); }
 }
 class Made extends Device {
@@ -40,4 +43,4 @@ Future<(AppdApp, Screen, Made)> opened([Made? on]) async {
 }
 Action button(Screen on, [int which = 1]) => on.view.panels.first.action(on.view.panels.first.pieces[which]['action']);
 String drawn(Screen on) => on.view.panels.first.pieces.first['text'].text;
-Iterable<String> keys(Made it) => Json.of(it.kept.entries.where((one) => one.key.endsWith('unanswered')).firstOrNull?.value ?? '{}').entries.map((one) => one.$2['key'].text);
+Iterable<String> keys(Made it) => Json.of(it.kept.entries.where((one) => one.key.endsWith('unanswered')).firstOrNull?.value ?? '{}').entries.expand((one) => one.$2.list).map((one) => one['key'].text);

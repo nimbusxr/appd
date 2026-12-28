@@ -4,7 +4,7 @@
 //
 // A button in a piece is what the component said ({ label, method, path, body, … }), and has this besides. The app says
 // nothing of requests, keys or the connection; and what comes of a press is one of four things, whichever way it went.
-import type { Answered, App, Place } from "./index.ts";
+import type { Answered, App, Place, Sends } from "./index.ts";
 import { looks } from "./looks.ts";
 import type { Panel, Screen } from "./screen.ts";
 import { handed as passed, type Sign } from "./signed.ts";
@@ -105,24 +105,32 @@ function input(part: string, body: any): string {
 /** Why something was refused, for each input that is wrong. */
 export const inputs = (answer: any, body: unknown): Record<string, string> => Object.fromEntries(Object.entries<string>(answer?.error?.fields ?? {}).map(([part, reason]) => [input(part, body), reason]));
 
-/** One press. `who` pressed it. `sent`: its body, as it is sent. `gives`: how it is given up, where it only looks. */
-interface One { of: Known; who: number; panel: Panel; action: Said; body: any; sent: string; outcome: Promise<Outcome>; gives?: AbortController }
+/** One press. `who` pressed it. `sent`: its body, as it is sent. `gives`: how it is given up, where it only looks. `goes`: the request that
+ *  it is in, and `send` what it is there; `alone`: it goes in one of its own. */
+interface One { of: Known; who: number; panel: Panel; action: Said; body: any; sent: string; outcome: Promise<Outcome>; gives?: AbortController; goes?: Goes; send?: Sends; alone?: boolean }
+/** A request with what was pressed, one or several. `by`: when it was sent. `answers`: one for each, null where nobody answered; what has none
+ *  was not begun. */
+interface Goes { all: One[]; by: number; answers: Promise<(Answered | null)[]> }
 /** What is known of one button. `last`: its last press. `kept`: how many of its presses this device has, and the origin has not
  *  decided on. `owed`: when something of it was done that the screen does not show yet. */
 interface Known { key: string; on: Screen; state: State; last?: One; kept: number; owed: number[]; outcome?: Outcome }
 
-interface Line { last: Promise<unknown>; waiting: number }
+/** `last`: when what was pressed last is over. `waits`: what is not over yet, in the order it was pressed. */
+interface Line { last: Promise<unknown>; waits: One[] }
+/** So much goes in one request: this many presses, and this much text (four times that is what appd takes in, and text may grow on its way). */
+const MOST = 32, MUCH = 1_000_000;
 
 const keys = new WeakMap<object, string>(), states = new WeakMap<object, State>();
 
-/** Everything that is pressed in this application. One after the other: what was pressed second happens second. What a component
- *  says is done `aside` waits for its turn too, and nobody waits for it. */
+/** Everything that is pressed in this application. One after the other: what was pressed second happens second. What is pressed while
+ *  something is on its way waits for that, and then goes out in one request, all of it: appd does it in this order, and says of each what
+ *  came of it (ADR 141). What a component says is done `aside` waits for its turn too, and nobody waits for it. */
 export class Presses {
   private known = new Map<string, Known>();
   /** What was pressed and has no outcome yet, in the order it was pressed. */
   private going: One[] = [];
-  /** What waits for its turn: another line for everybody who signs in or out. The `last` in it, and how many there are. */
-  private line: Line = { last: Promise.resolve(), waiting: 0 };
+  /** What waits for its turn: another line for everybody who signs in or out. */
+  private line: Line = { last: Promise.resolve(), waits: [] };
   /** Something was answered since the screens were asked for, and the screen that came with the last of the answers. */
   private late = false;
   private fresh: Screen | null = null;
@@ -185,37 +193,65 @@ export class Presses {
   private waits(one: One): Promise<Outcome> {
     const { line, era } = this, turn = line.last.then(() => ({ ends: this.turn(one, line, era) })), outcome = turn.then(({ ends }) => ends);
     line.last = (one.action.aside ? turn : outcome).catch(() => {});
-    line.waiting++;
+    line.waits.push(one);
     return outcome;
   }
   /** Its turn has come. */
   private async turn(one: One, line: Line, era: number): Promise<Outcome> {
-    const by = this.app.stamp(), { aside } = one.action;
-    if (aside) { line.waiting--; this.settles(); }
-    const r = era === this.era ? await this.send(one) : "never";
+    const { aside } = one.action, leaves = () => { line.waits.splice(line.waits.indexOf(one), 1); };
+    let r: Answered | null | undefined, by = 0, at: number | undefined;
+    if (aside) { if (era === this.era) one.goes = this.goes([one]); leaves(); this.settles(); }
+    // (It may have gone out with what was pressed before it, and have its answer.)
+    while (r === undefined && era === this.era) {
+      const { all, answers, by: sent } = (one.goes ??= this.goes(this.joined(one, line))), had = await answers;
+      r = had[all.indexOf(one)]; by = sent;
+      // The screen that came with the last of them shows this one too.
+      if (had.at(-1)?.then) at = sent;
+    }
     this.over(one);
     // (What was only signed is on no screen another way.)
     if (!one.action.sign) { this.late = true; this.fresh = null; }
-    const outcome = r === "never" ? this.hears(one, { what: "unreachable" }) : r?.status === 202 && r.answer?.pending ? this.keeps(one, r, by) : await this.came(one, r, by);
-    if (!aside) line.waiting--;
+    const outcome = r === undefined ? this.hears(one, { what: "unreachable" }) : r?.status === 202 && r.answer?.pending ? this.keeps(one, r, by) : await this.came(one, r, by, at);
+    if (!aside) leaves();
     this.settles(outcome.what === "unreachable");
     return outcome;
+  }
+  /** This one, whose turn it is, and what goes with it of what was pressed after it: up to something that goes by itself, or was pressed on another screen. */
+  private joined(one: One, { waits }: Line): One[] {
+    const may = ({ action, alone, of }: One) => !alone && !action.aside && !action.sign && action.session === undefined && of.on === one.of.on;
+    if (!this.app.joins || !may(one)) return [one];
+    let much = 0;
+    const last = waits.findIndex((it, n) => n >= MOST || !may(it) || ((much += it.sent.length + it.action.path.length) > MUCH && n > 0));
+    return waits.slice(0, last < 0 ? waits.length : last);
+  }
+  /** Send these. */
+  private goes(all: One[]): Goes {
+    const [one] = all as [One], { action, of: { on } } = all.at(-1)!, by = this.app.stamp();
+    const sends = all.map((it) => (it.send ??= { method: it.action.method, path: it.action.path, said: it.sent || undefined, lasts: !it.action.each }));
+    // (The screen comes with the last there is, and where that leads somewhere else, nobody looks at it.)
+    const asked: Promise<(Answered | null)[]> = all.length > 1 ? this.app.together(sends, { on, then: !action.go && this.line.waits.length <= all.length }).catch(() => [null]) : this.send(one, one.send!.key).then((r) => [r]);
+    const goes: Goes = { all, by, answers: asked.then((had) => {
+      for (const it of all.slice(had.length)) { it.goes = undefined; it.alone = !had.length; }
+      return had;
+    }) };
+    for (const it of all) it.goes = goes;
+    return goes;
   }
   private over(one: One): void { this.going.splice(this.going.indexOf(one), 1); }
   /** What was done may show on every screen there is. While more is to come, they are not asked for. */
   private settles(quiet = false): void {
-    if (this.line.waiting || !this.late) return;
+    if (this.line.waits.length || !this.late) return;
     const { fresh } = this, all = fresh && ![...this.known.values()].some(({ on, owed }) => on === fresh && owed.length);
     this.late = false; this.app.stale(all ? fresh : null, quiet);
   }
   /** Send it, and ask for the screen as it is afterwards in the same answer: not while others wait, the last of them does; nor for
    *  what is done aside, whose screen may be older than one that others brought; and not where it leads somewhere else, or is for
    *  somebody else. */
-  private send({ of, action, body }: One, key?: string): Promise<Answered | null> {
+  private send({ of, action, body }: One, key?: string, quiet = false): Promise<Answered | null> {
     if (action.sign) return this.app.signs(action, action.sign, body, of.on).catch(() => null);
     const secret = action.session !== undefined;
     return this.app.ask(action.method, action.path, secret ? { ...body, session: this.app.session } : body, {
-      on: of.on, then: !secret && !action.go && !action.aside && this.line.waiting <= 1, lasts: !secret && !action.each, quiet: !!key, key,
+      on: of.on, then: !secret && !action.go && !action.aside && this.line.waits.length <= 1, lasts: !secret && !action.each, quiet, key,
     }).catch(() => null);
   }
 
@@ -226,7 +262,7 @@ export class Presses {
         await new Promise((over) => setTimeout(over, wait));
         if (line !== this.line) return { what: "unreachable" };
         // Asked for again under its key, it is still that change, and the answer is what has become of it.
-        const by = this.app.stamp(), now = await this.send(one, r.key);
+        const by = this.app.stamp(), now = await this.send(one, r.key, true);
         if (!now || now.away || now.status === 202) continue;
         of.kept--; this.late = true; this.fresh = null;
         const outcome = await this.came(one, now, by);
@@ -240,9 +276,9 @@ export class Presses {
     return this.hears(one, { what: "kept", change: { id: r.answer.id, settled: decided() } });
   }
 
-  /** An answer, as whoever pressed hears it; and with it the screen as it is now. `by`: when it was sent. */
-  private async came(one: One, r: Answered | null, by: number): Promise<Outcome> {
-    const { app } = this, { of, action } = one, at = app.stamp(), only = looks(action.method);
+  /** An answer, as whoever pressed hears it; and with it the screen as it is now. `by`: when it was sent. `at`: what is asked for after that shows it. */
+  private async came(one: One, r: Answered | null, by: number, at = this.app.stamp()): Promise<Outcome> {
+    const { app } = this, { of, action } = one, only = looks(action.method);
     // Somebody else is here by now, and it is nothing of theirs.
     if (one.who !== app.view.who) return this.hears(one, { what: "unreachable" });
     if (action.sign && r) return this.hears(one, this.wasSigned(one, action.sign, r));
@@ -286,7 +322,7 @@ export class Presses {
   /** Nobody is at this screen any more. What came of what was pressed there was for whoever was. */
   left(on: Screen): void { this.giveUp((of) => of.on === on); for (const known of this.known.values()) if (known.on === on) this.drop(known); }
   /** Somebody else is at the page now. What waits was pressed by whoever was there before, and is not sent in another's name. */
-  forget(): void { this.era++; this.line = { last: Promise.resolve(), waiting: 0 }; this.giveUp(() => true); this.known.clear(); }
+  forget(): void { this.era++; this.line = { last: Promise.resolve(), waits: [] }; this.giveUp(() => true); this.known.clear(); }
   /** Whoever only wanted to look does not any more. */
   private giveUp(which: (of: Known) => boolean): void { for (const { of, gives } of this.going) if (gives && which(of)) { of.last = undefined; gives.abort(); } }
 

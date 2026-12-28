@@ -46,5 +46,17 @@
     "listen": "0.0.0.0:8783",
     "upstream": "host.docker.internal:8787",
     "enabled": true
+  },
+  {
+    "name": "together-line",
+    "listen": "0.0.0.0:8808",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "together-died",
+    "listen": "0.0.0.0:8809",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
   }
 ]

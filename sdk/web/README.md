@@ -59,6 +59,7 @@ createRoot(document.getElementById("app")!).render(<Page />);
 `outcome` until the next press: `done`, `refused` (with the component's words, and which field is wrong), `kept` (no connection: it is sent later, and
 `await change.settled` says what came of it) or `unreachable` (nobody knows; pressed again it is still that one change). What was
 pressed is done in the order it was pressed in, for the whole page. Pressed twice in a row it is done once; small, large and small again ends with small.
+The first press goes out at once. What is pressed before its answer is there goes out together, in the next request.
 
 **A list that goes on** is a button that only looks. The component says `"method": "GET"`; what is handed over goes into the address (with `"QUERY"` into the body, where it is long or private), and the answer is in the outcome. Its `looks` is true: leave what was typed for it where it is. It
 waits for no other press, and nothing on the page is asked for again after it. `to` says once where the rows lead, and each fills in what it leaves open:

@@ -1,0 +1,23 @@
+{
+  "scope": "main",
+  "asks": [
+    {
+      "key": "first",
+      "method": "POST",
+      "path": "/letters",
+      "body": "{\"letter\":\"A\"}"
+    },
+    {
+      "key": "second",
+      "method": "POST",
+      "path": "/letters",
+      "body": "{\"letter\":\"B\"}"
+    },
+    {
+      "key": "third",
+      "method": "POST",
+      "path": "/letters",
+      "body": "{\"letter\":\"C\"}"
+    }
+  ]
+}

@@ -46,16 +46,50 @@ void main() {
     expect((await pressed).isDone, isTrue);
   });
   test('pressed twice before anything came of it, it is one change; with other values it is another, and comes after it', () async {
-    final (_, home, device) = await opened(); final one = button(home).press({'book': 'Emma'}), again = button(home).press({'book': 'Emma'}), other = button(home).press({'book': 'Walden'}); await soon();
+    final (_, home, device) = await opened(); final one = button(home).press({'book': 'Emma'}), again = button(home).press({'book': 'Emma'}); await soon();
+    final other = button(home).press({'book': 'Walden'}); await soon();
     expect(device.changes.length, 1);
     await device.changes.last.answers({'book': 'Emma'}); await soon();
     expect([(await one).said, (await again).said, (device.changes.last.body as Map)['book']], ['Emma is lent', 'Emma is lent', 'Walden']);
     await device.changes.last.answers({'book': 'Walden'}, desk()); expect((await other).said, 'Walden is lent');
   });
-  test('where each press counts, five quick ones are five, in their order, and the screen comes with the last', () async {
-    final (_, home, device) = await opened(); final all = [for (var i = 0; i < 5; i++) button(home, 2).press()];
-    for (var i = 0; i < 5; i++) { await soon(); expect(device.changes.length, i + 1); expect(device.changes.last.headers.containsKey('x-then'), i == 4); await device.changes.last.answers({}, desk('5')); }
-    expect((await Future.wait(all)).every((it) => it.isDone), isTrue); expect({for (final one in device.changes) one.key}.length, 5);
+  test('where each press counts, five quick ones are five: the first goes out at once, the others together with the screen, in their order', () async {
+    final (_, home, device) = await opened(); final all = [button(home, 2).press()]; await soon();
+    for (var i = 0; i < 4; i++) { all.add(button(home, 2).press()); await soon(); }
+    expect(device.changes.length, 1); await device.changes.first.answers({}, desk('1'));
+    final list = device.changes.last; expect([device.changes.length, list.to.path, Json(list.body)['scope'].text, list.key, list.headers.containsKey('x-then')], [2, '/app/_together', 'main', null, true]);
+    expect([for (final one in list.asks) '${one.method} ${one.path} ${one.body}'], List.filled(4, 'POST /keys {key: 1}'));
+    await list.each(List.filled(4, ({}, 200, {})), desk('5'));
+    expect([(await Future.wait(all)).every((it) => it.isDone), {device.changes.first.key, for (final one in list.asks) one.key}.length, drawn(home), button(home, 2).underway, device.all.length], [true, 5, '5', false, 2]);
+  });
+  test('one of several is refused, and only whoever pressed that hears so', () async {
+    final (_, home, device) = await opened(); final all = [for (final book in ['Emma', 'Emmy', 'Walden']) button(home).press({'book': book})]; await soon();
+    await device.changes.single.each([({'book': 'Emma'}, 200, {}), (refused, 422, {}), ({'book': 'Walden'}, 200, {})], desk('Two are lent'));
+    final outcomes = await Future.wait(all);
+    expect([outcomes[0].said, outcomes[1].fields['book'], outcomes[2].said, drawn(home), keys(device).isEmpty], ['Emma is lent', 'Nobody has it', 'Walden is lent', 'Two are lent', true]);
+  });
+  test('what was not begun goes out in the next request, under the key it had; and what an older appd does not take goes one by one', () async {
+    final (_, home, device) = await opened(); final all = [for (var i = 0; i < 4; i++) button(home, 2).press()]; await soon();
+    final first = device.changes.single; await first.each([({}, 200, {}), ({}, 200, {})], desk('2'));
+    final second = device.changes.last; expect([for (final one in second.asks) one.key], [for (final one in first.asks.skip(2)) one.key]);
+    await second.says({'error': {'code': 'NO_ROUTE'}}, status: 404);
+    for (final one in second.asks) { expect([device.changes.last.key, device.changes.last.path], [one.key, 'keys']); await device.changes.last.answers({}, desk('4')); }
+    expect((await Future.wait(all)).every((it) => it.isDone), isTrue);
+    unawaited(button(home, 2).press()); unawaited(button(home, 2).press()); await soon(); expect([device.changes.length, device.changes.last.path], [5, 'keys']);
+  });
+  test('something cannot be done with no connection: what was pressed after it, and what is done aside, is not sent any more', () async {
+    final (_, home, device) = await opened(); final all = [for (var i = 0; i < 3; i++) button(home, 2).press(), button(home, 5).press()]; await soon();
+    await device.changes.single.each([({}, 200, {}), ({'error': {'code': 'OFFLINE', 'message': 'This needs a connection'}}, 503, {})], desk());
+    final outcomes = await Future.wait(all);
+    expect([outcomes[0].isDone, outcomes[1].said, outcomes[2] is Unreachable, outcomes[3] is Unreachable, device.changes.length], [true, 'This needs a connection', true, true, 1]);
+  });
+  test('nobody answers several, and the app is opened again: each of them is still that change, until it is answered', () async {
+    final (_, home, device) = await opened(); void both(Screen on) { for (final book in ['Emma', 'Walden']) { unawaited(button(on).press({'book': book})); } }
+    both(home); await soon(); final was = [for (final one in device.changes.single.asks) one.key]; expect(keys(device), was);
+    device.all.clear(); final (_, after, _) = await opened(device); both(after); await soon();
+    expect([for (final one in device.changes.single.asks) one.key], was);
+    await device.changes.single.each([({}, 200, {}), ({'pending': true, 'id': 'c1'}, 202, {'x-appd-pending': 'c1'})], desk());
+    expect(keys(device), [was.last], reason: 'the first is answered, and the second is kept');
   });
   test('what only looks: what is handed over goes into its address, and it has no key', () async {
     final (_, home, device) = await opened(); final pressed = button(home, 3).press({'find': 'a & b'}); await soon();

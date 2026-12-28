@@ -32,6 +32,9 @@ switch (await lend.press({'reader': 'Ada'})) {
 }
 ```
 
+What was pressed is done in the order it was pressed in, for the whole app: the first goes out at once, and what is pressed before its answer is
+there goes out together, in the next request.
+
 A link that the app was opened with leads to a place: `app.follow(FromLink(link, development: phone.development))`. It is null, and the person is told,
 where that is no screen of this application's; nothing else a link says counts in an app that people have.
 

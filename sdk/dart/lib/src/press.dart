@@ -109,7 +109,11 @@ class _One {
   final _Known of; final int who; final Panel panel; final Json action; final Object? body; final String written;
   late final Future<Outcome> outcome;
   Over? gives;
+  /// The request it went out in; how it is sent, with the key that it keeps; and whether it goes in a request of its own.
+  _Goes? goes; Sends? send; bool alone = false;
 }
+/// One request, with several of them or one. `by`: when it was sent. `answers`: one for each that was done, and null where nobody answered.
+class _Goes { _Goes(this.all, this.by); final List<_One> all; final int by; late final Future<List<Answered?>> answers; }
 /// What is known of one button. `last`: its last press. `kept`: how many of its presses this device has, and the origin has not decided on.
 /// `owed`: when something of it was done that the screen does not show yet.
 class _Known {
@@ -117,10 +121,14 @@ class _Known {
   final String key; Screen on; _One? last; int kept = 0; List<int> owed = []; Outcome? outcome;
   bool sending = false, underway = false;
 }
-class _Line { Future<void> last = Future.value(); int waiting = 0; }
+/// What waits for its turn, and what has it, in the order it was pressed.
+class _Line { Future<void> last = Future.value(); final waits = <_One>[]; }
+/// So much goes in one request: this many presses, and this many characters (four times that is what appd takes in, and text may grow on its way).
+const _most = 32, _much = 1000000;
 
-/// Everything that is pressed in this application. One after the other: what was pressed second happens second. What a component says is done
-/// `aside` waits for its turn too, and nobody waits for it.
+/// Everything that is pressed in this application. One after the other: what was pressed second happens second. The first goes out at once, and
+/// what is pressed before its answer goes out together, in the next request. What a component says is done `aside` waits for its turn too, and
+/// nobody waits for it.
 class Presses {
   Presses(this._app);
   final AppdApp _app;
@@ -199,33 +207,58 @@ class Presses {
     final line = _line, era = _era, begun = Completer<void>();
     final outcome = line.last.then((_) { begun.complete(); return _turn(one, line, era); });
     line.last = one.action['aside'].isTrue ? begun.future : outcome.then((_) {}, onError: (_) {});
-    line.waiting++;
+    line.waits.add(one);
     return outcome;
   }
   /// Its turn has come.
   Future<Outcome> _turn(_One one, _Line line, int era) async {
-    final by = _app.stamp(), aside = one.action['aside'].isTrue, never = era != _era;
-    if (aside) { line.waiting--; _settles(); }
-    final r = never ? null : await _send(one);
+    final aside = one.action['aside'].isTrue; var has = false, by = 0; int? at; Answered? r;
+    if (aside) { if (era == _era) one.goes = _goes([one]); line.waits.remove(one); _settles(); }
+    // (It may have gone out with what was pressed before it, and have its answer.)
+    while (!has && era == _era) {
+      final goes = one.goes ??= _goes(_joined(one, line)), had = await goes.answers, i = goes.all.indexOf(one);
+      has = i < had.length; if (has) r = had[i];
+      by = goes.by;
+      // The screen that came with the last of them shows this one too.
+      if (!(had.lastOrNull?.then ?? const Json(null)).isNull) at = by;
+    }
     _going.remove(one); _late = true; _fresh = null;
-    final outcome = never ? _hears(one, const Unreachable()) : r?.status == 202 && r!.answer['pending'].isTrue ? _keeps(one, r, by) : await _came(one, r, by);
-    if (!aside) line.waiting--;
+    final outcome = !has ? _hears(one, const Unreachable()) : r?.status == 202 && r!.answer['pending'].isTrue ? _keeps(one, r, by) : await _came(one, r, by, at);
+    if (!aside) line.waits.remove(one);
     _settles(outcome is Unreachable);
     return outcome;
   }
+  /// This one, whose turn it is, and what goes with it of what was pressed after it: up to something that goes by itself, or was pressed on another screen.
+  List<_One> _joined(_One one, _Line line) {
+    bool may(_One it) => !it.alone && !it.action['aside'].isTrue && !it.action.has('session') && it.of.on == one.of.on;
+    if (!_app.joins || !may(one)) return [one];
+    var much = 0;
+    return [...line.waits.take(_most).takeWhile((it) { much += it.written.length + it.action['path'].text.length; return it == one || (may(it) && much <= _much); })];
+  }
+  /// Send these.
+  _Goes _goes(List<_One> all) {
+    final one = all.first, last = all.last, goes = _Goes(all, _app.stamp());
+    final sends = [for (final it in all) it.send ??= Sends(it.action['method'].text, it.action['path'].text, it.body == null ? null : it.written, lasts: !it.action['each'].isTrue)];
+    // (The screen comes with the last there is, and where that leads somewhere else, nobody looks at it.)
+    final Future<List<Answered?>> asked = all.length == 1 ? _send(one, key: sends.single.key).then((r) => [r])
+      : _app.together(sends, on: last.of.on, then: last.action['go'].isNull && _line.waits.length <= all.length).then<List<Answered?>>((had) => had, onError: (_) => <Answered?>[null]);
+    goes.answers = asked.then((had) { for (final it in all.skip(had.length)) { it.goes = null; it.alone = had.isEmpty; } return had; });
+    for (final it in all) { it.goes = goes; }
+    return goes;
+  }
   /// What was done may show on every screen there is. While more is to come, they are not asked for.
   void _settles([bool quiet = false]) {
-    if (_line.waiting > 0 || !_late) return;
+    if (_line.waits.isNotEmpty || !_late) return;
     final fresh = _fresh, all = fresh != null && !_known.values.any((one) => one.on == fresh && one.owed.isNotEmpty);
     _late = false; _app.stale(all ? fresh : null, quiet: quiet);
   }
   /// Send it, and ask for the screen as it is afterwards in the same answer: not while others wait, the last of them does; nor for what is done
   /// aside, whose screen may be older than one that others brought; and not where it leads somewhere else, or is for somebody else.
-  Future<Answered?> _send(_One one, {String? key}) async {
+  Future<Answered?> _send(_One one, {String? key, bool quiet = false}) async {
     final action = one.action, secret = action.has('session') && !action['session'].isNull;
     try {
       return await _app.ask(action['method'].text, action['path'].text, body: secret ? {...?(one.body as Map?), 'session': _app.session} : one.body, on: one.of.on, key: key,
-        then: !secret && action['go'].isNull && !action['aside'].isTrue && _line.waiting <= 1, lasts: !secret && !action['each'].isTrue, quiet: key != null);
+        then: !secret && action['go'].isNull && !action['aside'].isTrue && _line.waits.length <= 1, lasts: !secret && !action['each'].isTrue, quiet: quiet);
     } catch (_) { return null; }
   }
 
@@ -237,7 +270,7 @@ class Presses {
         await Future<void>.delayed(Duration(milliseconds: wait.round()));
         if (line != _line) return const Unreachable();
         // Asked for again under its key, it is still that change, and the answer is what has become of it.
-        final by = _app.stamp(), now = await _send(one, key: r.key);
+        final by = _app.stamp(), now = await _send(one, key: r.key, quiet: true);
         if (now == null || now.away || now.status == 202) continue;
         of.kept--; _late = true; _fresh = null;
         final outcome = await _came(one, now, by);
@@ -252,9 +285,10 @@ class Presses {
     return _hears(one, Kept(Change(r.answer['id'].text, () => settled)));
   }
 
-  /// An answer, as whoever pressed hears it; and with it the screen as it is now. `by`: when it was sent.
-  Future<Outcome> _came(_One one, Answered? r, int by) async {
-    final of = one.of, action = one.action, at = _app.stamp(), only = looksOnly(action['method'].text);
+  /// An answer, as whoever pressed hears it; and with it the screen as it is now. `by`: when it was sent. `shown`: a screen that was asked for
+  /// then shows what came of it.
+  Future<Outcome> _came(_One one, Answered? r, int by, [int? shown]) async {
+    final of = one.of, action = one.action, at = shown ?? _app.stamp(), only = looksOnly(action['method'].text);
     // Somebody else is here by now, and it is nothing of theirs.
     if (one.who != _app.view.who) return _hears(one, const Unreachable());
     if (r == null || r.away) {

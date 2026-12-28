@@ -24,6 +24,7 @@ import okhttp3.Headers.Companion.toHeaders
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okio.Buffer
+import org.junit.Assert.assertEquals
 import java.io.IOException
 import java.net.URLDecoder
 import kotlin.coroutines.ContinuationInterceptor
@@ -62,6 +63,14 @@ internal class Host : Wire {
     val reads get() = asked.filter { it.method == "GET" && listOf("found", "_present", "_shown").none(it.path::startsWith) }
     val looks get() = asked.filter { it.path.startsWith("found") }
     private val done = mutableMapOf<String, Pair<Int, JsonElement>>()
+    /**
+     * What was asked for together, each time: each of these as if it had come by itself, and the screen that came with all of them. An older
+     * host knows nothing of it. And how many are done before it says how far it is.
+     */
+    class Several(val all: List<Asked>, val then: String?)
+    val lists = mutableListOf<Several>()
+    var older = false
+    var most = 32
 
     /** What goes wrong with changes, one after another; and with reads, for as long as it is there. */
     var faults = listOf<Fault>()
@@ -120,6 +129,7 @@ internal class Host : Wire {
         val url = request.url.toString(); val told = "http://host/_edge/nodes/here"
         if (url == "$told/leave") left += 1
         if (url.startsWith(told)) return reply(200, told(url.removePrefix(told)))
+        if (url == "http://host/library/_together") return several(json(Buffer().also(request.body!!::writeTo).readUtf8()), request)
         val path = url.removePrefix("http://host/library/main/"); val at = URLDecoder.decode(path.substringBefore("?"), "UTF-8")
         val body = request.body?.let { body -> json(Buffer().also(body::writeTo).readUtf8()) } ?: JsonNull
         val asks = Asked(request.method, path, body, request.header("idempotency-key") ?: "", request.header("x-then"), request.header("x-watch"), request.header("authorization")?.removePrefix("Bearer "))
@@ -144,6 +154,27 @@ internal class Host : Wire {
         if (node) return keep(asks)
         val (status, said) = change(asks)
         return joined(status, said, asks)
+    }
+
+    private suspend fun several(said: JsonElement, request: Request): Reply {
+        assertEquals("main", said["scope"].text)
+        val then = request.header("x-then")
+        val all = said["asks"].list.map { Asked(it["method"].text, it["path"].text.removePrefix("/"), json(it["body"].text), it["key"].text, null, request.header("x-watch"), request.header("authorization")?.removePrefix("Bearer ")) }
+        lists += Several(all, then)
+        if (older) return reply(404, error("Nothing is there", "code" to "NO_ROUTE"))
+        while (all.any { it.path in held || waits(it) }) delay(1)
+        val fault = faults.firstOrNull()
+        faults = faults.drop(1)
+        if (fault == Fault.SilentOnceDone) { all.forEach(::change); throw IOException("lost") }
+        if (fault != Fault.Offline) wrong(fault)?.let { return it }
+        val answers = mutableListOf<JsonElement>()
+        for (one in all.take(most)) {
+            asked += one
+            val its = if (fault == Fault.Offline && answers.size == 1) wrong(fault)!! else if (node) keep(one) else change(one).let { (status, said) -> reply(status, said) }
+            answers += obj("status" to its.status, "headers" to its.headers.toMap(), "answer" to its.body)
+            if (its.status == 503) break
+        }
+        return reply(200, obj("answers" to answers, "then" to then?.let { view(it) }), *(if (node) arrayOf("x-appd-offline" to "true") else emptyArray()))
     }
 
     private fun wrong(fault: Fault?): Reply? = when (fault) {

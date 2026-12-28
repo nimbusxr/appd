@@ -1,0 +1,33 @@
+{
+  "sent": {
+    "method": "POST",
+    "path": "/together-order/_together",
+    "headers": {
+      "x-then": "desk"
+    },
+    "until": "answers.2.status=200",
+    "body": {
+      "scope": "main",
+      "asks": [
+        {
+          "key": "first",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"A\"}"
+        },
+        {
+          "key": "second",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"B\"}"
+        },
+        {
+          "key": "third",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"C\"}"
+        }
+      ]
+    }
+  }
+}

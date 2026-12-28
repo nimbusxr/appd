@@ -34,6 +34,7 @@ import { owed, undo } from "./outside.ts";
 import type { Undo } from "./outside.ts";
 import { begins, ends } from "./ahead.ts";
 import { FOLLOWS, goesOn } from "./follows.ts";
+import { together } from "./together.ts";
 import { inTurn } from "./turns.ts";
 import { FOLLOWER, NEW_WATCH } from "./watch.ts";
 import { arrived, measured, timesFrom, wholeOf } from "./times.ts";
@@ -105,6 +106,15 @@ async function answered(sent: Request, env: Env, ctx: ExecutionContext): Promise
     if (parts.length >= 2 && !parts[0].startsWith("_") && parts[1] === "_edge") {
       return await edge(request, env, ctx, url, parts[0], parts.slice(2), { serve, business, subjectOf, signedIn, tokenOf, send });
     }
+    // Several changes at once (together.ts), each as if it had come to its own address.
+    if (parts.length === 2 && !parts[0].startsWith("_") && parts[1] === TOGETHER && request.method === "POST") {
+      const made = await madeOn(request, env, parts[0], url);
+      if (made instanceof Response) return made;
+      return await together(made, url, parts[0], {
+        send, does: (one, at, scope) => business(one, env, ctx, at, parts[0], scope, within(at)).catch(failed),
+        vouched: (answer, scope) => vouched(answer, made, env, ctx, parts[0], scope, url, { subjectOf, tokenOf }),
+      });
+    }
     if (parts.length >= 2 && !parts[0].startsWith("_")) {
       // On which device it was made, if one signed it: a node passes on what people ask through it.
       const made = await madeOn(request, env, parts[0], url);
@@ -113,12 +123,16 @@ async function answered(sent: Request, env: Env, ctx: ExecutionContext): Promise
       return await vouched(answer, made, env, ctx, parts[0], parts[1], url, { subjectOf, tokenOf });
     }
     return json({ error: { code: "NOT_FOUND", message: "use /{app}/{scope}/..." } }, 404);
-  } catch (e) {
-    if (e instanceof URIError) return json({ error: { code: "BAD_REQUEST", message: "this address cannot be read" } }, 400);
-    if (e instanceof Untold) return send(ask({ op: "askAgain" }));
-    return away(e) ? moving(why(e)) : json({ error: { code: "INTERNAL", message: (e as Error).message ?? String(e) } }, 500);
-  }
+  } catch (e) { return failed(e); }
 }
+/** What whoever asked is told where it did not come to an answer. */
+function failed(e: unknown): Response {
+  if (e instanceof URIError) return json({ error: { code: "BAD_REQUEST", message: "this address cannot be read" } }, 400);
+  if (e instanceof Untold) return send(ask({ op: "askAgain" }));
+  return away(e) ? moving(why(e)) : json({ error: { code: "INTERNAL", message: (e as Error).message ?? String(e) } }, 500);
+}
+/** Where several changes come in one request: outside every scope, for a component may serve any address within one (framework/core/src/together.rs). */
+const TOGETHER = "_together";
 
 /** Another application's component looks at the releases of this one, or steers them, as far as
  *  this one's operator let it (framework/core/src/steer.rs). Its host signed what it asks.

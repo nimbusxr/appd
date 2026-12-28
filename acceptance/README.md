@@ -13,7 +13,7 @@ starts itself. Run every `axx` command from this directory, or `mise run accept`
 | `kafka/` | A small Kafka that is there to be broken: two brokers, reached through Toxiproxy (`compose.yaml`), and Level set up for it (`level.yaml`). Each way in is for one scenario. A run starts it for those tagged `@kafka` |
 | `helper.mjs` | What scenarios do to a host and nobody else does: send what a device would, ask at the wrong moment, kill it halfway |
 | `host.mjs` | How the scripts here ask a host: signed as `appd` signs, said a second time, so that a change to either shows |
-| `compose.yaml` | What stands around the host, which a run starts and takes away: an operator who signs (`operator.mjs`), HTTPS (`https.cfg`), lines that fail (`wire.json`), a model that is not one and a library's catalogue that somebody else runs (`models/`), a payment provider, and the bucket with Hartwell's photos |
+| `compose.yaml` | What stands around the host, which a run starts and takes away: an operator who signs (`operator.mjs`), HTTPS, and the host as if it were an older one (`https.cfg`), lines that fail (`wire.json`), a model that is not one and a library's catalogue that somebody else runs (`models/`), a payment provider, and the bucket with Hartwell's photos |
 | `payloads/`, `keys/` | What is sent as a file, and keys that are good for nothing else |
 | `compositions/` | Written by `prepare.sh` before each run, from the ones in `examples/`. Not kept in git, and nothing to edit |
 | `android-phone.sh` | Makes the phone that the scenarios on Android run on, once |
@@ -120,6 +120,7 @@ are at `${sys:host.url}`, as anybody's are. `scenes/managing.mjs` signs in every
 | Variants and audiences (a second version for part of the traffic; feature flags) | `features/appd/variants` |
 | Screens as a contract any shell keeps; the web files a browser is given | `features/appd/screens`, `features/appd/web` |
 | What somebody hears of what they pressed: done, refused and at which field, kept until there is a connection; and in which order it is done | `features/appd/screens/presses.feature` |
+| What is pressed before an answer is there goes out in one request: in its order, each once, also where one is refused, the host dies, the host is an older one, or there is no connection | `features/appd/together` |
 | The retail store in a real browser: a shop made of each team's panels, changed while it is open | `features/examples/omnichannel/shop/shop.feature` |
 | Who is asking: sessions, opaque ids, a visitor's bag, a closed scope, the assistants somebody let in | `features/examples/omnichannel/shop/identity.feature` |
 | The store's devices: picking by scan on the handheld, the POS and returns on the register | `features/examples/omnichannel/shop/store.feature` |

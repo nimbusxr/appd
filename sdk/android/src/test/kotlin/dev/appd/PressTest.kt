@@ -181,7 +181,11 @@ class PressTest {
             val phone = Phone(this); val (home) = phone.shows()
             phone.device.cut = true
             phone.host.faults = listOf(fault)
-            val first = home.action(sign).press(ada); val behind = home.action(letter("A"), "letters").press()
+            phone.host.held = setOf("lines")
+            val first = home.action(sign).press(ada)
+            until { phone.host.changes.size == 1 }
+            val behind = home.action(letter("A"), "letters").press()
+            phone.host.held = emptySet()
             assertEquals(Outcome.Unreachable(said), first.await())
             assertEquals(Outcome.Unreachable(), behind.await())
             assertEquals("what waited behind it was never sent", 1, phone.host.changes.size)
@@ -239,7 +243,7 @@ class PressTest {
         val outcomes = listOf(button.press(ada), button.press(ada), home.action(sign).press(grace)).awaitAll()
         assertEquals(listOf("Ada", "Ada", "Grace"), outcomes.map { (it as Outcome.Done).answer["name"].text })
         assertTrue(phone.host.lines == listOf("Ada", "Grace") && phone.host.changes.size == 2)
-        assertTrue(phone.host.changes[0].then == null && phone.host.changes[1].then != null && home.lines == listOf("Ada", "Grace"))
+        assertTrue(phone.host.lists.single().then != null && home.lines == listOf("Ada", "Grace"))
     }
 
     @Test fun `whoever changes their mind and back has what they pressed last, also with no connection`() = onMain {
@@ -347,26 +351,92 @@ class PressTest {
         assertTrue(phone.host.given.count { it.path.startsWith("found") } == 2 && home.action(find).outcome == null)
     }
 
-    @Test fun `ten quick presses happen in the order they were pressed in, and the screen comes with the last`() = onMain {
-        val phone = Phone(this); val (home) = phone.shows(); val before = phone.host.asked.size
-        assertTrue("ABCABCABCA".map { home.action(letter("$it"), "letters").press() }.awaitAll().all { it.isDone })
+    @Test fun `ten quick presses happen in their order, the first goes out at once, and the others together, with the screen`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows(); val before = phone.host.asked.size; val press = { it: Char -> home.action(letter("$it"), "letters").press() }
+        phone.host.held = setOf("letters")
+        val first = press('A')
+        until { phone.host.changes.size == 1 }
+        val others = "BCABCABCA".map(press)
+        phone.host.held = emptySet()
+        assertTrue((listOf(first) + others).awaitAll().all { it.isDone })
         assertTrue(phone.host.letters == "ABCABCABCA" && home.letters == "ABCABCABCA")
-        assertEquals(List(9) { false } + true, phone.host.changes.map { it.then != null })
-        assertEquals(before + 10, phone.host.asked.size)
+        assertTrue(phone.host.lists.single().let { it.all.size == 9 && it.then != null })
+        assertEquals("and nothing else was asked for", before + 10, phone.host.asked.size)
         assertEquals(10, phone.host.changes.map { it.key }.toSet().size)
+        assertTrue(!home.action(letter("A"), "letters").underway)
+    }
+
+    @Test fun `one of several is refused, so whoever pressed that hears it, and the others are done`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows(); val button = home.action(sign)
+        val (first, second, third) = listOf(ada, mapOf("name" to "A"), grace).map { button.press(it) }.awaitAll()
+        assertTrue(first.isDone && (second as Outcome.Refused).fields["name"] == "At least two letters" && third.isDone)
+        assertTrue(phone.host.lists.size == 1 && phone.host.lines == listOf("Ada", "Grace") && home.lines == listOf("Ada", "Grace") && !home.action(sign).underway)
+    }
+
+    @Test fun `what was not begun goes out in the next request, under the key it had`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows()
+        phone.host.most = 2
+        assertTrue("ABCDE".map { home.action(letter("$it"), "letters").press() }.awaitAll().all { it.isDone })
+        assertTrue(phone.host.letters == "ABCDE" && home.letters == "ABCDE")
+        assertEquals(listOf(5, 3), phone.host.lists.map { it.all.size })
+        assertEquals(phone.host.lists[0].all.drop(2).map { it.key }, phone.host.lists[1].all.map { it.key })
+        assertEquals(5, phone.host.changes.map { it.key }.toSet().size)
+    }
+
+    @Test fun `an older host gets the same ones one by one, under the same keys, and never several again`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows()
+        phone.host.older = true
+        repeat(2) { assertTrue("ABC".map { home.action(letter("$it"), "letters").press() }.awaitAll().all { it.isDone }) }
+        assertTrue(phone.host.letters == "ABCABC" && home.letters == "ABCABC")
+        assertEquals(phone.host.lists.single().all.map { it.key }, phone.host.changes.take(3).map { it.key })
+        assertEquals(listOf(false, false, true, false, false, true), phone.host.changes.map { it.then != null })
+    }
+
+    @Test fun `nobody answers several though they were done, and each pressed again is still that change`() {
+        val names = listOf(ada, grace); val both = listOf("Ada", "Grace")
+        // The first time it is only the answer that is lost, and it is asked for again by itself.
+        onMain {
+            val phone = Phone(this); val (home) = phone.shows()
+            phone.host.faults = listOf(Host.Fault.SilentOnceDone)
+            assertTrue(names.map { home.action(sign).press(it) }.awaitAll().all { it.isDone })
+            assertEquals(both, phone.host.lines)
+            assertEquals(phone.host.lists[0].all.map { it.key }, phone.host.lists[1].all.map { it.key })
+        }
+        onMain {
+            val phone = Phone(this); val (home) = phone.shows()
+            phone.host.faults = listOf(Host.Fault.SilentOnceDone)
+            phone.device.cut = true
+            assertTrue(names.map { home.action(sign).press(it) }.awaitAll().all { it is Outcome.Unreachable })
+            phone.again()
+            val (after) = phone.shows()
+            assertTrue(names.map { after.action(sign).press(it) }.awaitAll().all { it.isDone })
+            assertEquals(both, phone.host.lines)
+            assertTrue(names.map { after.action(sign).press(it) }.awaitAll().all { it.isDone })
+            assertEquals("they were answered, so from now on they are others", both + both, phone.host.lines)
+        }
+    }
+
+    @Test fun `something cannot be done with no connection, and what was pressed after it is not sent any more`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows()
+        phone.host.faults = listOf(Host.Fault.Offline)
+        val (first, second, third) = "ABC".map { home.action(letter("$it"), "letters").press() }.awaitAll()
+        assertTrue(first.isDone && (second as Outcome.Unreachable).said == "This needs a connection" && (third as Outcome.Unreachable).said == null)
+        until { home.letters == "A" }
+        assertTrue(phone.host.letters == "A" && home.letters == "A")
     }
 
     @Test fun `what is being removed is under way until a screen without it is there`() = onMain {
         val phone = Phone(this)
         phone.host.lines = listOf("Ada", "Grace")
         val (home) = phone.shows()
-        phone.host.held = setOf("letters")
-        val gone = home.action(strike("Ada"), "lines").press(); val next = home.action(letter("A"), "letters").press()
+        phone.host.waits = { it.method == "GET" }
+        // (Something waits behind it, so no screen comes with its answer.)
+        val gone = home.action(strike("Ada"), "lines").press(); home.action(long).press()
         assertTrue(gone.await().isDone)
         val now = home.action(strike("Ada"), "lines")
         assertTrue(!now.sending && now.underway && home.lines == listOf("Ada", "Grace"))
-        phone.host.held = emptySet()
-        next.await()
+        phone.host.waits = { false }
+        until { home.lines == listOf("Grace") }
         assertTrue(!home.action(strike("Ada"), "lines").underway && home.lines == listOf("Grace"))
     }
 
@@ -550,8 +620,9 @@ class PressTest {
     @Test fun `another application is opened, so what waits for the one before is not sent, and not in the way`() = onMain {
         val phone = Phone(this); val (home) = phone.shows(); val letters = home.panel("letters")
         phone.host.held = setOf("lines")
-        val first = home.action(sign).press(ada); val second = letters.action(letter("A")).press()
+        val first = home.action(sign).press(ada)
         until { phone.host.changes.size == 1 }
+        val second = letters.action(letter("A")).press()
         phone.host.held = setOf("lines", "kiosk")
         phone.app.begin(Phone.site(kind = "kiosk"))
         assertEquals(listOf(Outcome.Unreachable(), Outcome.Unreachable()), listOf(first, second).awaitAll())

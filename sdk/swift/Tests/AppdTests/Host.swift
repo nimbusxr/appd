@@ -10,6 +10,10 @@ import Foundation
         var has: [String] { URLComponents(string: path)?.queryItems?.first { $0.name == "have" }?.value?.split(separator: "|").map(String.init) ?? [] }
     }
     enum Fault { case silent, silentOnceDone, cut, stranger(Int), again, offline, broken }
+    /// What was asked for together, each time: what each of these was, as if it had come by itself, and what came with all of them. An
+    /// older host knows nothing of it. And how many of them are done before it says how far it is.
+    private(set) var lists: [(all: [Asked], then: String?)] = []
+    var older = false, most = 32
 
     // What is in the book, and what was asked for.
     var lines: [String] = [], letters = "", ink: [String] = []
@@ -74,6 +78,7 @@ import Foundation
         if url.hasSuffix("/here/leave") { left += 1 }
         if url == "http://host/_edge/nodes/here" { wasAsked += 1 }
         if url.hasPrefix("http://host/_edge/nodes/here") { return reply(200, told(String(url.dropFirst("http://host/_edge/nodes/here".count))), [:], request) }
+        if url == "http://host/library/_together" { return try await several(JSON(data: request.httpBody ?? Data()), request) }
         let path = String(url.dropFirst("http://host/library/main/".count)), at = String(path.split(separator: "?")[0])
         let asks = Asked(method: request.httpMethod!, path: path, body: request.httpBody.map(JSON.init(data:)) ?? .null, key: header("idempotency-key") ?? "", then: header("x-then"), watch: header("x-watch"), session: header("authorization").map { String($0.dropFirst(7)) })
         asked.append(asks)
@@ -95,6 +100,31 @@ import Foundation
         if node { return keep(asks, request) }
         let (status, said) = change(asks)
         return joined(status, said, [:], request)
+    }
+
+    private func several(_ said: JSON, _ request: URLRequest) async throws -> (JSON, HTTPURLResponse) {
+        let header = { (name: String) in request.value(forHTTPHeaderField: name) }
+        let all = said["asks"].list.map { Asked(method: $0["method"].text, path: String($0["path"].text.dropFirst()), body: JSON(data: Data($0["body"].text.utf8)), key: $0["key"].text, then: nil, watch: header("x-watch"), session: header("authorization")) }
+        lists.append((all, header("x-then")))
+        if older { return reply(404, ["error": ["code": "NO_ROUTE"]], [:], request) }
+        while all.contains(where: { held.contains($0.path) || waits($0) }) { try await Task.sleep(for: .milliseconds(1)) }
+        let fault = faults.isEmpty ? nil : faults.removeFirst()
+        if case .silentOnceDone? = fault { for one in all { _ = change(one) }; throw URLError(.networkConnectionLost) }
+        if case .offline? = fault {} else if let answer = try wrong(fault, request) { return answer }
+        var answers: [JSON] = []
+        for one in all.prefix(most) {
+            asked.append(one)
+            let (body, http): (JSON, HTTPURLResponse)
+            if case .offline? = fault, answers.count == 1 { (body, http) = try wrong(fault, request)! } else if node { (body, http) = keep(one, URLRequest(url: request.url!)) } else {
+                let (status, said) = change(one)
+                (body, http) = reply(status, said, [:], request)
+            }
+            var headers: [String: JSON] = [:]
+            for name in ["x-appd-pending", "x-appd-offline"] { headers[name] = http.value(forHTTPHeaderField: name).map(JSON.string) }
+            answers.append(["status": .number(Double(http.statusCode)), "headers": .object(headers), "answer": body])
+            if http.statusCode == 503 { break }
+        }
+        return reply(200, ["answers": .array(answers), "then": header("x-then").map { view($0) } ?? .null], node ? ["x-appd-offline": "true"] : [:], request)
     }
 
     private func wrong(_ fault: Fault?, _ request: URLRequest) throws -> (JSON, HTTPURLResponse)? {

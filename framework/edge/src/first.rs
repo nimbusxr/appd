@@ -572,7 +572,7 @@ impl Node {
             Err(refused) if node.is_none() && refused.status == 403 => return away("this node does not know that one, and cannot reach the origin"),
             Err(refused) => return refused.into(),
         };
-        let _alone = self.alone(&id);
+        let _alone = self.alone(std::slice::from_ref(&id));
         let waiting = || Response::json(202, &json!({ "pending": true, "id": id })).with("x-appd-replay", "waiting");
         if let Some(q) = self.db.lock().request(&id) {
             // Both may have done it, neither knowing of the other: one count of it stands.

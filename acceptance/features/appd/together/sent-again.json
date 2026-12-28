@@ -1,0 +1,58 @@
+{
+  "first": {
+    "method": "POST",
+    "path": "/together-again/_together",
+    "until": "answers.2.status=200",
+    "body": {
+      "scope": "main",
+      "asks": [
+        {
+          "key": "first",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"A\"}"
+        },
+        {
+          "key": "second",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"B\"}"
+        },
+        {
+          "key": "third",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"C\"}"
+        }
+      ]
+    }
+  },
+  "again": {
+    "method": "POST",
+    "path": "/together-again/_together",
+    "until": "answers.2.status=200",
+    "body": {
+      "scope": "main",
+      "asks": [
+        {
+          "key": "first",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"A\"}"
+        },
+        {
+          "key": "second",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"B\"}"
+        },
+        {
+          "key": "third",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"C\"}"
+        }
+      ]
+    }
+  }
+}

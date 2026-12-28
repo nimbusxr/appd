@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -22,6 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.Buffer
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
@@ -118,21 +121,26 @@ internal class Site(
 }
 
 /** An answer of appd's. */
-internal class Answer(reply: Reply, to: Request) {
-    val status = reply.status
-    /** Both are in one answer where both were asked for; where it did not come to that, there is only why. */
-    private val both = to.header("x-then") != null && reply.body.has("answer") && reply.body.has("then")
+internal class Answer private constructor(
+    val status: Int,
     /** What the component said, and the screen, where that was asked for too. */
-    val answer = if (both) reply.body["answer"] else reply.body
-    val then = if (both) reply.body["then"] else JsonNull
+    val answer: JsonElement, val then: JsonElement,
     /** This device gave it by itself, because the origin could not be reached. */
-    val alone = reply.headers["x-appd-offline"] == "true"
+    val alone: Boolean,
     /** This device has yet to tell the origin of it, under this name. */
-    val pending = reply.headers["x-appd-pending"]
+    val pending: String?,
+) {
+    /** Both are in one answer where both were asked for; where it did not come to that, there is only why. */
+    private constructor(reply: Reply, both: Boolean) : this(reply.status, if (both) reply.body["answer"] else reply.body, if (both) reply.body["then"] else JsonNull, reply.headers["x-appd-offline"] == "true", reply.headers["x-appd-pending"])
+    constructor(reply: Reply, to: Request) : this(reply, to.header("x-then") != null && reply.body.has("answer") && reply.body.has("then"))
+    /** One of several that were asked for together. */
+    constructor(one: JsonElement) : this(one["status"].number?.toInt() ?: 0, one["answer"], JsonNull, one["headers"]["x-appd-offline"].text == "true", one["headers"]["x-appd-pending"].text.ifEmpty { null })
 
     val ok get() = status in 200..299
     /** A node keeps it, and it is not done yet. */
     val kept get() = status == 202 && answer["pending"].isTrue
+    /** This device cannot do it alone, and does not keep it. */
+    val away get() = status == 503 && answer["error"]["code"].text == "OFFLINE"
 }
 
 /**
@@ -153,15 +161,45 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
     /** What only looks: it never waits for a turn. */
     val looking = mutableListOf<Press>()
     var working = false
+    /** Nobody there takes several in one request: they are sent one by one, until the app is opened again. */
+    var apart = false
+
+    /**
+     * What goes out now: the first, whose turn it is, and what was pressed after it, up to something that goes by itself or was pressed
+     * on another screen.
+     */
+    fun joined(): List<Press> {
+        val first = line.firstOrNull() ?: return emptyList()
+        val may = { one: Press -> !one.alone && !one.action["aside"].isTrue && !one.action.has("session") && one.screen === first.screen }
+        if (apart || !may(first)) return listOf(first)
+        var much = 0
+        return line.take(MOST).takeWhile { one ->
+            much += (one.body?.written()?.length ?: 0) + one.action["path"].text.length
+            one === first || may(one) && much <= MUCH
+        }
+    }
+
+    /** These in one request, each as it would be sent by itself. */
+    fun together(all: List<Request>, then: String?, watch: String?, presented: String?): Request? {
+        val base = site.base.toHttpUrlOrNull()?.toString() ?: return null; val scope = base.trimEnd('/').substringAfterLast('/')
+        val asks = all.map { one ->
+            // (Letter for letter what it would be by itself: a change is known again by that.)
+            val body = one.body?.let { body -> Buffer().also(body::writeTo).readUtf8() }?.ifEmpty { null }
+            jsonOf(mapOf("key" to one.header("idempotency-key"), "method" to one.method, "path" to "/" + one.url.toString().removePrefix(base)) + if (body == null) emptyMap() else mapOf("body" to body))
+        }
+        return request("POST", (base.trimEnd('/').removeSuffix(scope) + "_together").toHttpUrlOrNull(), jsonOf(mapOf("scope" to scope, "asks" to asks)), then, watch, presented, null)
+    }
 
     /** Whether it still counts: not where somebody signed out meanwhile, or another application was opened. */
     fun has(press: Press) = line.firstOrNull() === press || press in aside || press in looking
     fun over(press: Press) { line -= press; aside -= press; looking -= press }
 
     /** One request, as it is sent; null where a component did not say which. `then`: the address of a screen to have in the same answer. */
-    fun request(method: String, path: String, body: JsonElement? = null, then: String? = null, watch: String? = null, presented: String? = null, key: String? = null): Request? {
+    fun request(method: String, path: String, body: JsonElement? = null, then: String? = null, watch: String? = null, presented: String? = null, key: String? = null): Request? =
+        request(method, (site.base + path).toHttpUrlOrNull(), body, then, watch, presented, key)
+    private fun request(method: String, address: HttpUrl?, body: JsonElement?, then: String?, watch: String?, presented: String?, key: String?): Request? {
         if (method.isEmpty()) return null
-        val request = Request.Builder().url((site.base + path).toHttpUrlOrNull() ?: return null)
+        val request = Request.Builder().url(address ?: return null)
         // A place may come out of a link that anybody wrote: what cannot be sent there is left out.
         fun say(name: String, value: String?) { if (value != null && value.all { it in ' '..'~' }) request.header(name, value) }
         if (site.node != null) Node.say(request)
@@ -219,44 +257,62 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
         }
     }
 
-    private companion object { val JSON = "application/json".toMediaType() }
+    private companion object {
+        val JSON = "application/json".toMediaType()
+        /** So much goes in one request: this many presses, and this many characters (four times that is what appd takes in, and text may grow on its way). */
+        const val MOST = 32
+        const val MUCH = 1_000_000
+    }
 }
 
 /**
- * The key of the last change that was asked for at each address, while it has no answer. The same thing asked for again is still
- * that one change, unless something else was asked for there since; also when the app was closed in between: so a key is written
- * down before it is sent.
+ * The key of the last change that was asked for at each address, while it has no answer: of several, where they went in one request,
+ * for nobody knows of any of them whether it was done. The same thing asked for again is still that one change, unless something
+ * else was asked for there since; also when the app was closed in between: so a key is written down before it is sent.
  */
 internal class Keys(shell: String, private val device: Device) {
     /** `what`: which change it is. */
     private class Held(val what: String, val key: String, val at: Long, val written: Boolean)
     private val place = "unanswered:$shell"
     /** By their addresses. That and what each is are fingerprints, because what was sent is nobody's business but the application's. */
-    private val held = (json(device[place] ?: "") as? JsonObject).orEmpty().mapValuesTo(mutableMapOf()) { (_, it) -> Held(it["what"].text, it["key"].text, it["at"].number?.toLong() ?: 0, true) }
+    private val held = (json(device[place] ?: "") as? JsonObject).orEmpty().mapValuesTo(mutableMapOf()) { (_, all) ->
+        // (One, and no list, is how it was written down before several could go in one request.)
+        (if (all is JsonObject) listOf(all) else all.list).map { Held(it["what"].text, it["key"].text, it["at"].number?.toLong() ?: 0, true) }
+    }
 
-    /** The key of the change that this is. `each`: it is another one each time. `write`: also for after a restart. */
-    suspend fun give(method: String, path: String, session: String, body: JsonElement?, each: Boolean, write: Boolean): String {
+    /**
+     * The key of the change that this is. `each`: it is another one each time. `write`: also for after a restart. `others`: those of
+     * what waits with it, which are other changes.
+     */
+    suspend fun give(method: String, path: String, session: String, body: JsonElement?, each: Boolean, write: Boolean, others: List<String> = emptyList()): String {
         val print = { said: String -> MessageDigest.getInstance("SHA-256").digest(said.toByteArray()).joinToString("") { "%02x".format(it) } }
         val at = print(path); val what = if (each) "" else print(listOf(method, path, session, body?.written() ?: "").joinToString("\n"))
-        held.values.removeAll { it.at < System.currentTimeMillis() - 12.hours.inWholeMilliseconds }
-        val had = held[at]
-        if (had != null && !each && had.what == what) return had.key
+        val young = System.currentTimeMillis() - 12.hours.inWholeMilliseconds
+        held.values.removeAll { all -> all.all { it.at < young } }
+        val had = held[at].orEmpty()
+        if (!each) had.lastOrNull { it.what == what && it.key !in others && it.at >= young }?.let { return it.key }
         val one = Held(what, new(), System.currentTimeMillis(), write)
-        held[at] = one
-        if (write || had?.written == true) { save(); device.written() }
+        held[at] = had.filter { it.key in others } + one
+        if (write || had.any { it.written }) { save(); device.written() }
         return one.key
     }
 
-    /** The change with this key has an answer: asked for again, it is another. */
-    fun over(key: String) {
-        val (at, one) = held.entries.firstOrNull { it.value.key == key } ?: return
-        held -= at
-        if (one.written) save()
+    /**
+     * The change with this key has an answer: asked for again, it is another. `kept`: this device has it, and it is still that one.
+     * What was asked for before it at the same address is over either way.
+     */
+    fun over(key: String, kept: Boolean = false) {
+        val (at, all) = held.entries.firstOrNull { (_, all) -> all.any { it.key == key } } ?: return
+        val left = all.drop(all.indexOfFirst { it.key == key } + if (kept) 0 else 1)
+        if (left.size == all.size) return
+        if (left.isEmpty()) held -= at else held[at] = left
+        if (all.any { it.written }) save()
     }
     fun forget() { held.clear(); save() }
 
     private fun save() {
-        val all = held.filterValues { it.written }.mapValues { (_, it) -> JsonObject(mapOf("what" to JsonPrimitive(it.what), "key" to JsonPrimitive(it.key), "at" to JsonPrimitive(it.at))) }
+        val all = held.mapValues { (_, all) -> all.filter { it.written } }.filterValues { it.isNotEmpty() }
+            .mapValues { (_, all) -> JsonArray(all.map { JsonObject(mapOf("what" to JsonPrimitive(it.what), "key" to JsonPrimitive(it.key), "at" to JsonPrimitive(it.at))) }) }
         device[place] = if (all.isEmpty()) null else JsonObject(all).toString()
     }
 

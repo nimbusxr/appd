@@ -174,7 +174,11 @@ import Testing
     func cut(fault: Host.Fault) async {
         let phone = Phone(), (home, _) = await phone.shows()
         phone.host.faults = [fault]
-        let first = home.action(Host.sign).press(["name": "Ada"]), behind = home.action(Host.letter("A"), in: "letters").press()
+        phone.host.held = ["lines"]
+        let first = home.action(Host.sign).press(["name": "Ada"])
+        await until { phone.host.changes.count == 1 }
+        let behind = home.action(Host.letter("A"), in: "letters").press()
+        phone.host.held = []
         let outcome = await first.value
         if case .offline = fault { #expect(outcome == .unreachable(said: "This needs a connection")) } else { #expect(outcome == .unreachable(said: nil)) }
         #expect(await behind.value == .unreachable(said: nil))
@@ -220,7 +224,7 @@ import Testing
         let all = [sign.press(["name": "Ada"]), sign.press(["name": "Ada"]), home.action(Host.sign).press(["name": "Grace"])]
         let names = [await all[0].value, await all[1].value, await all[2].value].map { if case .done(let done) = $0 { done.answer["name"].text } else { "" } }
         #expect(names == ["Ada", "Ada", "Grace"] && phone.host.lines == ["Ada", "Grace"] && phone.host.changes.count == 2)
-        #expect(phone.host.changes[0].then == nil && phone.host.changes[1].then != nil && home.lines == ["Ada", "Grace"])
+        #expect(phone.host.lists.count == 1 && phone.host.lists[0].then != nil && home.lines == ["Ada", "Grace"])
     }
 
     @Test("whoever changes their mind and back has what they pressed last, also with no connection")
@@ -331,14 +335,77 @@ import Testing
         #expect(phone.host.given.count { $0.path.hasPrefix("found") } == 2 && home.action(Host.find).outcome == nil)
     }
 
-    @Test("ten quick presses happen in the order they were pressed in, and the screen comes with the last")
+    @Test("ten quick presses happen in their order: the first goes out at once, and the others together, with the screen")
     func quick() async {
-        let phone = Phone(), (home, _) = await phone.shows(), before = phone.host.asked.count
-        let all = "ABCABCABCA".map { home.action(Host.letter(String($0)), in: "letters").press() }
+        let phone = Phone(), (home, _) = await phone.shows(), before = phone.host.asked.count, press = { (letter: Character) in home.action(Host.letter(String(letter)), in: "letters").press() }
+        phone.host.held = ["letters"]
+        var all = [press("A")]
+        await until { phone.host.changes.count == 1 }
+        all += "BCABCABCA".map(press)
+        phone.host.held = []
         for one in all { #expect(await one.value.isDone) }
         #expect(phone.host.letters == "ABCABCABCA" && home.letters == "ABCABCABCA")
-        #expect(phone.host.changes.map { $0.then != nil } == Array(repeating: false, count: 9) + [true] && phone.host.asked.count == before + 10)
-        #expect(Set(phone.host.changes.map(\.key)).count == 10)
+        #expect(phone.host.lists.count == 1 && phone.host.lists[0].all.count == 9 && phone.host.lists[0].then != nil)
+        #expect(Set(phone.host.changes.map(\.key)).count == 10 && phone.host.asked.count == before + 10, "and nothing else was asked for")
+        #expect(!home.action(Host.letter("A"), in: "letters").underway)
+    }
+
+    @Test("one of several is refused: whoever pressed that hears so, and the others are done")
+    func oneRefused() async {
+        let phone = Phone(), (home, _) = await phone.shows(), sign = home.action(Host.sign)
+        let all = [sign.press(["name": "Ada"]), sign.press(["name": "A"]), sign.press(["name": "Grace"])]
+        #expect(await all[0].value.isDone)
+        #expect(await all[1].value.fields["name"] == "At least two letters")
+        #expect(await all[2].value.said == "Thank you, Grace")
+        #expect(phone.host.lists.count == 1 && phone.host.lines == ["Ada", "Grace"] && home.lines == ["Ada", "Grace"] && !home.action(Host.sign).underway)
+    }
+
+    @Test("what was not begun goes out in the next request, under the key it had")
+    func short() async {
+        let phone = Phone(), (home, _) = await phone.shows()
+        phone.host.most = 2
+        for one in "ABCDE".map({ home.action(Host.letter(String($0)), in: "letters").press() }) { #expect(await one.value.isDone) }
+        #expect(phone.host.letters == "ABCDE" && home.letters == "ABCDE" && phone.host.lists.map(\.all.count) == [5, 3])
+        #expect(phone.host.lists[1].all.map(\.key) == phone.host.lists[0].all.dropFirst(2).map(\.key) && Set(phone.host.changes.map(\.key)).count == 5)
+    }
+
+    @Test("an older host gets the same ones one by one, under the same keys, and never several again")
+    func older() async {
+        let phone = Phone(), (home, _) = await phone.shows()
+        phone.host.older = true
+        for _ in 0..<2 { for one in "ABC".map({ home.action(Host.letter(String($0)), in: "letters").press() }) { #expect(await one.value.isDone) } }
+        #expect(phone.host.letters == "ABCABC" && home.letters == "ABCABC" && phone.host.lists.count == 1)
+        #expect(phone.host.changes.prefix(3).map(\.key) == phone.host.lists[0].all.map(\.key) && phone.host.changes.map { $0.then != nil } == [false, false, true, false, false, true])
+    }
+
+    @Test("nobody answers several, though they were done: each pressed again is still that change")
+    func severalLost() async {
+        let phone = Phone(), (home, _) = await phone.shows(), names = ["Ada", "Grace"], sign = { home.action(Host.sign).press(["name": $0]) }
+        // The first time it is only the answer that is lost, and it is asked for again by itself.
+        phone.host.faults = [.silentOnceDone]
+        for one in names.map(sign) { #expect(await one.value.isDone) }
+        #expect(phone.host.lines == names && phone.host.lists.count == 2 && phone.host.lists[0].all.map(\.key) == phone.host.lists[1].all.map(\.key))
+        phone.host.faults = [.again, .cut]
+        for one in names.map(sign) { #expect(await one.value == .unreachable(said: nil)) }
+        phone.again()
+        let (after, _) = await phone.shows()
+        for one in names.map({ after.action(Host.sign).press(["name": $0]) }) { #expect(await one.value.isDone) }
+        #expect(phone.host.lines == names + names && phone.host.lists.last!.all.map(\.key) == phone.host.lists[2].all.map(\.key))
+        for one in names.map({ after.action(Host.sign).press(["name": $0]) }) { #expect(await one.value.isDone) }
+        #expect(phone.host.lines.count == 6, "they were answered: from now on they are others")
+    }
+
+    @Test("something cannot be done with no connection: what was pressed after it is not sent any more")
+    func severalCut() async {
+        let phone = Phone(), (home, _) = await phone.shows()
+        phone.host.faults = [.offline]
+        let all = "ABC".map { home.action(Host.letter(String($0)), in: "letters").press() }
+        #expect(await all[0].value.isDone)
+        #expect(await all[1].value == .unreachable(said: "This needs a connection"))
+        #expect(await all[2].value == .unreachable(said: nil))
+        #expect(phone.host.letters == "A")
+        await until { home.letters == "A" }
+        #expect(home.letters == "A")
     }
 
     @Test("what is being removed is under way until a screen without it is there")
@@ -346,13 +413,15 @@ import Testing
         let phone = Phone()
         phone.host.lines = ["Ada", "Grace"]
         let (home, _) = await phone.shows()
-        phone.host.held = ["letters"]
-        let gone = home.action(Host.strike("Ada"), in: "lines").press(), next = home.action(Host.letter("A"), in: "letters").press()
+        phone.host.waits = { $0.method == "GET" }
+        // (Something waits behind it, so no screen comes with its answer.)
+        let gone = home.action(Host.strike("Ada"), in: "lines").press()
+        home.action(Host.button("Write to all", "POST", "letters", ["letter": "A"], ["aside": true])).press()
         #expect(await gone.value.isDone)
         let now = home.action(Host.strike("Ada"), in: "lines")
         #expect(!now.sending && now.underway && home.lines == ["Ada", "Grace"])
-        phone.host.held = []
-        _ = await next.value
+        phone.host.waits = { _ in false }
+        await until { home.lines == ["Grace"] }
         #expect(!home.action(Host.strike("Ada"), in: "lines").underway && home.lines == ["Grace"])
     }
 
@@ -543,8 +612,9 @@ import Testing
     func opens() async {
         let phone = Phone(), (home, _) = await phone.shows()
         phone.host.held = ["lines"]
-        let first = home.action(Host.sign).press(["name": "Ada"]), second = home.action(Host.letter("A"), in: "letters").press()
+        let first = home.action(Host.sign).press(["name": "Ada"])
         await until { phone.host.changes.count == 1 }
+        let second = home.action(Host.letter("A"), in: "letters").press()
         phone.app.begin(Phone.site(false, kind: "kiosk"))
         #expect(await first.value == .unreachable(said: nil))
         #expect(await second.value == .unreachable(said: nil))

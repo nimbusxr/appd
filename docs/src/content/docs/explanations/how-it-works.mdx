@@ -63,6 +63,8 @@ What was done meanwhile is a proposal. When the connection is back, the device s
 
 Components decide what is on a screen too. They draw it out of building blocks, such as rows, text, pictures and fields, and send that as JSON. An app knows the blocks and nothing else: in a browser it makes elements of them, on an iPhone SwiftUI, on an Android phone Compose, in Flutter widgets, and in React Native the views of either phone. So a component can bring a screen or a part of one with it, and every app shows it without a new version. [Your first screens](/tutorials/screens/) builds one.
 
+What people press is done in the order they pressed it, and each press once. The first goes out at once. What somebody presses before its answer is there goes out together, in the next request, so over a slow network ten quick taps do not wait for ten answers. appd still does one after the other, and a component gets each as a request of its own. If one is refused, whoever pressed that button is told so, and the others are done. If an instance of appd dies in the middle, the app sends the same ones again, and none is done twice.
+
 ## What it is built on
 
 appd runs inside [workerd](https://github.com/cloudflare/workerd), an open-source server that Cloudflare publishes. It runs on your own machines, and needs none of Cloudflare's services and no account with them. A record is one of workerd's Durable Objects. On one machine, `appd serve` keeps everything in a folder. In production there are several machines, and an S3-compatible bucket of your own has what was stored and what was released. The engine and the rules are written in Rust, and a device runs the same ones.

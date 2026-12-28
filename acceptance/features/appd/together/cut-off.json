@@ -1,0 +1,35 @@
+{
+  "sent": {
+    "method": "POST",
+    "path": "/@together-off/together-off/_together",
+    "until": "answers.2.status=503",
+    "body": {
+      "scope": "main",
+      "asks": [
+        {
+          "key": "first",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"A\"}"
+        },
+        {
+          "key": "second",
+          "method": "POST",
+          "path": "/lines",
+          "body": "{\"name\":\"Emma\",\"says\":\"With no connection\"}"
+        },
+        {
+          "key": "third",
+          "method": "DELETE",
+          "path": "/lines/1"
+        },
+        {
+          "key": "fourth",
+          "method": "POST",
+          "path": "/letters",
+          "body": "{\"letter\":\"B\"}"
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # ADR 117: Whoever presses a button hears what came of it, and an SDK keeps nothing that a UI library keeps itself
 
-Status: accepted, changes ADR 84
+Status: accepted, changes ADR 84; what waits goes out together since ADR 141
 
 **In the context of** screens that appd components decide on, and that an app draws with any UI library it likes,
 **facing** that three quick taps could arrive as 1, 3, 2, that a button never learned what had come of it (there was one message for the whole screen, and
@@ -10,7 +10,7 @@ whole app; for refusals that name the parts of a request that are wrong; and for
 **and neglected** presses side by side that are put in order where they arrive, the state of a form in the SDK with a binding for each UI library, and types that
 whatever is pressed has to be described with,
 **to achieve** that an app is written the way its UI library is documented, and that what went wrong is said where it went wrong,
-**accepting** that a press waits until the one before it has an answer, however long that takes, unless its component says that nobody has to (`aside`),
+**accepting** that a press waits until the one before it has an answer, however long that takes, unless its component says that nobody has to (`aside`) (since ADR 141 all that waits goes out in one request, so that is two answers as a rule),
 **because** only a component knows what a change means and what is wrong with it, only a UI library knows how people type and go back on its platform, and all that
 is left between the two is to carry one to the other.
 
@@ -40,7 +40,7 @@ const { what, fields } = await lend.press({ book, reader });      // web; Swift 
 
 ### One after another
 
-`Presses` in `sdk/web/src/press.ts`. The next is sent when the one before has an answer. Only the last of those that wait asks for the new screen, in the same answer. Pressed twice in a row, it is one change. With something
+`Presses` in `sdk/web/src/press.ts`. The next is sent when the one before has an answer (all that wait by then in one request: ADR 141). Only the last of those that wait asks for the new screen, in the same answer. Pressed twice in a row, it is one change. With something
 else pressed at the same path in between it is not: small, large and small again has to end with small, with no connection too.
 
 Measured in a browser, with a button that adds a letter and is pressed ten times, once every 100 ms:
@@ -53,9 +53,7 @@ Measured in a browser, with a button that adds a letter and is pressed ten times
 
 One tap takes as long as it did. So nobody waits longer as long as an answer is there before the next tap. Where it is not, each tap adds the difference.
 
-**What was left out:** to send what waits together, in one request that the origin and every node take apart. Then nobody would wait for more than two answers: in the last row at most 300 ms by reckoning, and not 646. It changes what a request is
-for every host, for the sake of whoever taps ten times in a second while an answer takes 150 ms, on a button whose answer they have to see. It is worth it once people do that at work: something counted by tapping, over a
-slow line, with components that do not run on the device. (Where they do, an answer takes a few milliseconds.)
+**What was left out at first:** to send what waits together, in one request. It is in ADR 141, with what the last row takes since.
 
 **What the screen costs.** After a press every panel of the screen is run again, whichever of them it was for. In the iPhone simulator, with the components on the device, a calculator of three panels takes 1.5 ms for the press and 8 to 10 ms for its screen. Of
 sixteen presses at once only the last asks for the screen: all are done in 32 ms. That is less than one or two frames for each tap, so it stays as it is. (Two runs. A phone itself was not measured, and no screen with many panels.)

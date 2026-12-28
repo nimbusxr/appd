@@ -9,6 +9,7 @@
 //!   runtime   running components: WebAssembly in an interpreter, and the request path
 //!   node      a node: through the origin while it can be reached, by itself otherwise
 //!   first     asking another node before the origin, and being asked
+//!   together  several changes in one request
 //!   times     how long the answers took that a node gave by itself
 //!   present   showing who someone is to a node that cannot ask the origin, and being shown
 //!   front     what is asked of a node itself, by whoever looks after it
@@ -32,6 +33,7 @@ mod remembered;
 pub mod runtime;
 pub mod store;
 mod times;
+mod together;
 mod waits;
 
 #[cfg(not(target_arch = "wasm32"))]
