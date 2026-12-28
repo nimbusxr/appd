@@ -27,7 +27,7 @@ import { answer, became, json, misdirected, moving, notAStep, pack, packing, par
 import { beginsAfter, piece, shared } from "./builds.ts";
 import { DEVICE, deviceIn, deviceOf, fleetOf, holdsOf, onDevice } from "./conditions.ts";
 import { edge, VOUCH, vouched } from "./edge.ts";
-import { added, halfKnown, TIMED, UNNAMED } from "./changes.ts";
+import { added, halfKnown, TIMED, TRIED_MS, UNNAMED } from "./changes.ts";
 import type { Brought, Replayed, Said, Sent, Tally } from "./changes.ts";
 import type { Contacts } from "./ledger.ts";
 import { owed, undo } from "./outside.ts";
@@ -322,7 +322,7 @@ async function once(request: Request, env: Env, ctx: ExecutionContext, url: URL,
   // to carry it out itself.
   const promise = request.headers.get("x-appd-promise"), node = request.headers.get("x-appd-node");
   const promised = promise && node && key !== null ? ask({ op: "promisedHere", promise, node, scope, key, signature: request.headers.get("x-appd-signature") ?? "", enrolled: (await fleetOf(env, app)).nodes.get(node)?.scopes ?? null, now: Date.now() }) : null;
-  const changes = changesOf(env, app, named.id), begin = () => changes.begin(named.id, named.print, sent, null, promised && { ...promised, app });
+  const came = Date.now(), changes = changesOf(env, app, named.id), begin = () => changes.begin(named.id, named.print, sent, null, promised && { ...promised, app });
   let [known] = await Promise.all([begin(), promised && Object.keys(promised.numbers).length && ledgerOf(env, app).expects(named.id, { promised: { node: node!, numbers: promised.numbers } })]);
   // Another run of it may still be going on: most are over in a moment. And where what ran it died, this one may begin in as long.
   for (const asked = Date.now(); known.state === "running" && Date.now() - asked < HELD_MS; known = await begin()) await nap(150);
@@ -339,17 +339,18 @@ async function once(request: Request, env: Env, ctx: ExecutionContext, url: URL,
     // it is gone on with here. Where that does not help soon either, it will be finished.
     if (key !== null || !sent || !unfinished(response!)) return response!;
     if (known?.state === "run") { run = known.run; touched ||= !response!.headers.has(UNTOLD); }
-    if (Date.now() - began > GO_ON_MS || Number(response!.headers.get("retry-after")) > 1) {
+    const left = TRIED_MS - (Date.now() - came);
+    if (left <= 0 || Number(response!.headers.get("retry-after")) > 1) {
       // If in all that time it could not be told whose it is, nothing of it was done. It is not kept, to be done hours
       // later when nobody waits for it any more: whoever sent it can send it again.
       const dropped = !touched && (await changes.over(run).catch((e: unknown) => { if (away(e)) return null; throw e; })) === "this";
       return dropped ? response! : json({ taken: true, message: "this was taken on and is being finished: do not send it again. With an Idempotency-Key it can be asked for again" }, 202);
     }
-    await nap(wait);
+    // (Later than that nobody may try, or it is taken to be left, and finished by somebody who has no way to give this sender the answer.)
+    await nap(wait, left);
     known = await published(env, app).then(({ generation }) => changes.begin(named.id, named.print, null, { generation })).catch((e: unknown) => { if (away(e)) return null; throw e; });
   }
 }
-const GO_ON_MS = 8_000;
 /** How long whoever asks for a change again is kept, before they are told to come back: a little longer than an earlier run of it
  *  is left alone (framework/core/src/once.rs). */
 const HELD_MS = 1_500;

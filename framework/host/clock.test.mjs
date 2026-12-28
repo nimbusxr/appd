@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { clock, dice, load, stored, unlessCancelled } from "./test-object.mjs";
 
-const { Changes, Clock, changesOf } = await load(["changes.ts", "clock.ts", "runtime.ts"]);
+const { Changes, Clock, changesOf, TRIED_MS, UNNAMED } = await load(["changes.ts", "clock.ts", "runtime.ts"]);
 const SECOND = 1_000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, APP = "library";
 let time, objects, env, finished, undone, dies, ran;
 /** With this, `changesOf` says which list has a change. */
@@ -69,6 +69,27 @@ test("what somebody left is finished within half a minute, whether or not others
       for (let s = 0; s < 31; s++) { await passes(SECOND); if (others) await begins(`once:${name}${i}-${s}`); }
       assert.ok(finished.get(`once:${name}${i}`) - at <= 31 * SECOND, `${name}, ${i}: ${(finished.get(`once:${name}${i}`) - at) / SECOND} s`);
     }
+  }
+});
+
+test("what its sender is still trying to get done is finished by nobody else, and once they gave up it is finished within half a minute", async () => {
+  // Between two tries no run is under way. The clock comes round at once with the first change, and every 15 seconds after that.
+  for (const quiet of [0, 3 * HOUR]) for (let i = 0; i < 40; i++) {
+    await passes(i ? 977 : quiet);
+    const id = `${UNNAMED}${quiet}-${i}`, list = changesOf(env, APP, id), came = time.now;
+    let { state, run } = await list.begin(id, "", { app: APP, method: "POST", url: "http://here/library/main/loans", scope: "main", path: "/loans", headers: [], body: "{}" });
+    for (let wait = 200; ; wait *= 2) {
+      assert.equal(state, "run", `${id}, after ${time.now - came} ms`);
+      await passes(i % 4 * 100);
+      await list.ended(run, null);
+      const left = TRIED_MS - (time.now - came);
+      if (left <= 0) break;
+      // (The last of them may take its time to begin.)
+      await passes(wait < left ? wait : left + 5 * SECOND);
+      ({ state, run } = await list.begin(id, "", null, { generation: 1 }));
+    }
+    assert.ok(!finished.has(id));
+    if (i % 10 === 0) { await passes(came + 31 * SECOND - time.now); assert.ok(finished.has(id), id); }
   }
 });
 

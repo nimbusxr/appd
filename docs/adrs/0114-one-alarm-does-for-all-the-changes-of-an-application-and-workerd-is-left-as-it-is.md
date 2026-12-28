@@ -53,6 +53,8 @@ Where one host is all there is, nobody takes over sooner than it starts again: k
 - **Where**: `goesRound` and `looks` in `framework/host/src/clock.ts`; `leaves`, `look` and `wake` in `framework/host/src/changes.ts`.
 - **The round.** The clock asks each list whether something was changed there within half an hour, or is left, and tells it until when it goes on: an hour ahead, and once half of that is over it says so again. The list writes that down, and
   nothing else, so a round costs what one alarm costs. Where a list has something that was left, it finishes it at once.
+  What came without a key is tried for eight seconds while something cannot be reached, and it is not left before fifteen are over: otherwise the round would finish it
+  between two tries, and its sender would hear that it is done, and not what the component answered.
 - **Who relies on it.** A change begins at once if its list knows that the clock will still come by. If not, the list sets an alarm of its own, as before, and asks for a round. The clock goes at once, so all sixteen know a moment later.
 - **Whoever asks again** with the same key does not wait for the round: their asking goes on with it, a second after the last sign of the one that died (`framework/core/src/once.rs`). That is as it was.
 - **It ends** 60 to 90 minutes after the last change. Then the clock sleeps, but for what a component wants done every so often ([ADR 78](0078-a-component-says-what-of-it-is-run-every-so-often.md)). That is no reason for a round: nobody waits for it, and

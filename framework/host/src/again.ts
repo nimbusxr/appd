@@ -22,4 +22,5 @@ export const WORD: Record<Why, string> = { away: "moving", busy: "busy", crossed
 /** How long to wait before asking again: about this long, and never as long as the others who were refused in the
  *  same moment, or all of them would be back in the same moment too. */
 export const about = (ms: number): number => ms * (0.5 + Math.random());
-export const nap = (ms: number): Promise<void> => new Promise((on) => setTimeout(on, about(ms)));
+/** `most`: and never longer than this. */
+export const nap = (ms: number, most = Infinity): Promise<void> => new Promise((on) => setTimeout(on, Math.min(about(ms), most)));
