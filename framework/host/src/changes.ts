@@ -100,10 +100,9 @@ export interface Sent { app: string; method: string; url: string; scope: string;
  *  and between two tries no run is under way. */
 export const TRIED_MS = 8_000;
 /** When a request nobody has answered is taken to be left: its sender would have asked again, and if they are still here, they have
- *  long been told that it is being finished. So it is more than TRIED_MS, by as long as the last try may take to begin. */
+ *  long been told that it is being finished. So it is more than TRIED_MS, by as long as the last try may take to begin. (It counts from when
+ *  the request first came, too: where a run stopped, `began` is 0, and whoever sent it is about to try again.) */
 const LEFT_MS = TRIED_MS + 7_000;
-/** What was left. (Where a run stopped, another may begin at once, and `began` is 0: whoever sent it is about to try again.) Asks for the time before which it was. */
-const LEFT = "sent IS NOT NULL AND ended IS NULL AND MAX(began, IFNULL(first, 0)) < ?";
 /** For how long after the last change the clock goes on looking here, at least. */
 const LATELY_MS = 30 * 60_000;
 /** How much is kept of one: workerd's store takes 8 MB in one row. JSON always fits (framework/core/src/carries.rs). */
@@ -365,7 +364,7 @@ export class Changes extends DurableObject<Env> {
   look(until: number): boolean {
     const sql = this.ctx.storage.sql, now = Date.now();
     if (this.looked !== until) (this.ctx.storage as any).kv.put("looked", this.looked = until);
-    const left = sql.exec(`SELECT 1 FROM changes WHERE ${LEFT} UNION ALL SELECT 1 FROM undos WHERE tried < ? LIMIT 1`, now - LEFT_MS, now - LEFT_MS).toArray().length > 0;
+    const left = sql.exec("SELECT 1 FROM changes WHERE sent IS NOT NULL AND ended IS NULL AND MAX(began, IFNULL(first, 0)) < ? UNION ALL SELECT 1 FROM undos WHERE tried < ? LIMIT 1", now - LEFT_MS, now - LEFT_MS).toArray().length > 0;
     if (left) this.wake(now);
     return left || sql.exec("SELECT 1 FROM changes WHERE at > ? AND id NOT LIKE ? LIMIT 1", now - LATELY_MS, `${TIMED}%`).toArray().length > 0;
   }
@@ -537,7 +536,7 @@ export class Changes extends DurableObject<Env> {
    *  left, see to those whose day is over: every hour, until there are none. */
   async alarm(): Promise<void> {
     const sql = this.ctx.storage.sql, kv = (this.ctx.storage as any).kv, finisher = (this.ctx as any).exports.Finisher({ props: {} });
-    const left = sql.exec(`SELECT id, print, first, sent FROM changes WHERE ${LEFT} ORDER BY at LIMIT 20`, Date.now() - LEFT_MS).toArray() as any[];
+    const left = sql.exec("SELECT id, print, first, sent FROM changes WHERE sent IS NOT NULL AND ended IS NULL AND MAX(began, IFNULL(first, 0)) < ? ORDER BY at LIMIT 20", Date.now() - LEFT_MS).toArray() as any[];
     await Promise.all(left.map(async ({ id, print, first, sent }) => {
       const request = JSON.parse(sent) as Sent, within = await published(this.env, request.app).catch(() => null);
       const known = this.begin(id, print, null, within && { generation: within.generation });
