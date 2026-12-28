@@ -317,6 +317,7 @@ Feature: A small Kubernetes, made of components
       | spec.containers | [{ "name": "hello", "image": "hello:1" }]          |
     And the 4th ordered request is executed
     And the helper command is run with 'until /k8s-silent/cluster/apis/discovery.k8s.io/v1/namespaces/default/endpointslices items.0.endpoints.0.conditions.ready=true items.0.endpoints.1.conditions.ready=true'
+    And the helper command is run with 'until /k8s-silent/cluster/api/v1/nodes/hollow-2 metadata.name=hollow-2'
     And a 5th ordered DELETE request to /_admin/apps/k8s-silent/scopes/cluster/components/hollow-2
     And a 6th ordered GET request to /k8s-silent/cluster/api/v1/nodes
     And a 7th ordered GET request to /k8s-silent/cluster/api/v1/namespaces/default/pods/second
