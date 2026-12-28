@@ -24,13 +24,13 @@ impl Node {
             TogetherRead { list: Some(list), .. } => list,
             TogetherRead { refused, .. } => return refused.map_or_else(|| Response::error(400, "BAD_LIST", "this is no list of changes"), Response::from),
         };
-        self.all_at_once(incoming, &list).unwrap_or_else(|| self.one_by_one(incoming, &list))
+        self.all_at_once(incoming, &list).unwrap_or_else(|unheard| self.one_by_one(incoming, &list, unheard))
     }
 
-    /// Have the origin do them. None: it cannot be asked, or did not answer, or it is not for it to say first; then nobody here takes it for
-    /// known that any of them was done, or was not.
-    fn all_at_once(&self, incoming: &Incoming, list: &Together) -> Option<Response> {
-        let (began, own, session, scope) = (Instant::now(), !self.config.enrolled(), incoming.session(), data::part(&list.scope)?);
+    /// Have the origin do them. An error: it cannot be asked, or it is not for it to say first; or, and then this is true, it was asked and did not
+    /// answer. Then nobody here takes it for known that any of them was done, or was not.
+    fn all_at_once(&self, incoming: &Incoming, list: &Together) -> Result<Response, bool> {
+        let (began, own, session, scope) = (Instant::now(), !self.config.enrolled(), incoming.session(), data::part(&list.scope).ok_or(false)?);
         self.tell_first(true);
         let ids: Vec<String> = list.asks.iter().filter_map(|one| Some(once::once(&scope, &token_of(&session), &one.key, "", "", "")?.id)).collect();
         // (Whoever sends them again while they are being done waits, as with one: what became of them is one thing.)
@@ -38,13 +38,13 @@ impl Node {
         // What the device of somebody who is there showed is good for one request, which has to be looked at.
         let shown = incoming.header("x-appd-presented").is_some_and(|said| !said.is_empty());
         if shown || !self.online() || !self.first.read().unwrap().is_empty() || ids.len() < list.asks.len() {
-            return None;
+            return Err(false);
         }
         {
             let db = self.db.lock();
             // The origin has yet to hear of what was done here before these. And one of them may have been done here already.
             if db.ahead(own) || ids.iter().any(|id| db.said(id).is_some()) {
-                return None;
+                return Err(false);
             }
         }
         // As with one: an enrolled node says what each is to be given, should it have to do it itself after all.
@@ -83,15 +83,15 @@ impl Node {
                 self.took(&db, id, &promised[n], &took);
             }
         }
-        answer.ok()
+        answer.map_err(|_| true)
     }
 
-    fn one_by_one(&self, incoming: &Incoming, list: &Together) -> Response {
+    fn one_by_one(&self, incoming: &Incoming, list: &Together, unheard: bool) -> Response {
         let (began, app) = (Instant::now(), incoming.path.split('/').nth(1).unwrap_or_default());
         let headers: Vec<(String, String)> = incoming.headers.iter().filter(|(name, _)| !ITS_OWN.contains(&name.to_ascii_lowercase().as_str())).cloned().collect();
         let asks = |method: &str, path: &str, more: Vec<(String, String)>, body: Vec<u8>| {
             let (path, query) = path.split_once('?').unwrap_or((path, ""));
-            self.answer(&Incoming { method: method.into(), path: format!("/{app}/{}{path}", list.scope), query: query.into(), headers: headers.iter().cloned().chain(more).collect(), body }, None)
+            self.answer_after(&Incoming { method: method.into(), path: format!("/{app}/{}{path}", list.scope), query: query.into(), headers: headers.iter().cloned().chain(more).collect(), body }, None, unheard)
         };
         let (mut answers, mut alone, mut then) = (Vec::new(), false, incoming.header("x-then"));
         for one in &list.asks {

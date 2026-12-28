@@ -58,5 +58,17 @@
     "listen": "0.0.0.0:8809",
     "upstream": "host.docker.internal:8787",
     "enabled": true
+  },
+  {
+    "name": "who-slow",
+    "listen": "0.0.0.0:8807",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
+  },
+  {
+    "name": "who-slow-press",
+    "listen": "0.0.0.0:8810",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
   }
 ]

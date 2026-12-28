@@ -67,6 +67,7 @@ use appd_core::together::TOGETHER;
 use appd_core::{replay, sequence, tools};
 use appd_engine::Snapshot;
 use serde_json::{json, Value};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -849,8 +850,8 @@ impl Node {
     }
 
     /// Ask the origin who a session is, for later: again before its word runs out. (The first time it
-    /// comes with what somebody asked: see `through`.)
-    pub(crate) fn grant(&self, scope: &str, headers: &Value, within: Duration) -> Option<Grant> {
+    /// comes with what somebody asked: see `through`.) An error: it did not say, which is not that it is nobody's.
+    pub(crate) fn grant(&self, scope: &str, headers: &Value, within: Duration) -> Result<Option<Grant>, String> {
         let left = self.left.load(Ordering::SeqCst);
         let path = format!("/{}/_edge/grant/{scope}", self.config.app);
         let mut all = self.as_node(&path, "{}");
@@ -859,8 +860,11 @@ impl Node {
                 all.push((name.to_string(), value.to_string()));
             }
         }
-        let answer = self.ask("POST", &path, &all, b"{}", within.into()).ok().filter(|answer| answer.status == 200)?;
-        self.take_word(scope, headers, &answer.json(), left)
+        let answer = self.ask("POST", &path, &all, b"{}", within.into()).map_err(|lost| lost.why)?;
+        if answer.status >= 500 {
+            return Err(format!("the origin could not say whose session it is (HTTP {})", answer.status));
+        }
+        Ok(if answer.status == 200 { self.take_word(scope, headers, &answer.json(), left) } else { None })
     }
 
     /// The origin's word on who a session is, checked and kept. `left`: how often somebody had left when
@@ -892,9 +896,10 @@ impl Node {
     /// Who a request is from, without asking the origin: its signed word if this node has it
     /// and it has not run out; else the scope's identity component, if it is embedded here; else
     /// nobody, in a scope taken to be closed unless the origin has said otherwise.
-    /// `on`: it is asked at another node, which was given the origin's word itself.
+    /// `on`: it is asked at another node, which was given the origin's word itself. `unheard`: the origin was just asked with
+    /// this, and did not answer. It may know whose session it is, where nobody here does.
     /// An error: it cannot be told right now, which is not that it is nobody. It is what whoever asked is answered.
-    pub(crate) fn signed_in(&self, exec: &Arc<Exec>, scope: &str, headers: &Value, on: Option<&Asker>) -> Result<Asking, Box<Response>> {
+    pub(crate) fn signed_in(&self, exec: &Arc<Exec>, scope: &str, headers: &Value, on: Option<&Asker>, unheard: bool) -> Result<Asking, Box<Response>> {
         if exec.identity(scope).is_none() {
             return Ok(data::stated(headers["x-subject"].as_str()));
         }
@@ -906,7 +911,7 @@ impl Node {
         if let Some(grant) = on.and_then(|on| on.grant.clone()).or(granted) {
             return Ok(Asking { subject: grant.subject, closed: grant.closed, ..Asking::default() });
         }
-        let who = exec.resolve(scope, &token).unwrap_or(Asking { subject: None, closed, ..Asking::default() });
+        let who = exec.resolve(scope, &token).unwrap_or(Asking { subject: None, closed, untold: unheard && !token.is_empty(), ..Asking::default() });
         if who.untold { Err(Box::new(data::ask_again().into())) } else { Ok(who) }
     }
 
@@ -915,8 +920,8 @@ impl Node {
     /// without the origin, the origin's last signed word counts for as long as it lasts. Which
     /// are asked, and in which order, is the core's to say (framework/core/src/conditions.rs). And so is what is
     /// done for somebody who cannot be told right now (`route`, `held`).
-    pub(crate) fn asking_on(&self, exec: &Arc<Exec>, scope: &str, headers: &Value, on: Option<&Asker>) -> Asking {
-        let Ok(who) = self.signed_in(exec, scope, headers, on) else { return Asking { closed: true, untold: true, ..Asking::default() } };
+    pub(crate) fn asking_on(&self, exec: &Arc<Exec>, scope: &str, headers: &Value, on: Option<&Asker>, unheard: bool) -> Asking {
+        let Ok(who) = self.signed_in(exec, scope, headers, on, unheard) else { return Asking { closed: true, untold: true, ..Asking::default() } };
         if who.refused.is_some() {
             return who;
         }
@@ -966,7 +971,7 @@ impl Node {
     pub(crate) fn begins(&self, asked: &Incoming) -> Result<u32, Response> {
         let (exec, session) = (self.exec.read().unwrap().clone(), asked.session());
         let scope = asked.path.split('/').nth(2).and_then(data::part).unwrap_or_default();
-        let subject = exec.as_ref().and_then(|exec| self.signed_in(exec, &scope, &session, None).ok()?.subject);
+        let subject = exec.as_ref().and_then(|exec| self.signed_in(exec, &scope, &session, None, false).ok()?.subject);
         // (Whoever asks here is on this machine: an address says nothing of who that is.)
         let Follower { whose, room } = follower(exec.map(|exec| exec.snapshot().follows).unwrap_or_default(), subject.as_deref(), &token_of(&session), "");
         let mut open = self.following.lock().unwrap();
@@ -983,6 +988,10 @@ impl Node {
     }
     /// The same. `on`: it is asked at another node, which asks this one.
     pub(crate) fn answer(&self, incoming: &Incoming, on: Option<&Asker>) -> Response {
+        self.answer_after(incoming, on, false)
+    }
+    /// The same. `unheard`: the origin was just asked with this already, and did not answer.
+    pub(crate) fn answer_after(&self, incoming: &Incoming, on: Option<&Asker>, unheard: bool) -> Response {
         let began = Instant::now();
         // What the origin would not take in, it is not told of afterwards either.
         let may = carries(&incoming.path);
@@ -1049,12 +1058,14 @@ impl Node {
         // answer, not on the change): that is one change. Whoever asks second waits, and hears
         // what became of the first.
         let _alone = self.alone(named.as_slice());
+        // The origin was asked with this request, and did not answer.
+        let unheard = Cell::new(unheard);
         // A request that changes something may name a path to read afterwards: both at once.
         let with_then = |first: Response, shows: Option<&Shows>| -> Response {
             let Some(then) = incoming.header("x-then").filter(|_| changes) else { return first };
             let (path, query) = then.split_once('?').unwrap_or((then, ""));
             let (mut served, began): (Served, _) = (None, Instant::now());
-            let second = self.here("GET", &scope, &format!("/{}", path.trim_start_matches('/')), query, &session, Forms { sent: None, ..incoming.forms() }, "", false, None, shows, None, None, on, &mut served);
+            let second = self.here("GET", &scope, &format!("/{}", path.trim_start_matches('/')), query, &session, Forms { sent: None, ..incoming.forms() }, "", false, None, shows, None, None, on, unheard.get(), &mut served);
             self.measured(served, second.status, began);
             let parsed = |r: &Response| serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null);
             let mut both = Response::json(first.status, &json!({ "status": first.status, "answer": parsed(&first), "then": if second.status < 400 { parsed(&second) } else { Value::Null } }));
@@ -1087,7 +1098,7 @@ impl Node {
             if shows.is_some() {
                 *shows = shown()?;
             }
-            Ok(self.here(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &String::from_utf8_lossy(&incoming.body), true, None, shows.as_ref(), named.as_deref().map(|id| (id, theirs.as_deref())), promised.clone(), on, &mut served))
+            Ok(self.here(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &String::from_utf8_lossy(&incoming.body), true, None, shows.as_ref(), named.as_deref().map(|id| (id, theirs.as_deref())), promised.clone(), on, unheard.get(), &mut served))
         };
         let passed = |response: &Response| changes && response.status >= 400 && response.status != 401 && named.as_ref().is_some_and(|id| self.db.lock().was_passed(id));
         // The origin is back, and has not been told yet of everything this node did without it:
@@ -1116,6 +1127,7 @@ impl Node {
                 done(&shows, &response, if incoming.header("x-then").is_some() { &said["answer"] } else { &said }, waits.as_deref().unwrap_or(""), waits.is_none());
                 return response;
             }
+            unheard.set(true);
         }
         let left = self.left.load(Ordering::SeqCst);
         let first = match first.or(kept).map_or_else(|| run(&mut shows), Ok) {
@@ -1154,7 +1166,7 @@ impl Node {
         let noted = self.db.lock().sessions().iter().any(|(s, had)| s == scope && had == session);
         if !noted {
             let Some(exec) = self.exec.read().unwrap().clone() else { return };
-            if !self.signed_in(&exec, scope, session, None).is_ok_and(|who| who.subject.is_some()) {
+            if !self.signed_in(&exec, scope, session, None, false).is_ok_and(|who| who.subject.is_some()) {
                 return;
             }
             self.db.lock().note_session(scope, session, now_ms());
@@ -1325,9 +1337,9 @@ impl Node {
 
     /// Answer a request here, with what this node has. `served` is told which component did, if
     /// one was run: what is only kept for the origin to decide has not been answered. `named`: the id of a change, and the
-    /// key it was sent with.
+    /// key it was sent with. `unheard`: as for `signed_in`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn here(&self, method: &str, scope: &str, path: &str, query: &str, session: &Value, forms: Forms, body: &str, keep: bool, given: Option<Inputs>, shows: Option<&Shows>, named: Option<(&str, Option<&str>)>, promised: Option<Promised>, on: Option<&Asker>, served: &mut Served) -> Response {
+    pub(crate) fn here(&self, method: &str, scope: &str, path: &str, query: &str, session: &Value, forms: Forms, body: &str, keep: bool, given: Option<Inputs>, shows: Option<&Shows>, named: Option<(&str, Option<&str>)>, promised: Option<Promised>, on: Option<&Asker>, unheard: bool, served: &mut Served) -> Response {
         let offline = |message: String| Response::error(503, "OFFLINE", message).with("x-appd-offline", "true");
         if let Some(refused) = self.shut() {
             return refused;
@@ -1336,7 +1348,7 @@ impl Node {
             return offline("this node cannot reach the origin, and has not yet been given anything to run".into());
         };
         exec.begin();
-        let asking = self.asking_on(&exec, scope, session, on);
+        let asking = self.asking_on(&exec, scope, session, on, unheard);
         let subject = asking.subject.clone();
         let changes = !looks(method);
         let queued = |mode: &str| Queued {
@@ -1735,7 +1747,7 @@ impl Node {
             for (scope, path) in exec.ahead() {
                 let nobody = json!({});
                 let headers = sessions.iter().find(|(s, _)| s == &scope).map(|(_, h)| h).unwrap_or(&nobody);
-                let subject = self.signed_in(&exec, &scope, headers, None).ok().and_then(|who| who.subject);
+                let subject = self.signed_in(&exec, &scope, headers, None, false).ok().and_then(|who| who.subject);
                 let path = match (path.contains(":subject"), subject) {
                     (false, _) => path,
                     (true, Some(subject)) => path.replace(":subject", &subject),
@@ -1833,7 +1845,7 @@ impl Node {
                 // With the clock readings and ids it had the first time: what it made then
                 // (a session's token, say) is what it makes now.
                 let on = q.via.as_ref().and_then(|via| serde_json::from_value(via["node"].clone()).ok()).map(|node| Asker { node, grant: None, promised: None, via: Value::Null, followed: Vec::new() });
-                let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, false, serde_json::from_str(&q.inputs).ok(), self.showed_for(&q).as_ref(), None, None, on.as_ref(), &mut None);
+                let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, false, serde_json::from_str(&q.inputs).ok(), self.showed_for(&q).as_ref(), None, None, on.as_ref(), false, &mut None);
                 let exec = self.exec.read().unwrap().clone();
                 if let Some(exec) = exec {
                     self.db.lock().touched(&q, exec.touched());
@@ -2177,7 +2189,7 @@ impl Node {
             if self.goes_on().is_err() {
                 return;
             }
-            self.grant(scope, headers, WAITS);
+            let _ = self.grant(scope, headers, WAITS);
         }
     }
 
@@ -2296,7 +2308,7 @@ impl Node {
                 continue;
             }
             let _one = self.serial.take();
-            let said = self.here("POST", &due.scope, &due.path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, &mut None);
+            let said = self.here("POST", &due.scope, &due.path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None);
             // (One that is not embedded here says it cannot be done without the origin.)
             if said.status >= 500 && said.status != 503 {
                 crate::os::say(&format!("[{}{}] {} {}", due.scope, due.path, said.status, said.text()));
@@ -2319,7 +2331,7 @@ impl Node {
                 self.db.lock().owe(&name, None);
                 continue;
             };
-            let said = self.here("POST", scope, &path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, &mut None);
+            let said = self.here("POST", scope, &path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None);
             self.failed(Some(&name), &said);
             if said.status >= 400 && said.status != 503 {
                 crate::os::say(&format!("[{name}] what is run after it was changed: {} {}", said.status, said.text()));
@@ -2383,7 +2395,7 @@ impl Node {
         if tools::assistants(&token_of(session)) {
             return Err(Box::new(Response::error(403, "NOT_FOR_ASSISTANTS", "what somebody did on this device is for the app they use, and for no assistant of theirs")));
         }
-        let who = self.signed_in(&exec, scope, session, None)?;
+        let who = self.signed_in(&exec, scope, session, None, false)?;
         let rows: Vec<Value> = self.db.lock().outbox(None).into_iter().filter(|q| q.scope == scope && replay::theirs(q.subject.as_deref(), &who)).map(|q| {
             let answer = became(&q, exec.secret(&q.scope, &q.method, q.path.split('?').next().unwrap_or("")));
             json!({ "id": q.id, "key": q.key, "madeAt": q.made_at, "method": q.method, "path": q.path, "state": q.state, "status": q.status, "reason": answer["error"]["message"], "answer": answer })
@@ -3036,6 +3048,46 @@ mod tests {
         *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", None, Default::default(), &node.key.public(), 1, nothing, node.db.clone(), None, false).unwrap()));
         node
     }
+    /// Somebody carries a session of which this node was never told whose it is, and the origin, which it takes to be there, says
+    /// nothing when it is asked. They may well be signed in: they are to ask again, whatever they asked for. Only once it is known
+    /// that nobody can be asked is it signing in that helps, for that can be done here.
+    #[test]
+    fn whose_session_the_origin_did_not_say_just_now_is_not_taken_for_nobodys() {
+        let people = json!({ "key": "main/people#1", "entry": "main/people", "scope": "main", "name": "people", "family": "main/people", "arm": "main/people", "seq": 1, "state": "active",
+            "artifact": { "name": "people", "version": "1.0.0", "digest": "people" }, "config": null, "view": {}, "provides": { "identity": { "entrypoint": "Identity" } }, "entities": {} });
+        let knows = |origin: &str, closed: bool| {
+            let node = node(origin, None);
+            let route = |method: &str, open: bool| json!({ "method": method, "path": "/books", "episode": "main/people#1", "entrypoint": "Books", "phase": "service", "open": open });
+            let snapshot = serde_json::from_value(json!({ "episodes": { "main/people#1": people }, "routes": { "main": [route("GET", !closed), route("POST", false)] }, "tables": {}, "splits": {} })).unwrap();
+            *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", None, Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap()));
+            node.db.lock().set_meta("closed:main", if closed { "true" } else { "false" });
+            node
+        };
+        let asks = |node: &Node, method: &str, path: &str, token: Option<&str>| {
+            // (Quick taps come in one request, with what each of them is.)
+            let (path, body) = if path == "both" { ("/app/_together".into(), json!({ "scope": "main", "asks": [{ "method": method, "path": "/books", "key": "one" }, { "method": method, "path": "/books", "key": "two" }] }).to_string()) } else { (format!("/app/main/{path}"), String::new()) };
+            let said = node.handle(&Incoming { method: method.into(), path, query: String::new(), headers: token.map(|token| ("authorization".to_string(), format!("Bearer {token}"))).into_iter().collect(), body: body.into_bytes() });
+            let after = said.headers.iter().any(|(name, value)| name == "retry-after" && value == "1");
+            (said.status, serde_json::from_slice::<Value>(&said.body).unwrap()["error"]["code"].as_str().unwrap_or("").to_string(), after)
+        };
+        let (again, nobody) = ((503, "ASK_AGAIN".to_string(), true), (401, "SIGN_IN".to_string(), false));
+        // Nobody listens there, and the node finds that out by asking.
+        for (method, path) in [("GET", "books"), ("POST", "books"), ("POST", "_present")] {
+            let node = knows("http://127.0.0.1:9", true);
+            assert_eq!(asks(&node, method, path, Some("ada")), again, "{method} {path}");
+            assert!(!node.online());
+            assert_eq!(asks(&node, method, path, Some("ada")), nobody, "{method} {path}, cut off");
+            assert_eq!(asks(&knows("http://127.0.0.1:9", true), method, path, None), nobody, "{method} {path}, with no session");
+        }
+        assert_eq!(asks(&knows("http://127.0.0.1:9", true), "POST", "both", Some("ada")), again, "quick taps");
+        // Where anybody is let in, they are not drawn a screen as if they were nobody.
+        assert_eq!(asks(&knows("http://127.0.0.1:9", false), "GET", "books", Some("ada")), again);
+        assert_eq!(asks(&knows("http://127.0.0.1:9", false), "GET", "books", None).1, "OFFLINE");
+        // What the origin does say holds, and that it cannot say it right now is no answer.
+        assert_eq!(asks(&knows(&answers(|_| (401, "x-appd: 1\r\n", "{}")), true), "POST", "_present", Some("ada")), nobody);
+        assert_eq!(asks(&knows(&answers(|_| (503, "x-appd: 1\r\nretry-after: 1\r\n", "{}")), true), "POST", "_present", Some("ada")), again);
+    }
+
     /// What a node does for as long as its program runs, until this is so; and how long that took.
     fn ticks_until(node: &Node, so: impl Fn() -> bool) -> Duration {
         let began = Instant::now();

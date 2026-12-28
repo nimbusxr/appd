@@ -17,10 +17,11 @@
 //! something this node was shown, or the whole of it. The node checks it, runs the request,
 //! keeps the presentation with the request in its outbox, and gives the person a slip: its
 //! own signed word on what it did, for their device to check and keep.
-use crate::node::{DEVICE_WAITS, Node};
+use crate::node::{token_of, DEVICE_WAITS, Node};
 use crate::runtime::{now_ms, Exec, Response};
 use crate::sign;
 use crate::store::{Offer, Queued, Seen};
+use appd_core::data;
 use appd_core::nodes::Enrolled;
 use appd_core::present::{self, Handed, Presentation, Purpose, Shown, Slip, Vouched, Withdrawn};
 use serde_json::{json, Value};
@@ -92,10 +93,14 @@ impl Node {
     fn passed(&self, scope: &str, session: &Value) -> Result<(String, Vouched), Box<Response>> {
         let token = self.granted_as(scope, session);
         let held = || self.db.lock().grant(scope, &token).filter(|g| g.expires > self.time());
-        let mut granted = held();
+        let (mut granted, mut unheard) = (held(), false);
         if granted.as_ref().is_none_or(|g| g.pass.is_none()) && self.online() {
-            self.grant(scope, session, DEVICE_WAITS);
+            unheard = self.grant(scope, session, DEVICE_WAITS).is_err();
             granted = held();
+        }
+        // (Whose session it is, the origin was asked just now, and did not say. They may well be signed in.)
+        if granted.is_none() && unheard && !token_of(session).is_empty() {
+            return Err(Box::new(data::ask_again().into()));
         }
         let Some(subject) = granted.as_ref().and_then(|g| g.subject.clone()) else {
             return Err(Box::new(Response::error(401, "SIGN_IN", "sign in first: only someone this device knows can show who they are")));
@@ -243,7 +248,7 @@ impl Node {
             return Err(refuse(Response::error(503, "OFFLINE", "this machine has not been given anything to run yet")));
         };
         // Who someone is, is for whoever signed in here: not for whoever picked the machine up.
-        if self.signed_in(&exec, scope, session, None)?.subject.is_none() {
+        if self.signed_in(&exec, scope, session, None, false)?.subject.is_none() {
             return Err(refuse(Response::error(401, "SIGN_IN", "sign in first")));
         }
         if !self.enrolment().is_some_and(|(_, me)| me.scopes.iter().any(|s| s == scope)) {
@@ -263,7 +268,7 @@ impl Node {
     /// What was shown here, and the slip to give for it once something was done.
     fn was_shown(&self, scope: &str, session: &Value, id: &str) -> Result<Response, Box<Response>> {
         let exec = self.exec.read().unwrap().clone();
-        let who = exec.map(|exec| self.signed_in(&exec, scope, session, None)).transpose()?;
+        let who = exec.map(|exec| self.signed_in(&exec, scope, session, None, false)).transpose()?;
         if who.is_none_or(|who| who.subject.is_none()) {
             return Err(Box::new(Response::error(401, "SIGN_IN", "sign in first")));
         }

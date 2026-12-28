@@ -41,7 +41,9 @@ that needs to know who is asking is told an id.
   sends it again, and with its key it is made once. (One without a key is first tried again here
   for some seconds, as where something cannot be reached.) One made with no connection is kept
   until it can be told whose it is. The page and the files of a web app come all the same: they
-  are nobody's in particular. It is the same on a device. A node does not take the origin for gone
+  are nobody's in particular. It is the same on a device. Nor has an origin that is there and says
+  nothing in time: a node that was not told whose session it is says ask again too, and that
+  signing in helps only once it knows that it is cut off. A node does not take the origin for gone
   because of it, or one session its component stumbles over would cut a whole building off. (The
   rule is `untold` in `framework/core/src/data.rs`. Until it was there such a person was taken for
   nobody: with more asked at once than one process can take, people who were signed in were told
