@@ -37,5 +37,8 @@
     "@react-native/metro-config": "0.89.1",
     "@react-native/typescript-config": "0.89.1",
     "@types/react": "^19.2.0"
+  },
+  "overrides": {
+    "css-select": "^7.0.0"
   }
 }
