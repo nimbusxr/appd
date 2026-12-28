@@ -97,7 +97,8 @@ const page = (key, a) => `<!DOCTYPE html><meta charset="utf-8"><title>Payments Â
 <h2>Requests</h2>
 <table><tr><th>Time</th><th>Request</th><th>Idempotency key</th><th>Result</th></tr>${a.log.map((l) => `<tr><td>${new Date(l.at).toISOString().slice(11, 19)}</td><td>POST /v1/${l.path}</td><td><code>${plain(l.name.slice(0, 13))}â€¦</code></td><td>${l.again ? "Asked before under this key: the same answer, nothing done" : l.status < 300 ? `Done (${l.status})` : l.status ? `Refused (${l.status})` : "No answer sent"}</td></tr>`).join("")}</table>`;
 
-createServer(async (q, r) => {
+// (A connection nobody uses stays longer than whoever asks keeps one, or a question could be lost that comes as it is closed.)
+createServer({ keepAliveTimeout: 120_000 }, async (q, r) => {
   const [, ...parts] = q.url.split("/"), slow = parts[0] === "slow" && !!parts.shift() && (/^\d+$/.test(parts[0]) ? Number(parts.shift()) : 1.2), [first, second] = parts;
   if (first === "_health") return say(r, 200, { ok: true });
   if (first === "books") return say(r, 200, account(decodeURIComponent(second)));

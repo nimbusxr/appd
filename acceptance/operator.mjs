@@ -26,7 +26,9 @@ function pass(req, res, to, headers, body) {
   if (body === undefined) req.pipe(on); else on.end(body);
 }
 
-createServer(async (req, res) => {
+// (A connection nobody uses stays longer than axx keeps one, which is 90 seconds. Closed by this side first, it could be in the moment
+// in which axx asks for the next thing on it, and that would be lost.)
+createServer({ keepAliveTimeout: 120_000 }, async (req, res) => {
   // Whether this is there, whatever the origin is and whether it is there yet.
   if (req.url === "/_operator") return res.end("ok");
   // appd says where it is by the address it was asked at: that is the applications' own.

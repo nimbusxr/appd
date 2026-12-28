@@ -33,6 +33,8 @@ services:
   models:
     <<: *to-origin
     image: ghcr.io/nimbusxr/axx-wiremock:0.8.2026120301
+    # A connection nobody uses stays longer than axx keeps one (90 seconds): what axx asks as it is being closed would be lost.
+    command: [--jetty-idle-timeout, "120000"]
     volumes: ["./models:/home/wiremock"]
     ports: ["127.0.0.1:8086:8080"]
     healthcheck: *soon
