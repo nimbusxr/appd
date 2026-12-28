@@ -36,6 +36,7 @@ jobs:
       rust: ${{ steps.needed.outputs.rust }}
       web: ${{ steps.needed.outputs.web }}
       apple: ${{ steps.needed.outputs.apple }}
+      acceptance: ${{ steps.needed.outputs.acceptance }}
     steps:
       # A pull request is checked out as if it were merged: it differs from its first parent by what it changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -164,10 +165,16 @@ jobs:
           persist-credentials: false
       - run: xcrun swift test --package-path sdk/swift
 
+  # The scenarios that need no phone and no cloud, against a host that is up.
+  acceptance:
+    needs: changes
+    if: needs.changes.outputs.acceptance == 'true'
+    uses: ./.github/workflows/acceptance.yml
+
   # What a pull request has to have passed. A job that it did not need counts as passed.
   ci-ok:
     if: always()
-    needs: [changes, hygiene, rust, web, docs, apple]
+    needs: [changes, hygiene, rust, web, docs, apple, acceptance]
     runs-on: ubuntu-26.04
     steps:
       - name: all jobs passed

@@ -2,6 +2,8 @@ name: built
 description: >-
   What cargo, Go and Gradle built of what is not ours, from the last push to main that changed any of it. Pull requests read it and
   write none. `save` keeps it, without what is ours: that is built anew each time, because a checkout gives every file a new date.
+  With `ours` that is kept too, once a day, with a list of the files it was built from. A file that is still the same is then given an old
+  date, so that cargo builds again only what comes of the others.
 inputs:
   for:
     description: The job it is for. Each has its own.
@@ -9,6 +11,9 @@ inputs:
   mode:
     description: restore or save
     default: restore
+  ours:
+    description: true for a job that builds much of what is ours. Say it with `save` too
+    default: "false"
 outputs:
   hit:
     description: true if all of it was there
@@ -20,7 +25,7 @@ runs:
       shell: bash
       env:
         FILES: ${{ hashFiles('Cargo.lock', 'mise.toml', 'package-lock.json', '**/go.sum', 'sdk/kotlin/**/*.kts', '.github/actions/built/action.yml') }}
-      run: echo "key=built-${{ inputs.for }}-$(rustc -V | cut -d' ' -f2)-$FILES" >> "$GITHUB_OUTPUT"
+      run: echo "key=built-${{ inputs.for }}-$(rustc -V | cut -d' ' -f2)-$FILES${{ inputs.ours == 'true' && '-$(date -u +%F)' || '' }}" >> "$GITHUB_OUTPUT"
     - if: inputs.mode == 'restore'
       id: restored
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -31,14 +36,27 @@ runs:
           ~/go/pkg/mod
           ~/.gradle/caches
           target
+          ${{ inputs.ours == 'true' && 'dist' || '' }}
         key: ${{ steps.key.outputs.key }}
         restore-keys: built-${{ inputs.for }}-
-    - if: inputs.mode == 'save'
+    - if: inputs.mode == 'restore' && inputs.ours == 'true'
+      shell: bash
+      run: |
+        [ -f target/ours ] || exit 0
+        git -c core.quotepath=off ls-files -s | LC_ALL=C sort | LC_ALL=C comm -12 target/ours - | cut -f2 > "$RUNNER_TEMP/same"
+        echo "$(wc -l < "$RUNNER_TEMP/same") of $(git ls-files | wc -l) files are what they were"
+        tr '\n' '\0' < "$RUNNER_TEMP/same" | xargs -0 -r touch -h -d 2020-01-01
+    - if: inputs.mode == 'save' && inputs.ours == 'true'
+      shell: bash
+      run: git -c core.quotepath=off ls-files -s | LC_ALL=C sort > target/ours
+    - if: inputs.mode == 'save' && inputs.ours != 'true'
       shell: bash
       run: |
         cargo clean --workspace
         cargo clean --workspace --release --target wasm32-unknown-unknown
-        du -sh target ~/.cargo/registry ~/.cache/go-build ~/go/pkg/mod ~/.gradle/caches 2> /dev/null || true
+    - if: inputs.mode == 'save'
+      shell: bash
+      run: du -sh target ~/.cargo/registry ~/.cache/go-build ~/go/pkg/mod ~/.gradle/caches 2> /dev/null || true
     - if: inputs.mode == 'save'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       continue-on-error: true # there is one with this key already
@@ -49,4 +67,5 @@ runs:
           ~/go/pkg/mod
           ~/.gradle/caches
           target
+          ${{ inputs.ours == 'true' && 'dist' || '' }}
         key: ${{ steps.key.outputs.key }}

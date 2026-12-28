@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Which jobs of ci.yml a change needs, by the files it changes, one on each line of stdin. It says rust, web and apple, each
-# true or false, and download: whether release.yml has to build and try what somebody downloads, and the image. What is
+# Which jobs of ci.yml a change needs, by the files it changes, one on each line of stdin. It says rust, web, apple and acceptance,
+# each true or false, and download: whether release.yml has to build and try what somebody downloads, and the image. What is
 # always run is not said here. A file that no line below knows needs them all.
 #   git diff --name-only HEAD^1 HEAD | .github/ci/needed.sh
 #   .github/ci/needed.sh all | none
 set -euo pipefail
 
-rust=false web=false apple=false download=false
+rust=false web=false apple=false acceptance=false download=false
 every() { rust=true web=true apple=true; }
 case "${1:-}" in
-  all) every; download=true ;;
+  all) every; acceptance=true; download=true ;;
   none) ;;
   *)
     while IFS= read -r file; do
       case "$file" in
         "") ;;
-        # What only people read, the website, and what runs against a host that is up: `mise run accept`.
+        # What only people read, the website, and what runs against a host that is up (the scenarios).
         *.md | docs/* | LICENSE | NOTICE | acceptance/features/* | acceptance/demos/* | .github/ISSUE_TEMPLATE/* | .github/*.svg | .github/*.jpg) ;;
         sdk/swift/*) apple=true ;;
         # The host's types are made from Rust, and Rust's tests read these.
@@ -38,7 +38,16 @@ case "${1:-}" in
         .github/workflows/* | .github/ISSUE_TEMPLATE/* | .github/*.svg | .github/*.jpg) ;;
         *) download=true ;;
       esac
+      case "$file" in
+        # What is in none of the scenarios that acceptance.yml runs: the website, the videos, the phones, and what only other workflows go by.
+        "" | *.md | docs/* | LICENSE | NOTICE | lefthook.yml | .gitignore) ;;
+        sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/* | starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/*) ;;
+        acceptance/demos/* | acceptance/test-ios/* | acceptance/test-android/* | acceptance/test-flutter/* | */ios/* | */android/* | */flutter/* | examples/library/react-native/*) ;;
+        .github/actions/built/* | .github/actions/docker-hub-mirror/* | .github/workflows/acceptance.yml | .github/workflows/ci.yml) acceptance=true ;;
+        .github/* | release-please-config.json | .release-please-manifest.json) ;;
+        *) acceptance=true ;;
+      esac
     done
     ;;
 esac
-printf 'rust=%s\nweb=%s\napple=%s\ndownload=%s\n' $rust $web $apple $download
+printf 'rust=%s\nweb=%s\napple=%s\nacceptance=%s\ndownload=%s\n' $rust $web $apple $acceptance $download

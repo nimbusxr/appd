@@ -32,6 +32,13 @@ which starts in a moment: enough for a feature, not for all of them. (On a Mac i
 the disk with every save, and does nothing else meanwhile: composing 16 stores at once takes it 20 seconds.) The
 scenarios tagged `@cloud` take regions and zones away, and run only with the profile.
 
+GitHub runs those that need no phone and no cloud for every pull request and every push to main, without the profile and in eight parts
+(`axx run --shard 1/8`, `.github/workflows/acceptance.yml`). Of a part that fails it keeps for a week what axx reported, what the services logged and
+what the browsers did. The others run on our own machines only.
+
+On Linux a container does not reach what listens on 127.0.0.1 of the machine. The scenarios in which a container asks appd need a way there,
+which that workflow makes (`what containers ask of this machine is led to 127.0.0.1`); on a Mac there is one.
+
 Hartwell's apps for iOS and Android are built, and the Android phone is made, only for a run with a scenario on such a phone: they
 are services in `axx.yaml` (`ios-app`, `android-app`, `android-phone`) that end once they are done, and axx starts them for the steps
 of the `mobile-ios` and `mobile-android` packs. In a new checkout they take minutes, afterwards seconds. No run uses the app of an earlier one:

@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: Apache-2.0
+# The acceptance tests (acceptance/): axx runs every scenario that needs no phone and no cloud against one instance of appd, as `axx run` does on
+# anybody's machine. What it takes is built once and handed to several runners, each of which runs its share of the scenarios.
+name: acceptance
+
+on:
+  # From ci.yml, which knows whether a change needs it.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  # Each job says which tools it needs. The others are not fetched because something is run with mise.
+  MISE_EXEC_AUTO_INSTALL: "false"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
+jobs:
+  # What acceptance/axx.yaml has `appd serve` build when it starts: there it is found then.
+  components:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust go java gradle zig"
+          cache_save: false
+      - id: built
+        uses: ./.github/actions/built
+        with:
+          for: acceptance
+          ours: true
+      - run: npm ci --no-audit --no-fund
+      - run: framework/cli/appd build framework/defaults examples/*/components examples/*/web acceptance/test-components acceptance/test-web
+      # With the dates of the files: whatever builds goes by them.
+      - name: all of it, in one file
+        run: |
+          mkdir -p ~/go/pkg/mod ~/.cache/go-build ~/.gradle/caches
+          tar -C / --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/components.tar.zst" --exclude=target/debug \
+            "${GITHUB_WORKSPACE#/}" "${HOME#/}/.cargo/registry" "${HOME#/}/.cache/go-build" "${HOME#/}/go/pkg/mod" "${HOME#/}/.gradle/caches"
+          ls -lh "$RUNNER_TEMP/components.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: components
+          path: ${{ runner.temp }}/components.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - if: github.ref == 'refs/heads/main' && steps.built.outputs.hit != 'true'
+        uses: ./.github/actions/built
+        with:
+          for: acceptance
+          ours: true
+          mode: save
+
+  # The edge host, the shop's photos in three widths, and axx with the packs of this project.
+  around:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust go java gradle zig"
+          cache_save: false
+      - id: built
+        uses: ./.github/actions/built
+        with:
+          for: edge
+          ours: true
+      - run: cargo build --release --quiet -p appd-edge
+      # (Those that were made before are not made again, and nothing is needed for them.)
+      - run: node examples/omnichannel/media.mjs make || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg webp > /dev/null && node examples/omnichannel/media.mjs make; }
+      - id: axx
+        run: |
+          version=$(sed -n 's/^axx: //p' acceptance/axx.yaml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "key=axx-$version-${{ hashFiles('acceptance/axx-packs.yaml') }}" >> "$GITHUB_OUTPUT"
+      # (It checks what it downloads from GitHub against the release's checksums.)
+      - uses: nimbusxr/setup-axx@cfc1e87f950e75986c4909a8501c4bf332081ef9 # v0.1.1
+        with:
+          version: ${{ steps.axx.outputs.version }}
+      - id: packs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/axx/builds
+          key: ${{ steps.axx.outputs.key }}
+      - run: axx fmt --check && axx validate && axx lint
+        working-directory: acceptance
+      - if: github.ref == 'refs/heads/main' && steps.packs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/axx/builds
+          key: ${{ steps.axx.outputs.key }}
+      - name: all of it, in one file
+        run: |
+          tar -C / --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/around.tar.zst" \
+            "${GITHUB_WORKSPACE#/}/target/release/appd-edge" "${GITHUB_WORKSPACE#/}/dist/media" "${HOME#/}/.cache/axx/builds" "${RUNNER_TOOL_CACHE#/}/axx"
+          ls -lh "$RUNNER_TEMP/around.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: around
+          path: ${{ runner.temp }}/around.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - if: github.ref == 'refs/heads/main' && steps.built.outputs.hit != 'true'
+        uses: ./.github/actions/built
+        with:
+          for: edge
+          ours: true
+          mode: save
+
+  scenarios:
+    needs: [components, around]
+    name: scenarios (${{ matrix.shard }}/8)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: ${{ runner.temp }}
+          merge-multiple: true
+      - name: what was built
+        run: |
+          for it in components around; do tar -C / --use-compress-program='zstd -T0' -xf "$RUNNER_TEMP/$it.tar.zst"; rm "$RUNNER_TEMP/$it.tar.zst"; done
+          find dist/media -type f -exec touch {} +
+          echo "$RUNNER_TOOL_CACHE/axx/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: the images (in the background)
+        run: (docker compose -f acceptance/compose.yaml pull --quiet; docker compose -f acceptance/kafka/compose.yaml pull --quiet --ignore-buildable) > "$RUNNER_TEMP/pull.log" 2>&1 &
+      # On a Mac and on Windows a container reaches what listens on 127.0.0.1 at host.docker.internal. On Linux that is an address of its own.
+      - name: what containers ask of this machine is led to 127.0.0.1
+        run: |
+          sudo sysctl -qw net.ipv4.conf.all.route_localnet=1
+          sudo iptables -t nat -I PREROUTING -d "$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')" -p tcp -j DNAT --to-destination 127.0.0.1
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust go java gradle zig"
+          cache_save: false
+      - name: axx run
+        working-directory: acceptance
+        run: >-
+          axx run --shard ${{ matrix.shard }}/8 --tags "not @cloud and not @ios and not @android and not @flutter and not @react-native"
+          --set "services.edge.command=../target/release/appd-edge serve --port 8790"
+          --format progress --format junit:build/axx/junit.xml --format html:build/axx/report.html
+      # What was said, and what the browsers did and showed.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: scenarios-${{ matrix.shard }}
+          path: |
+            acceptance/build/axx/
+            acceptance/.axx/logs/services.log
+            acceptance/.axx/web/traces/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
