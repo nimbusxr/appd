@@ -1,4 +1,4 @@
-import { AsTallAsWide, type Told } from "@appd/react-native";
+import { AsTallAsWide, type Told } from "@nimbusxr/appd-react-native";
 import { useMemo, useRef, type ComponentRef, type ReactNode } from "react";
 import { Pressable, processColor, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";

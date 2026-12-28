@@ -1,5 +1,5 @@
 // What everything here is drawn in: the application, where the page is in it, and what is kept of a screen that somebody comes back to.
-import type { App, Place, ScreenView } from "@appd/web";
+import type { App, Place, ScreenView } from "@nimbusxr/appd-web";
 import type { Again } from "./said.ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 

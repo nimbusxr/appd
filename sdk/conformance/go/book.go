@@ -1,10 +1,11 @@
 package main
 
 import (
-	"appd"
-	"appd/blocks"
-	. "appd/screens"
 	"fmt"
+
+	appd "github.com/nimbusxr/appd/sdk/go"
+	"github.com/nimbusxr/appd/sdk/go/blocks"
+	. "github.com/nimbusxr/appd/sdk/go/screens"
 )
 
 const (

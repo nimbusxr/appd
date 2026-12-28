@@ -15,4 +15,4 @@ flutter:
   plugin:
     platforms:
       ios: { pluginClass: AppdScenePlugin }
-      android: { package: dev.appd.scene, pluginClass: AppdScenePlugin }
+      android: { package: us.nimbusxr.appd.scene, pluginClass: AppdScenePlugin }

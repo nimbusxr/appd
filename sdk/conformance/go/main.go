@@ -2,10 +2,11 @@
 package main
 
 import (
-	"appd"
-	. "appd/screens"
 	"encoding/json"
 	"errors"
+
+	appd "github.com/nimbusxr/appd/sdk/go"
+	. "github.com/nimbusxr/appd/sdk/go/screens"
 )
 
 func init() { appd.Handle(handle) }

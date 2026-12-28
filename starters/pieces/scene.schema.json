@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://appd.dev/starters/scene.schema.json",
+  "$id": "https://appd.nimbusxr.us/starters/scene.schema.json",
   "title": "Scene",
   "description": "What a component tells the piece `scene`, a view in three dimensions. Metres; y is up, x to the right, and z towards whoever looks. All of it is in sight at first, whatever its size",
   "type": "object",

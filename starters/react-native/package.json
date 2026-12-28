@@ -1,10 +1,10 @@
 {
-  "name": "@appd/react-native-ui",
+  "name": "@nimbusxr/appd-react-native-ui",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "A whole React Native app for one appd application: its screens, the ways between them and what a person is told.",
   "exports": { ".": "./src/index.tsx" },
   "types": "./src/index.tsx",
-  "peerDependencies": { "@appd/pieces": "1.0.0", "@appd/react-native": "1.0.0", "react": "*", "react-native": "*", "react-native-safe-area-context": "*", "react-native-screens": "*", "react-native-svg": "*" }
+  "peerDependencies": { "@nimbusxr/appd-pieces": "1.0.0", "@nimbusxr/appd-react-native": "1.0.0", "react": "*", "react-native": "*", "react-native-safe-area-context": "*", "react-native-screens": "*", "react-native-svg": "*" }
 }

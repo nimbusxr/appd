@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.appd"
+    namespace = "us.nimbusxr.appd"
     compileSdk = 37
     defaultConfig { minSdk = 30; consumerProguardFiles("../../framework/edge/phone/keep.pro") }
     // appd's edge host (framework/edge/), built by the app's build.sh for the processors it is for, and the class that starts it.

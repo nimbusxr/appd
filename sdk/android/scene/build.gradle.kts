@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.appd.scene"
+    namespace = "us.nimbusxr.appd.scene"
     compileSdk = 37
     defaultConfig { minSdk = 30 }
     buildFeatures { compose = true }

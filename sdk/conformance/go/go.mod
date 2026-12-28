@@ -2,6 +2,6 @@ module conformance
 
 go 1.26
 
-require appd v0.0.0
+require github.com/nimbusxr/appd/sdk/go v0.0.0
 
-replace appd => ../../go
+replace github.com/nimbusxr/appd/sdk/go => ../../go

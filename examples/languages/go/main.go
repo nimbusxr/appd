@@ -2,10 +2,11 @@
 package main
 
 import (
-	"appd"
 	"fmt"
 	"math/rand/v2"
 	"time"
+
+	appd "github.com/nimbusxr/appd/sdk/go"
 )
 
 func init() { appd.Handle(handle) }

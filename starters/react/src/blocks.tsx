@@ -1,8 +1,8 @@
-// Blocks in a React page: what a component draws itself (@appd/web/blocks), among the pieces this library draws, and the other way round.
+// Blocks in a React page: what a component draws itself (@nimbusxr/appd-web/blocks), among the pieces this library draws, and the other way round.
 import { useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Panel, Piece } from "@appd/web";
-import { draw, end, type Block, type PieceView } from "@appd/web/blocks";
+import type { Panel, Piece } from "@nimbusxr/appd-web";
+import { draw, end, type Block, type PieceView } from "@nimbusxr/appd-web/blocks";
 import { PieceOf, useApp } from "./index.tsx";
 
 /** Blocks of a panel's, wherever a piece has some. A `piece` among them is drawn by whatever draws that kind elsewhere. */

@@ -107,9 +107,9 @@ This is what a component says to a piece:
 appd comes with a scanner for the browser. The web app says that it has one:
 
 ```ts title="library/web/app.ts"
-import { scanner } from "@appd/pieces/scanner";
-import { start } from "@appd/react";
-import "@appd/react/style.css";
+import { scanner } from "@nimbusxr/appd-pieces/scanner";
+import { start } from "@nimbusxr/appd-react";
+import "@nimbusxr/appd-react/style.css";
 
 start({ pieces: { scanner } });
 ```
@@ -166,8 +166,8 @@ For Android it is the library `appd-camera`, which brings the permission along:
 ```
 
 ```diff lang="kotlin" title="library/android/src/main/kotlin/Library.kt"
-+import dev.appd.camera.CameraScanner
- import dev.appd.ui.AppdScreens
++import us.nimbusxr.appd.camera.CameraScanner
+ import us.nimbusxr.appd.ui.AppdScreens
  …
 -            AppdScreens(at = "http://127.0.0.1:8787/library/main/desk")
 +            AppdScreens(
@@ -223,7 +223,7 @@ You get to the book's screen without pressing anything. The camera of an Android
 
 This time the apps had to be built again, because the camera is something new in them. The next screen with a camera on it, from whichever component, needs no new app.
 
-In React Native it is the package `@appd/react-native-camera`, in `appd/sdk/react-native/camera`: `pieces={{ scanner: CameraScanner }}`. The app that comes with appd has it, with the sentence in `ios/Library/Info.plist`.
+In React Native it is the package `@nimbusxr/appd-react-native-camera`, in `appd/sdk/react-native/camera`: `pieces={{ scanner: CameraScanner }}`. The app that comes with appd has it, with the sentence in `ios/Library/Info.plist`.
 
 ## Ask for the owner
 
@@ -241,10 +241,10 @@ Some things should not happen just because a phone lies on a table. A button can
 How a device asks is again something that an app brings. Our web app does not yet, so there "Lend it" now says "This device cannot ask for its owner here", and nothing is lent. In a browser, a passkey does it:
 
 ```ts title="library/web/app.ts"
-import { scanner } from "@appd/pieces/scanner";
-import { start } from "@appd/react";
-import { passkey } from "@appd/web/passkey";
-import "@appd/react/style.css";
+import { scanner } from "@nimbusxr/appd-pieces/scanner";
+import { start } from "@nimbusxr/appd-react";
+import { passkey } from "@nimbusxr/appd-web/passkey";
+import "@nimbusxr/appd-react/style.css";
 
 start({ pieces: { scanner }, owner: passkey });
 ```
@@ -329,7 +329,7 @@ Two things are left to you. The sentence has to say what the request does, becau
 - **A scene** shows things in three dimensions that a component describes: boxes, lines, a room with shelves. It is told what is in it, and says `pressed`. On iPhone, on Android and in browsers.
 - **A map** is told a `center`, a `zoom` and `markers`, and each marker has a block of its own. On iPhone only, so far.
 
-An app in Flutter has the same three, from `appd_camera`, `appd_scene` and `appd_map`, and so has one in React Native, from `@appd/react-native-camera`, `@appd/react-native-scene` and `@appd/react-native-map`: they show the iPhone's and Android's own.
+An app in Flutter has the same three, from `appd_camera`, `appd_scene` and `appd_map`, and so has one in React Native, from `@nimbusxr/appd-react-native-camera`, `@nimbusxr/appd-react-native-scene` and `@nimbusxr/appd-react-native-map`: they show the iPhone's and Android's own.
 
 You can write your own, for a chart from another library or a signature with a finger. In TypeScript a piece is a function that draws into an element; in Swift and Kotlin it is a view, in Dart a function that returns a widget, and in React Native a component of React. It hears what the component says to it, and it can answer two things: that something happened, or that it cannot be here, which brings the `fallback`. How to write one for a browser is in [the SDK for the web](/references/sdk-web/#drawing-blocks).
 

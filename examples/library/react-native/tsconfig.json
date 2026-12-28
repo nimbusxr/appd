@@ -1,6 +1,6 @@
 {
   "extends": "@react-native/typescript-config",
   "compilerOptions": { "lib": ["es2023", "dom", "dom.iterable"], "types": [], "preserveSymlinks": true, "noUnusedLocals": true, "allowJs": false },
-  "files": ["node_modules/@appd/react-native-ui/src/index.tsx", "node_modules/@appd/react-native-node/src/index.ts", "node_modules/@appd/react-native-camera/src/index.tsx",
-    "node_modules/@appd/react-native-scene/src/index.tsx", "node_modules/@appd/react-native-map/src/index.tsx"]
+  "files": ["node_modules/@nimbusxr/appd-react-native-ui/src/index.tsx", "node_modules/@nimbusxr/appd-react-native-node/src/index.ts", "node_modules/@nimbusxr/appd-react-native-camera/src/index.tsx",
+    "node_modules/@nimbusxr/appd-react-native-scene/src/index.tsx", "node_modules/@nimbusxr/appd-react-native-map/src/index.tsx"]
 }

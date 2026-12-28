@@ -1,9 +1,9 @@
-// The camera for Android. An app that names `@appd/react-native-camera` has it by itself.
+// The camera for Android. An app that names `@nimbusxr/appd-react-native-camera` has it by itself.
 apply plugin: "com.android.library"
 apply plugin: "com.facebook.react"
 
 android {
-    namespace "dev.appd.reactnative.camera"
+    namespace "us.nimbusxr.appd.reactnative.camera"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig { minSdk 30 }
     // The camera itself is that of the SDK for Android. (From where this folder is, not from the app's node_modules, which only point at it.)

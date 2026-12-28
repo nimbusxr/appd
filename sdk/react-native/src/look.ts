@@ -1,6 +1,6 @@
 // The part of CSS that a component may use, as React Native has it.
-import { PLAIN, THEME, type Style, type Theme } from "@appd/web/blocks/look";
-import { number } from "@appd/web/blocks/says";
+import { PLAIN, THEME, type Style, type Theme } from "@nimbusxr/appd-web/blocks/look";
+import { number } from "@nimbusxr/appd-web/blocks/says";
 import { Platform, type TextStyle, type ViewStyle } from "react-native";
 
 const IOS = Platform.OS === "ios";

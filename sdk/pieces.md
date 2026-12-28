@@ -28,7 +28,7 @@ AppdScreens(at: "https://library.example/library/main/desk", pieces: pieces)   /
 ```kotlin
 val pieces: Map<String, @Composable (Piece) -> Unit> = mapOf("scanner" to { CameraScanner(it) })
 BlockScreen(screen, app, pieces = pieces)
-AppdScreens(at = "https://library.example/library/main/desk", pieces = pieces)   // the same, in an app on dev.appd.ui
+AppdScreens(at = "https://library.example/library/main/desk", pieces = pieces)   // the same, in an app on us.nimbusxr.appd.ui
 ```
 ```dart
 final Map<String, PieceBuilder> pieces = {'scanner': (_, piece) => CameraScanner(piece), 'map': (_, piece) => AppleMap(piece)};
@@ -36,13 +36,13 @@ BlockScreen(screen, app, pieces: pieces)
 AppdScreens(at: 'https://library.example/library/main/desk', pieces: pieces)   // the same, in an app on appd_ui
 ```
 ```ts
-import { scanner } from "@appd/pieces/scanner";
+import { scanner } from "@nimbusxr/appd-pieces/scanner";
 draw(element, blocks, panel, { pieces: { scanner }, href, go });
-start({ pieces: { scanner }, owner: passkey });   // the same, in an app on @appd/react
+start({ pieces: { scanner }, owner: passkey });   // the same, in an app on @nimbusxr/appd-react
 ```
 ```tsx
-import { CameraScanner } from "@appd/react-native-camera";
-import { AppleMap } from "@appd/react-native-map";
+import { CameraScanner } from "@nimbusxr/appd-react-native-camera";
+import { AppleMap } from "@nimbusxr/appd-react-native-map";
 <AppdScreens at="https://library.example/library/main/desk" pieces={{ scanner: CameraScanner, map: AppleMap }} />   // in React Native
 ```
 
@@ -78,7 +78,7 @@ app.owner = Owner.ask
 app.owner = Owner.ask(activity)
 ```
 ```ts
-app.owner = passkey(app);  // from @appd/web/passkey, for an address with a name
+app.owner = passkey(app);  // from @nimbusxr/appd-web/passkey, for an address with a name
 ```
 
 An app for the iPhone says in its Info.plist why it wants to know a face (`NSFaceIDUsageDescription`). Without that nobody is asked, and nothing
@@ -105,16 +105,16 @@ connection. The component says the sentence that the person is asked first:
 
 How it asks is a function that the app hands over: it is given the sentence, and answers whether that was a yes. It lies over everything a
 component draws, a sheet that opens meanwhile too, and says nothing but the sentence and its two answers. An app that hands none over signs
-nothing, and says so. `AppdScreens`, and `start` of `@appd/react`, have one; an app that draws the rest itself can take it from there:
+nothing, and says so. `AppdScreens`, and `start` of `@nimbusxr/appd-react`, have one; an app that draws the rest itself can take it from there:
 
 ```swift
 app.agree = Agree.asks(yes: "I agree", no: "Not now")              // AppdPieces, of starters/swiftui
 ```
 ```kotlin
-app.agree = Agree.asks(activity, yes = "I agree", no = "Not now")  // dev.appd.ui
+app.agree = Agree.asks(activity, yes = "I agree", no = "Not now")  // us.nimbusxr.appd.ui
 ```
 ```ts
-app.agree = agree({ yes: "I agree", no: "Not now" });              // @appd/pieces/agree
+app.agree = agree({ yes: "I agree", no: "Not now" });              // @nimbusxr/appd-pieces/agree
 ```
 
 After a yes, what was signed is a text on the screen, under the name in `into`, until its time is over. A piece gets it to the other device, in
@@ -129,15 +129,15 @@ Only a device that carries the application can sign. A page that does not is ref
 
 | | Told | Where |
 |---|---|---|
-| Scanner | `name`: where what it reads is put. `formats`: as the web's Barcode Detection API calls them, all if left out. `over`: a block over the picture. `found` happens once for each code, and again for the same one after another was read or it was out of sight for two seconds. It reads a code anywhere in the picture, also outside a frame that `over` draws | iPhone `AppdCamera`, Android `android/camera`, Flutter `dart/camera`, React Native `react-native/camera`, web `@appd/pieces/scanner` ([`starters/web`](../starters/README.md)), in the browsers that can read codes: Safari and Firefox cannot, and draw the `fallback` |
+| Scanner | `name`: where what it reads is put. `formats`: as the web's Barcode Detection API calls them, all if left out. `over`: a block over the picture. `found` happens once for each code, and again for the same one after another was read or it was out of sight for two seconds. It reads a code anywhere in the picture, also outside a frame that `over` draws | iPhone `AppdCamera`, Android `android/camera`, Flutter `dart/camera`, React Native `react-native/camera`, web `@nimbusxr/appd-pieces/scanner` ([`starters/web`](../starters/README.md)), in the browsers that can read codes: Safari and Firefox cannot, and draw the `fallback` |
 | Map | `center` and each marker's `at`: `[east, north]`, as in GeoJSON. `zoom`: 13 if left out; the world is 256 points wide at 0, and twice that with each step. `markers`: each `{ at, key, block }`, standing on the middle of its lower edge, or `"anchor": "center"`. Where somebody moved the map to, it stays until `center` or `zoom` is another | iPhone `AppdMap`, Flutter `dart/map` and React Native `react-native/map` on an iPhone |
-| Scene | Things in three dimensions that a component says, in metres: boxes, spheres, cylinders, outlines pulled up, lines, and blocks that stand on a place. Everything it is told is in one schema, [`starters/pieces/scene.schema.json`](../starters/pieces/scene.schema.json), from which the types for Rust and TypeScript are made; `starters/pieces` has the words for Rust. What has a `key` can be pressed: the key then stands under `name`, and `pressed` happens | iPhone `AppdScene`, Android `android/scene`, Flutter `dart/scene`, React Native `react-native/scene`, web `@appd/pieces/scene` |
+| Scene | Things in three dimensions that a component says, in metres: boxes, spheres, cylinders, outlines pulled up, lines, and blocks that stand on a place. Everything it is told is in one schema, [`starters/pieces/scene.schema.json`](../starters/pieces/scene.schema.json), from which the types for Rust and TypeScript are made; `starters/pieces` has the words for Rust. What has a `key` can be pressed: the key then stands under `name`, and `pressed` happens | iPhone `AppdScene`, Android `android/scene`, Flutter `dart/scene`, React Native `react-native/scene`, web `@nimbusxr/appd-pieces/scene` |
 
 Each of them is a view by itself on both phones (`CameraView`, `SceneView`, `MapView`), without a word of SwiftUI, Compose or components, and the piece is thin
 around it: for whatever else draws an app's screens and can place a view in them. Flutter and React Native do. The view takes numbers, texts and maps, says what was read or
 pressed, and where the blocks stand that belong into it, and knows no finger of its own but the map's.
 
-| Code | `text`: held up as a QR code, for another device's camera. `below`: a block under it. Without a text neither is there; one that is more than such a code can hold draws the `fallback` | Every library in `starters/` has it under the name `code`: web `@appd/pieces/code`, iPhone `AppdPieces`, Android `dev.appd.ui`, Flutter `appd_ui`, React Native `@appd/react-native-ui` |
+| Code | `text`: held up as a QR code, for another device's camera. `below`: a block under it. Without a text neither is there; one that is more than such a code can hold draws the `fallback` | Every library in `starters/` has it under the name `code`: web `@nimbusxr/appd-pieces/code`, iPhone `AppdPieces`, Android `us.nimbusxr.appd.ui`, Flutter `appd_ui`, React Native `@nimbusxr/appd-react-native-ui` |
 
 ### How the scene is drawn
 

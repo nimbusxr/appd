@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.appd.ui"
+    namespace = "us.nimbusxr.appd.ui"
     compileSdk = 37
     defaultConfig { minSdk = 30 }
     buildFeatures { compose = true }

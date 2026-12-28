@@ -1,6 +1,6 @@
 // A table that may have any number of rows, and draws those in sight. `TableOf` has all its rows, sorts them and finds in them; `FeedOf` (feed.tsx) asks for more.
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from "react";
-import type { Place } from "@appd/web";
+import type { Place } from "@nimbusxr/appd-web";
 import { Go, useHere, useKept } from "./around.tsx";
 import { hears, ofList } from "./keys.ts";
 import { isNumber, many, plain, read, when } from "./look.ts";

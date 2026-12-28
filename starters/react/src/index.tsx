@@ -1,23 +1,23 @@
 // UI components in React for the face of an appd application.
 //
 // They say what things look like and nothing else. Which screens there are, where they are and
-// what is on them is the application's appd components' to say: the SDK (@appd/web) hears it from
+// what is on them is the application's appd components' to say: the SDK (@nimbusxr/appd-web) hears it from
 // them and hands it over as pieces, `{ "table": … }`, and each piece is drawn by the UI component of
 // its name. An application adds UI components of its own, or puts its own in the place of these:
 //
-//   import { components, start } from "@appd/react";
+//   import { components, start } from "@nimbusxr/appd-react";
 //   start({ components: { ...components, chart: Chart } });
-import { App, type Action, type Panel, type Piece, type Place, type Screen } from "@appd/web";
+import { App, type Action, type Panel, type Piece, type Place, type Screen } from "@nimbusxr/appd-web";
 import { Component, createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType, type MouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { dress, type PieceView } from "@appd/web/blocks";
+import { dress, type PieceView } from "@nimbusxr/appd-web/blocks";
 import { Blocks } from "./blocks.tsx";
-import { agree } from "@appd/pieces/agree";
-import { code } from "@appd/pieces/code";
-import { qr } from "@appd/pieces/qr";
+import { agree } from "@nimbusxr/appd-pieces/agree";
+import { code } from "@nimbusxr/appd-pieces/code";
+import { qr } from "@nimbusxr/appd-pieces/qr";
 
 export { Blocks };
-export type { Action, Panel, Piece, Place } from "@appd/web";
+export type { Action, Panel, Piece, Place } from "@nimbusxr/appd-web";
 /** What draws a piece: what the piece says, the panel it is in, and the piece as it came. */
 export type Draws = ComponentType<{ it: any; panel: Panel; piece: Piece }>;
 
@@ -399,7 +399,7 @@ function All({ app, look }: { app: App; look: Look }) {
 export interface StartOptions {
   /** What draws a `piece` among the blocks, by the name that components call it: a camera, a map. */
   pieces?: Record<string, PieceView>;
-  /** How this device is asked for its owner: `passkey` of `@appd/web/passkey`, or a way of the app's own. Without one, a button that needs the owner does nothing, and the page says so. */
+  /** How this device is asked for its owner: `passkey` of `@nimbusxr/appd-web/passkey`, or a way of the app's own. Without one, a button that needs the owner does nothing, and the page says so. */
   owner?: (app: App) => App["owner"];
   /** How a person is asked whether they agree to a sentence, before their device signs something for them. Left out, it is a dialog over the page, with the two answers that are in `words`. */
   agree?: App["agree"];

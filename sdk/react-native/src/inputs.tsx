@@ -2,7 +2,7 @@
 // somebody has finished with it.
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { MenuView } from "@react-native-menu/menu";
-import { doing, list, read, written as said } from "@appd/web/blocks/says";
+import { doing, list, read, written as said } from "@nimbusxr/appd-web/blocks/says";
 import { useContext, useReducer, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Platform, Pressable, Switch, Text, TextInput, View, type GestureResponderEvent } from "react-native";
 import { Here } from "./blocks.tsx";

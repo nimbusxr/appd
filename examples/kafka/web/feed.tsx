@@ -1,5 +1,5 @@
 // A table that goes on as far as one scrolls, that new rows come into, and that looks for what one asks for.
-import type { Place } from "@appd/web";
+import type { Place } from "@nimbusxr/appd-web";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useHere, useKept } from "./around.tsx";
 import { many, written } from "./look.ts";

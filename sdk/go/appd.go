@@ -6,7 +6,7 @@
 //
 //	package main
 //
-//	import "appd"
+//	import appd "github.com/nimbusxr/appd/sdk/go"
 //
 //	func init() { appd.Handle(handle) }
 //	func main() {}

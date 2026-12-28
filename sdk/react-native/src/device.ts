@@ -1,5 +1,5 @@
 // A phone, as what the web SDK runs in.
-import type { Device, Owned } from "@appd/web";
+import type { Device, Owned } from "@nimbusxr/appd-web";
 import { AppState } from "react-native";
 import native from "./NativeAppdDevice.ts";
 import { node, type NodeLibrary } from "./node.ts";
@@ -13,7 +13,7 @@ export interface Phone extends Device {
   says?: Record<string, string>;
 }
 /** `address`: where the application is, "https://library.example/library/main/desk". Whoever is signed in is kept with the device's passwords.
- *  `library`: for an app that goes on with no connection, `linked` of the package `@appd/react-native-node`. */
+ *  `library`: for an app that goes on with no connection, `linked` of the package `@nimbusxr/appd-react-native-node`. */
 export function phone(address: string, library?: NodeLibrary): Phone {
   const inside = library && node(library, address, native);
   if (!inside) return { ...device, address: () => address };

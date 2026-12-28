@@ -4,8 +4,8 @@
 //
 // A block that is the same object as before is not drawn again, and one with a `key` is the one it was, wherever it stands now. A block that
 // nothing here knows, and a piece that the application has nothing for (`pieces`), is replaced by its `fallback`, or left out.
-import type { Style } from "@appd/web/blocks/look";
-import { acts, doing, INPUTS, list, number, which, whys, within } from "@appd/web/blocks/says";
+import type { Style } from "@nimbusxr/appd-web/blocks/look";
+import { acts, doing, INPUTS, list, number, which, whys, within } from "@nimbusxr/appd-web/blocks/says";
 import { Component, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from "react";
 import { Animated, Image, Modal, PixelRatio, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View, type AccessibilityRole, type PressableProps, type ViewStyle } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";

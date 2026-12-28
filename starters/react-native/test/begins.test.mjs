@@ -21,7 +21,7 @@ Object.assign(phone, {
   Linking: { getInitialURL: async () => device.link, addEventListener: (_, does) => { device.opens = (url) => does({ url }); return { remove() {} }; } },
   TurboModuleRegistry: { getEnforcing: () => ({ random: (n) => Buffer.alloc(n, 7).toString("base64"), kept: () => "", keep: () => true, development: () => device.development, was: async () => device.where, remember: (where) => { device.where = where; } }) },
 });
-registerHooks({ resolve: (name, context, next) => next(name === "@appd/react-native" ? new URL("../../../sdk/react-native/src/index.ts", import.meta.url).href : name, context) });
+registerHooks({ resolve: (name, context, next) => next(name === "@nimbusxr/appd-react-native" ? new URL("../../../sdk/react-native/src/index.ts", import.meta.url).href : name, context) });
 const { AppdScreens } = await import("../src/index.tsx");
 
 /** Opens the app, until what this returns is called: that is Android, ending it. */

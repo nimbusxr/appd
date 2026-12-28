@@ -1,7 +1,7 @@
 {
   "name": "guests-web",
   "version": "1.0.0",
-  "description": "What the SDK for the web and @appd/react make of an application by themselves. The app hands over a piece and a way to ask for the owner of the device, and says nothing besides",
+  "description": "What the SDK for the web and @nimbusxr/appd-react make of an application by themselves. The app hands over a piece and a way to ask for the owner of the device, and says nothing besides",
   "offline": true,
   "build": "rm -rf dist && mkdir dist && cp index.html dist/ && esbuild app.tsx --bundle --minify --format=esm --target=es2022 --jsx=automatic --define:process.env.NODE_ENV='\"production\"' --outdir=dist --log-level=warning"
 }

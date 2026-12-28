@@ -1,3 +1,3 @@
 pluginManagement { repositories { mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositories { mavenCentral() } }
-rootProject.name = "sdk"
+rootProject.name = "component"

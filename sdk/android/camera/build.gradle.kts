@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.appd.camera"
+    namespace = "us.nimbusxr.appd.camera"
     compileSdk = 37
     defaultConfig { minSdk = 30 }
     buildFeatures { compose = true }

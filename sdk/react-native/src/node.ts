@@ -1,7 +1,7 @@
 // A node inside the app: the components that an application embeds on a device, a copy of what this device reads, and what was done here while out of
 // reach. The app talks to it exactly as it would talk to the origin; while the origin can be reached it only passes things on.
 
-/** What starts one: `linked`, of the package `@appd/react-native-node`. An app that names none asks its host each time, and writes nothing about it. */
+/** What starts one: `linked`, of the package `@nimbusxr/appd-react-native-node`. An app that names none asks its host each time, and writes nothing about it. */
 export interface NodeLibrary {
   /** Is given what a node has to know, as JSON, and answers with the loopback port it listens on, or with -1. */
   start(config: string): number;

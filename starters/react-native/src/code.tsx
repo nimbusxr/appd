@@ -4,8 +4,8 @@
 //
 // `below` stands under it. While there is no text nothing is drawn. A text that is more than such a code can hold (4,296 letters of the kind that go
 // close together, or 2,953 bytes) cannot be drawn: then it is the `fallback`. Another piece under the same name may send the text in its own way.
-import { qr } from "@appd/pieces/qr";
-import type { Told } from "@appd/react-native";
+import { qr } from "@nimbusxr/appd-pieces/qr";
+import type { Told } from "@nimbusxr/appd-react-native";
 import { useEffect, useMemo, type ReactNode } from "react";
 import { View } from "react-native";
 import Svg, { Path } from "react-native-svg";

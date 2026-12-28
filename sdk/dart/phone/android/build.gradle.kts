@@ -1,6 +1,6 @@
 plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }
 android {
-    namespace = "dev.appd.phone"; compileSdk = 36
+    namespace = "us.nimbusxr.appd.phone"; compileSdk = 36
     // (From there on a phone asks for its owner in one way.)
     defaultConfig { minSdk = 30 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

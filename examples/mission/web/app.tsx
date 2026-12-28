@@ -1,9 +1,9 @@
 // Mission Control in a browser: the same page at every address. What is on it, and where, its appd
-// components say; here is what their own pieces look like (../pieces), which @appd/react knows
+// components say; here is what their own pieces look like (../pieces), which @nimbusxr/appd-react knows
 // nothing of.
-import { Button, components, Go, start, type Draws } from "@appd/react";
+import { Button, components, Go, start, type Draws } from "@nimbusxr/appd-react";
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import "@appd/react/style.css";
+import "@nimbusxr/appd-react/style.css";
 import "./style.css";
 
 interface Course { points: number[]; aim?: number | null; every: string; after?: string; low?: number; high?: number; alert?: boolean; sample?: boolean }

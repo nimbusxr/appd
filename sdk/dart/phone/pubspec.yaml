@@ -12,4 +12,4 @@ flutter:
   plugin:
     platforms:
       ios: { pluginClass: AppdPhonePlugin }
-      android: { package: dev.appd.phone, pluginClass: AppdPhonePlugin }
+      android: { package: us.nimbusxr.appd.phone, pluginClass: AppdPhonePlugin }

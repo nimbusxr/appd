@@ -1,5 +1,5 @@
 // The console for Kafka in a browser: one frame, the same at every address. What is in it, and where that is, its components say.
-import { App, type Place, type ScreenView } from "@appd/web";
+import { App, type Place, type ScreenView } from "@nimbusxr/appd-web";
 import { useEffect, useReducer, useRef, useSyncExternalStore, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import { Everywhere, Go, Of, useHeld, useHere, type Visit } from "./around.tsx";

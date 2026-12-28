@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { natives, over, screen, shows } from "./phone.mjs";
 // (What it needs of the SDK is the place it stands in.)
-registerHooks({ resolve: (name, context, next) => next(name === "@appd/react-native" ? new URL("../src/piece.tsx", import.meta.url).href : name, context) });
+registerHooks({ resolve: (name, context, next) => next(name === "@nimbusxr/appd-react-native" ? new URL("../src/piece.tsx", import.meta.url).href : name, context) });
 const { CameraScanner } = await import("../camera/src/index.tsx");
 
 const scanner = { piece: { name: "scanner", says: { name: "code", formats: ["ean_13"], over: { text: { value: "Hold it over the label" } } } }, on: { found: { event: "found" } }, fallback: { text: { value: "No camera here" } } };

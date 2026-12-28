@@ -22,7 +22,7 @@ which pieces there are,
   (sent as the person, once), a way to somewhere, a value they typed, what is kept until there is a
   connection, what is asked while something is shown. It has no words: a UI library says "Could not
   connect", the SDK says `unreachable`.
-- **What a component's SDK knows** (`appd::screens` in Rust, `appd/screens` in Go, `appd.screens` in
+- **What a component's SDK knows** (`appd::screens` in Rust, `sdk/go/screens` in Go, `appd.screens` in
   Kotlin): declaring a screen, a panel, a way in and a tool, and what a person can do. A piece is
   an object with one key that says what it is. Which there are is in no SDK.
 - **The pieces these examples use** are a library of their own (`starters/pieces`), and Hartwell adds a price

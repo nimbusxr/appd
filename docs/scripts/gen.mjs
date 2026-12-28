@@ -286,7 +286,7 @@ const SDKS = {
 		json: '`json!`, `Value` and `Map` are those of `serde_json`.',
 	},
 	go: {
-		title: 'Go', read: go, from: ['sdk/go/appd.go', 'sdk/go/screens/screens.go', 'sdk/go/screens/blocks.go'], is: 'the package `appd`, in `sdk/go`', screens: 'the package `appd/screens`', blocks: 'the package `appd/screens`',
+		title: 'Go', read: go, from: ['sdk/go/appd.go', 'sdk/go/screens/screens.go', 'sdk/go/screens/blocks.go'], is: 'the package `github.com/nimbusxr/appd/sdk/go`, which is called `appd`', screens: 'the package `github.com/nimbusxr/appd/sdk/go/screens`', blocks: 'the package `github.com/nimbusxr/appd/sdk/go/screens`',
 		lead: 'This is a complete component, a counter:', example: () => code('go', 'main.go', read('examples/languages/go/main.go').trim()),
 	},
 	kotlin: {
@@ -436,7 +436,7 @@ const WEB = [
 	['Codes that people show each other', 'For an application in which one device shows another who somebody is, or what they have.', [], 'App.shows App.present App.presented App.read App.slip'],
 	['Types of your own', '', ['Types.'], ''],
 	['With no connection', '', ['No connection.'], ''],
-	['With @appd/react', 'The package `@appd/react`, in `starters/react`, does all of this for an app that wants a page ready to use: its `app.ts` calls `start`. Whatever the app has of its own it hands over there.', [], 'StartOptions'],
+	['With @nimbusxr/appd-react', 'The package `@nimbusxr/appd-react`, in `starters/react`, does all of this for an app that wants a page ready to use: its `app.ts` calls `start`. Whatever the app has of its own it hands over there.', [], 'StartOptions'],
 	['Where there is no browser', '', ['Where there is no browser.'], 'Device Carrier'],
 ];
 const web = [...typescript(Object.fromEntries(['index', 'screen', 'press', 'device', 'signed'].map((name) => [name, read(`sdk/web/src/${name}.ts`)])), 'index'), ...typescript({ react: read('starters/react/src/index.tsx') }, 'react', ['StartOptions'])];
@@ -454,9 +454,9 @@ const asList = (table) => {
 const fromReadme = (lead) => `**${lead}**${told.get(lead)}`.replace(/^\|.*\| Shown by \|\n(?:\|.*\n)+/m, asList).replace(/ \(\[[^\]]*\]\(\.\.[^)]*\)\)/g, '').replace(/ \(`[^`)]*`, ADRs? \d+\)| \(ADRs? \d+\)/g, '').split(/(^```[\s\S]*?^```$)/m).map((part) => (part.startsWith('```') ? part : part.replace(/(?<=\S)[ ]*\n(?=\S)(?!- )/g, ' '))).join('').trim();
 const DRAWS = /^function shows\([\s\S]*?^}$/m.exec(read('examples/library/web/app.ts'))?.[0] ?? fail('examples/library/web/app.ts has no function "shows" to show');
 page('sdk-web', 'The SDK for the web', 'Everything a web app can use to show the screens of an application.', `
-A web app that shows what components send uses the package \`@appd/web\`, in \`sdk/web\`. It asks for the screens, sends what is pressed and says what came of it. It draws nothing and has no words of its own, so it goes with any UI library. This page is about the web app; what a component says of a screen is in the SDK it is written with: [Rust](/references/sdk-rust/#screens), [Go](/references/sdk-go/#screens) or [Kotlin](/references/sdk-kotlin/#screens).
+A web app that shows what components send uses the package \`@nimbusxr/appd-web\`, in \`sdk/web\`. It asks for the screens, sends what is pressed and says what came of it. It draws nothing and has no words of its own, so it goes with any UI library. This page is about the web app; what a component says of a screen is in the SDK it is written with: [Rust](/references/sdk-rust/#screens), [Go](/references/sdk-go/#screens) or [Kotlin](/references/sdk-kotlin/#screens).
 
-This draws a screen, in the web app of \`examples/library\` in the repository. Components say what is on it in blocks, and \`draw\` of \`@appd/web/blocks\` makes elements of them:
+This draws a screen, in the web app of \`examples/library\` in the repository. Components say what is on it in blocks, and \`draw\` of \`@nimbusxr/appd-web/blocks\` makes elements of them:
 
 ${code('ts', 'app.ts', DRAWS)}
 

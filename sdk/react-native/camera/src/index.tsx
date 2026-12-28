@@ -1,4 +1,4 @@
-import { AsTallAsWide, type Told } from "@appd/react-native";
+import { AsTallAsWide, type Told } from "@nimbusxr/appd-react-native";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Camera from "./AppdCameraNativeComponent.ts";

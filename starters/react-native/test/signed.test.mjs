@@ -8,7 +8,7 @@ import { over, shows } from "../../../sdk/react-native/test/phone.mjs";
 const asked = [], drawn = [];
 Object.assign(phone, { Alert: { alert: (title, words, answers, more) => asked.push({ words: `${title}${words}`, no: answers[0].onPress, yes: answers[1].onPress, back: more.onDismiss }) } });
 globalThis.draws = (d) => drawn.push(d);
-registerHooks({ resolve: (name, context, next) => (name === "@appd/react-native" ? next(new URL("../../../sdk/react-native/src/index.ts", import.meta.url).href, context)
+registerHooks({ resolve: (name, context, next) => (name === "@nimbusxr/appd-react-native" ? next(new URL("../../../sdk/react-native/src/index.ts", import.meta.url).href, context)
   : name === "react-native-svg" ? { url: "data:text/javascript,export default ({ children }) => children; export const Path = ({ d }) => { globalThis.draws(d); return null; };", shortCircuit: true } : next(name, context)) });
 const { agree } = await import("../src/agree.ts"), { Code } = await import("../src/code.tsx"), asks = agree({ yes: "I agree", no: "Not now" });
 const wait = (ms) => new Promise((then) => setTimeout(then, ms));

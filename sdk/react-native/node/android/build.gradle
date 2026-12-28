@@ -1,9 +1,9 @@
-// The node for Android. An app that names `@appd/react-native-node` has it by itself; the library is built by ../build.sh.
+// The node for Android. An app that names `@nimbusxr/appd-react-native-node` has it by itself; the library is built by ../build.sh.
 apply plugin: "com.android.library"
 apply plugin: "com.facebook.react"
 
 android {
-    namespace "dev.appd.reactnative.node"
+    namespace "us.nimbusxr.appd.reactnative.node"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig { minSdk 30 }
 }

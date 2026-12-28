@@ -1,5 +1,5 @@
 // Rows of which there are more than anybody sends at once: those that were asked for so far, those that came new, and how one goes on.
-import type { Action } from "@appd/web";
+import type { Action } from "@nimbusxr/appd-web";
 import type { Cell, Column, Fact, Feed, Filled, Note, Row, Rows } from "./said.ts";
 import type { Left } from "./table.tsx";
 

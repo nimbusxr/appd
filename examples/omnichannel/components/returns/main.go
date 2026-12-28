@@ -15,9 +15,10 @@
 package main
 
 import (
-	"appd"
 	"encoding/json"
 	"fmt"
+
+	appd "github.com/nimbusxr/appd/sdk/go"
 )
 
 func init() { appd.Handle(handle) }

@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// The node for iPhone and iPad, joined to an app that names `@appd/react-native-node` as `../Package.swift` is. The library is built by build.sh.
+// The node for iPhone and iPad, joined to an app that names `@nimbusxr/appd-react-native-node` as `../Package.swift` is. The library is built by build.sh.
 let package = Package(
     name: "AppdReactNativeNode",
     platforms: [.iOS(.v17)],

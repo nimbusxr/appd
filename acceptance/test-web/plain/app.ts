@@ -2,11 +2,11 @@
 // and `lamp`, which says beside the place, for as long as it is at work, that it burns. It asks whether somebody agrees to what their device is to
 // sign, also as `bare-web` (`web.bare.json`), which carries nothing that could.
 // The place is called what the application is called, and has its colour.
-import { App, type Place } from "@appd/web";
-import { draw, end, type PieceView } from "@appd/web/blocks";
-import { agree } from "@appd/pieces/agree";
-import { code } from "@appd/pieces/code";
-import { scene } from "@appd/pieces/scene";
+import { App, type Place } from "@nimbusxr/appd-web";
+import { draw, end, type PieceView } from "@nimbusxr/appd-web/blocks";
+import { agree } from "@nimbusxr/appd-pieces/agree";
+import { code } from "@nimbusxr/appd-pieces/code";
+import { scene } from "@nimbusxr/appd-pieces/scene";
 
 const app = new App(), main = document.querySelector("main")!, line = document.querySelector("p")!, places = new Map<string, HTMLElement>();
 const go = (place: Place): void => { history.pushState(null, "", app.href(place)); open(app.place()); };

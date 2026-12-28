@@ -12,4 +12,4 @@ flutter:
   plugin:
     platforms:
       ios: { pluginClass: AppdCameraPlugin }
-      android: { package: dev.appd.camera, pluginClass: AppdCameraPlugin }
+      android: { package: us.nimbusxr.appd.camera, pluginClass: AppdCameraPlugin }

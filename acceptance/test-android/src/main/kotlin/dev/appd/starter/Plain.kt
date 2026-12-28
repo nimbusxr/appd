@@ -14,9 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import dev.appd.AppdApp
-import dev.appd.blocks.BlockScreen
-import dev.appd.scene.SolidScene
+import us.nimbusxr.appd.AppdApp
+import us.nimbusxr.appd.blocks.BlockScreen
+import us.nimbusxr.appd.scene.SolidScene
 
 /**
  * An app with a place for what components draw in building blocks, and a line for what became of a press. It has one piece of its own, `scene`:

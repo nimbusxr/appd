@@ -1,4 +1,4 @@
-import { AsTallAsWide, type Told } from "@appd/react-native";
+import { AsTallAsWide, type Told } from "@nimbusxr/appd-react-native";
 import { useEffect, type ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import MapPlace from "./AppdMapNativeComponent.ts";

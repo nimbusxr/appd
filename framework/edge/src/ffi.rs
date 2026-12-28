@@ -49,10 +49,10 @@ pub extern "C" fn appd_edge_forget() {
     }
 }
 
-/// The same for an app on Android, where `dev.appd.EdgeHost` declares it (`phone/java`). `context`
+/// The same for an app on Android, where `us.nimbusxr.appd.EdgeHost` declares it (`phone/java`). `context`
 /// is the app's: Android checks the origin's certificate, and wants to know who asks.
 #[cfg(target_os = "android")]
-#[jni::jni_mangle("dev.appd.EdgeHost", "start")]
+#[jni::jni_mangle("us.nimbusxr.appd.EdgeHost", "start")]
 pub fn android_start<'a>(mut env: jni::EnvUnowned<'a>, _class: jni::objects::JClass<'a>, context: jni::objects::JObject<'a>, config: jni::objects::JString<'a>) -> jni::sys::jint {
     env.with_env(|env| -> Result<jni::sys::jint, jni::errors::Error> {
         rustls_platform_verifier::android::init_with_env(env, context)?;
@@ -61,7 +61,7 @@ pub fn android_start<'a>(mut env: jni::EnvUnowned<'a>, _class: jni::objects::JCl
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 #[cfg(target_os = "android")]
-#[jni::jni_mangle("dev.appd.EdgeHost", "forget")]
+#[jni::jni_mangle("us.nimbusxr.appd.EdgeHost", "forget")]
 pub fn android_forget<'a>(_env: jni::EnvUnowned<'a>, _class: jni::objects::JClass<'a>) {
     appd_edge_forget();
 }

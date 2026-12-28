@@ -35,7 +35,7 @@ for (const { name, panel: wide, at, blocks } of cases) test(name, { skip }, asyn
   assert.deepEqual(named(page, wide), at);
 });
 
-registerHooks({ resolve: (name, context, next) => next(name === "@appd/react-native" ? new URL("../src/piece.tsx", import.meta.url).href : name, context) });
+registerHooks({ resolve: (name, context, next) => next(name === "@nimbusxr/appd-react-native" ? new URL("../src/piece.tsx", import.meta.url).href : name, context) });
 const { AppleMap } = await import("../map/src/index.tsx");
 test("what stands on a map has the middle of its lower edge at the corner from where the map moves it, or its own middle", { skip }, async (t) => {
   const { View } = globalThis.phone, block = (name) => ({ column: { children: [{ piece: { name: "at", says: { name } } }] }, style: { padding: 5 } });

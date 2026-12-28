@@ -1,9 +1,9 @@
-// What of the SDK for React Native is not JavaScript, for Android. An app that names `@appd/react-native` has it by itself.
+// What of the SDK for React Native is not JavaScript, for Android. An app that names `@nimbusxr/appd-react-native` has it by itself.
 apply plugin: "com.android.library"
 apply plugin: "com.facebook.react"
 
 android {
-    namespace "dev.appd.reactnative"
+    namespace "us.nimbusxr.appd.reactnative"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig { minSdk 30 }
 }

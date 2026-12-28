@@ -39,7 +39,7 @@ mkdir -p library/web && cd library
 printf 'application: library\ncomponents:\n  desk: { artifact: shell@1.0.0, config: { title: Library } }\n' > library.yaml
 echo '{ "name": "pages", "version": "1.0.0", "offline": true, "build": "esbuild app.ts index.html --bundle --minify --loader:.html=copy --outdir=dist --log-level=warning" }' > web/web.json
 echo '<!doctype html><title>Library</title><script type="module" src="app.js"></script>' > web/index.html
-printf 'import { start } from "@appd/react";\nimport "@appd/react/style.css";\n\nstart();\n' > web/app.ts
+printf 'import { start } from "@nimbusxr/appd-react";\nimport "@nimbusxr/appd-react/style.css";\n\nstart();\n' > web/app.ts
 appd build web
 if [ -n "$image" ]; then
   # What the guide has its reader write, but at ports that nobody has, and a server that does not start is not started again.

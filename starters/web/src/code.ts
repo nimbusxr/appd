@@ -6,7 +6,7 @@
 // than such a code can hold (4,296 letters of the kind that go close together, or 2,953 bytes) cannot be drawn: then it is the `fallback`.
 //
 // How something gets from one device to the other is no more than this to the application: another piece under the same name may send it in its own way.
-import type { PieceView } from "@appd/web/blocks";
+import type { PieceView } from "@nimbusxr/appd-web/blocks";
 import { qr } from "./qr.ts";
 
 /** The white around it that a camera needs, in squares. */

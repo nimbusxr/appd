@@ -4,7 +4,7 @@ For a page that shows the screens which components make, with any UI library. Th
 pressed. It draws nothing: what is on the page, the texts in the fields and the way back are the app's. This is a whole app, in React:
 
 ```tsx
-import { App, type Action, type Screen } from "@appd/web";
+import { App, type Action, type Screen } from "@nimbusxr/appd-web";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -99,7 +99,7 @@ different then.
 piece `{ "blocks": [ … ] }`. `blocks/` makes the page's own elements of them, without any library, and brings them up to date in place: a field that somebody types into stays that field.
 
 ```ts
-import { draw, end } from "@appd/web/blocks";
+import { draw, end } from "@nimbusxr/appd-web/blocks";
 // Again each time the panel is another. `pieces` draws the pieces of the app's own that stand among the blocks.
 draw(element, piece.blocks, panel, { href: (to) => app.href(to), go, pieces: { scanner } });
 ```
@@ -115,12 +115,12 @@ Whose a screen is says how much room there is around its panels (`view.gap`, `vi
 
 What somebody chose or typed on a screen the panel knows, for whatever draws: `panel.put(name, value)`, `panel.given(name)`, and `panel.heeds(changed)` to hear of it.
 
-**The device's owner.** A button may want them asked first (`"owner": "To lend this book"`). How that is done the app says: `app.owner = passkey(app)` (`@appd/web/passkey`), or a function of its own that answers `"yes"`,
+**The device's owner.** A button may want them asked first (`"owner": "To lend this book"`). How that is done the app says: `app.owner = passkey(app)` (`@nimbusxr/appd-web/passkey`), or a function of its own that answers `"yes"`,
 `"no"` or `"none"`. Until there is one, and without a yes, nothing is sent; a notice says which (`denied`, `unasked`). It protects whose device lies open, and proves nothing to the component.
 `passkey` makes a key the first time, which stands among the person's passwords. Browsers do it for an address with a name only, `localhost` or one with HTTPS.
 
 **What a device signs.** A button may have a `sign`: then the person's own device signs the request, for another one to do in their name, and nothing is sent. The person is asked first, in the sentence that the
-component says, and how is the app's to say: `app.agree = agree({ yes: "I agree", no: "Not now" })` (`@appd/pieces/agree`), or a function of its own that answers `true` or `false`. While it asks, nothing that a component draws
+component says, and how is the app's to say: `app.agree = agree({ yes: "I agree", no: "Not now" })` (`@nimbusxr/appd-pieces/agree`), or a function of its own that answers `true` or `false`. While it asks, nothing that a component draws
 comes to lie over it (`panel.asked()`). What was signed stands on the screen under the name that the component gave it, until its time is over: `panel.given` has it, and no request takes it along. What another device handed over, in whatever
 way it came, goes to `app.read(text)`. `sdk/pieces.md` has all of it. A page that carries nothing of the application cannot sign, and the refusal says so.
 
@@ -153,7 +153,7 @@ const app = new App({
 
 It needs `fetch`, `WebSocket`, `AbortController` and `setTimeout` beside that. `app.place(address)` reads a link of the application, wherever it was opened.
 
-**A starter** that draws tables, forms and the like, and does all of the above, is [`@appd/react`](../../starters/README.md).
+**A starter** that draws tables, forms and the like, and does all of the above, is [`@nimbusxr/appd-react`](../../starters/README.md).
 
 **Tests**: `node --test sdk/web/test/*.test.mjs` (in `mise run test`). `test/browser.mjs` stands in for the browser and for appd;
 `test/elsewhere.test.mjs` has no browser at all, and fails where anything asks for one.

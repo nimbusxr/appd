@@ -11,7 +11,7 @@
 // do the same, and there is a button for whatever has one of the `labels` (`left`, `right`, `up`, `down`, `closer`, `further`).
 //
 // It is drawn when something changed, and not otherwise. Where there is no WebGL the `fallback` is drawn.
-import { colour, type Block, type PieceView, type Told } from "@appd/web/blocks";
+import { colour, type Block, type PieceView, type Told } from "@nimbusxr/appd-web/blocks";
 import type { Scene as Said, Thing } from "./scene.gen.ts";
 import { made, meets, mesh, sides, type At, type Mesh, type Solid } from "./solids.ts";
 

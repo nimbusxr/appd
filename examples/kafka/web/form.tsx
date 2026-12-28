@@ -1,5 +1,5 @@
 // What somebody can have done, with what is to be filled in for it. What it would come to is there before anybody does it, and is asked for anew when something that it rests on is filled in.
-import type { Action, Outcome } from "@appd/web";
+import type { Action, Outcome } from "@nimbusxr/appd-web";
 import { useEffect, useId, useReducer, useRef, type FormEvent } from "react";
 import { useKept } from "./around.tsx";
 import { inLines } from "./json.ts";

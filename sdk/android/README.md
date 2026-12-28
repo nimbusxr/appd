@@ -101,5 +101,5 @@ has what is compiled kept among the app's caches, and lets go of what is remembe
 sealed with a key which the Keystore keeps (`Sealed.kt`). Nor has it what the node copied, and what still waits to be sent stays on this phone, too.
 
 **Tests** need no emulator: `gradle testDebugUnitTest` in `examples/omnichannel/android`, which includes this SDK and its modules (in `mise run test`,
-where there is an Android SDK). `src/test/kotlin/dev/appd/Host.kt` stands in for the host. A preview of a composable needs neither:
+where there is an Android SDK). `src/test/kotlin/us/nimbusxr/appd/Host.kt` stands in for the host. A preview of a composable needs neither:
 `Action("Lend", sending = true)`.

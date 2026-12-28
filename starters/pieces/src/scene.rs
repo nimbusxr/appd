@@ -1,4 +1,4 @@
-//! A view in three dimensions, for an app that has the piece `scene` (`@appd/pieces/scene` on the web). Metres; y is up, x to the right, and z
+//! A view in three dimensions, for an app that has the piece `scene` (`@nimbusxr/appd-pieces/scene` on the web). Metres; y is up, x to the right, and z
 //! towards whoever looks.
 //!
 //! ```ignore

@@ -1,9 +1,9 @@
-// The view in three dimensions for Android. An app that names `@appd/react-native-scene` has it by itself.
+// The view in three dimensions for Android. An app that names `@nimbusxr/appd-react-native-scene` has it by itself.
 apply plugin: "com.android.library"
 apply plugin: "com.facebook.react"
 
 android {
-    namespace "dev.appd.reactnative.scene"
+    namespace "us.nimbusxr.appd.reactnative.scene"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig { minSdk 30 }
     // The view itself is that of the SDK for Android. (From where this folder is, not from the app's node_modules, which only point at it.)

@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.appd.blocks"
+    namespace = "us.nimbusxr.appd.blocks"
     compileSdk = 37
     defaultConfig { minSdk = 30 }
     buildFeatures { compose = true }

@@ -1,12 +1,12 @@
 // All there is of this app in a browser. What is on a screen its components say, in blocks. This page has a place for them, the
 // application's name at the top, and a line for what became of a press. It names no screen, and is the same whatever they draw next.
-import { App, type Place, type Screen } from "@appd/web";
-import { draw, dress, end, room } from "@appd/web/blocks";
-import { passkey } from "@appd/web/passkey";
-import { agree } from "@appd/pieces/agree";
-import { code } from "@appd/pieces/code";
-import { scanner } from "@appd/pieces/scanner";
-import { scene } from "@appd/pieces/scene";
+import { App, type Place, type Screen } from "@nimbusxr/appd-web";
+import { draw, dress, end, room } from "@nimbusxr/appd-web/blocks";
+import { passkey } from "@nimbusxr/appd-web/passkey";
+import { agree } from "@nimbusxr/appd-pieces/agree";
+import { code } from "@nimbusxr/appd-pieces/code";
+import { scanner } from "@nimbusxr/appd-pieces/scanner";
+import { scene } from "@nimbusxr/appd-pieces/scene";
 
 const app = new App(), [brand, main, line, how] = ["brand", "screen", "says", "link"].map((id) => document.getElementById(id)!) as [HTMLAnchorElement, HTMLElement, HTMLElement, HTMLElement];
 const WORDS: Record<string, string> = { refused: "That could not be done", kept: "Kept on this device until there is a connection", waiting: "One moment…", unreachable: "Could not connect. Try again.", missing: "Nothing is here", read: "Read", unread: "That could not be read", away: "This needs a connection", denied: "Only the owner of this device can do that", unasked: "This page has no way to ask for that here, so nothing was done" };

@@ -24,7 +24,7 @@ when the app was built, is a release of a component and of nothing else.
   has it signs. It asks where the library is when it is opened first.
 - `react-native/`: the same for both phones, in React Native: one line that says where the library is, that it goes on with no connection, and that it has a camera, a map and a view in three dimensions.
 - `web/`: all there is of an app: a place for the blocks and a line for what became of a press. It does not know that this is a library.
-  The camera's piece is `@appd/pieces/scanner`, the room's `@appd/pieces/scene`, the code's `@appd/pieces/code`; there is no map for the web yet.
+  The camera's piece is `@nimbusxr/appd-pieces/scanner`, the room's `@nimbusxr/appd-pieces/scene`, the code's `@nimbusxr/appd-pieces/code`; there is no map for the web yet.
 - `flutter/`: the same app for both phones, in Flutter. Its own part is to say where the library is and which pieces it has: the camera, the map (on an iPhone) and the reading room ([how to start it](flutter/README.md)).
 
 A button, a sheet, what is swiped away, a chart one slides along: these are functions over the blocks, from the starter package

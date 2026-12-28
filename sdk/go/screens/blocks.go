@@ -1,12 +1,13 @@
 package screens
 
 import (
-	"appd"
-	"appd/blocks"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+
+	appd "github.com/nimbusxr/appd/sdk/go"
+	"github.com/nimbusxr/appd/sdk/go/blocks"
 )
 
 // Block is a building block: a row, a text, a picture, a shape. The SDK of each platform draws it by itself, with the words

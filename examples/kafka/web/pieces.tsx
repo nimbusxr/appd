@@ -1,5 +1,5 @@
 // The pieces, each as it is drawn. What is in them is written down in said.ts.
-import type { Panel, Piece } from "@appd/web";
+import type { Panel, Piece } from "@nimbusxr/appd-web";
 import { Component, memo, useEffect, useId, useMemo, useReducer, useRef, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { Go, useHere, useKept } from "./around.tsx";
 import { differ, type Told } from "./differ.ts";

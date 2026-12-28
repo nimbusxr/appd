@@ -1,8 +1,8 @@
 // What the blocks of one panel go by: the names on the screen, what was refused, and what moves. A block hears of what it goes by, and is drawn
 // again only where that makes a difference.
-import type { Action, Panel, Place } from "@appd/web";
-import type { Theme } from "@appd/web/blocks/look";
-import { about, agrees, type Block, ends, INPUTS, kindOf, list, meets, named, number, SCREEN, slips, tells, whys, within, written } from "@appd/web/blocks/says";
+import type { Action, Panel, Place } from "@nimbusxr/appd-web";
+import type { Theme } from "@nimbusxr/appd-web/blocks/look";
+import { about, agrees, type Block, ends, INPUTS, kindOf, list, meets, named, number, SCREEN, slips, tells, whys, within, written } from "@nimbusxr/appd-web/blocks/says";
 import type { ComponentType, ReactNode } from "react";
 import { Animated, Easing } from "react-native";
 import { way } from "./entered.ts";

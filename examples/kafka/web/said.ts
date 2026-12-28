@@ -2,7 +2,7 @@
 //
 // Everything that has a meaning is the component's to say: every word, what is counted, where something leads. Here is only how
 // it looks. So a number comes as a number, and a time as milliseconds since 1970: how they are written depends on who looks, and where.
-import type { Action, Piece, Place } from "@appd/web";
+import type { Action, Piece, Place } from "@nimbusxr/appd-web";
 
 /** How a value is written. `id`: a number that is a name, as it is. `code`: letter by letter. `many`: a count. `rate`: so many a second. `size`: bytes. `moment`: a point in time, to the millisecond. `when`: a
  *  point in time, as near as one wants to know. `span`: a length of time in milliseconds. `data`: text that is JSON, or any other. `past`: what a count was over time. */

@@ -1,7 +1,7 @@
 {
   "name": "hartwell-web",
   "version": "1.0.0",
-  "description": "Hartwell's pages: the appd SDK, the UI components of @appd/react, and the shop's own",
+  "description": "Hartwell's pages: the appd SDK, the UI components of @nimbusxr/appd-react, and the shop's own",
   "offline": true,
   "build": "rm -rf dist && mkdir dist && cp index.html dist/ && esbuild app.tsx --bundle --minify --format=esm --target=es2022 --jsx=automatic --define:process.env.NODE_ENV='\"production\"' --outdir=dist --log-level=warning"
 }

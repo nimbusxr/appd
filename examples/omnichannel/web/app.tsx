@@ -1,9 +1,9 @@
 // The page of the shop, the handhelds and the registers in a browser: the same one at every
 // address. What is on it, and where, the appd components say; here is what a price and the
-// store's floor look like, which @appd/react knows nothing of.
-import { scanner } from "@appd/pieces/scanner";
-import { Cards, components, Icon, icons, start, type Draws } from "@appd/react";
-import "@appd/react/style.css";
+// store's floor look like, which @nimbusxr/appd-react knows nothing of.
+import { scanner } from "@nimbusxr/appd-pieces/scanner";
+import { Cards, components, Icon, icons, start, type Draws } from "@nimbusxr/appd-react";
+import "@nimbusxr/appd-react/style.css";
 import "./style.css";
 
 const Price = ({ it }: { it: { now: string; was?: string } }) => <span className={it.was ? "price cut" : "price"}>{it.was && <s>{it.was}</s>}{it.now}</span>;

@@ -36,7 +36,7 @@ appd is in beta, and what it offers may still change. This page lists what you w
 - **What needs the device comes with the app.** A new piece, or a new permission, takes a new release of it. Until people have that, they see the [`fallback`](/guides/device/).
 - **The scanner reads nothing in Safari and Firefox**, which have no reader for codes, and **the map is for iPhone only**.
 - **An app in Flutter or React Native goes on without a connection** in the iPhone Simulator and on Android with 64-bit ARM. For a real iPhone that is not built yet.
-- **The page around the blocks is light**, if it is drawn by `@appd/react`, whatever the device is set to.
+- **The page around the blocks is light**, if it is drawn by `@nimbusxr/appd-react`, whatever the device is set to.
 - **Quick taps go one by one through a building's server.** Over a slow network, what somebody presses before an answer is there [goes out together](/explanations/how-it-works/#screens). A device that asks a building's server first hands it one after another.
 - **A screen cannot show which button waits for a connection.** Whoever pressed is told when they press. After that, nothing on the screen says it.
 

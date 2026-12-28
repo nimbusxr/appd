@@ -108,16 +108,16 @@ export async function lay(to) {
   for (const file of ["LICENSE", "NOTICE", "README.md"]) copyFileSync(join(ROOT, file), join(to, file));
   // (Nothing that only their own tests and development need.)
   const NOT = /(^|\/)(node_modules|test|dist|worker|README\.md|tsconfig\.json|[^/]+\.test\.mjs)$/;
-  for (const name of ["@appd/web", "@appd/pieces", "@appd/react"]) { const from = realpathSync(join(ROOT, "node_modules", name)); cpSync(from, join(modules, name), { recursive: true, filter: (path) => !NOT.test(path.slice(from.length)) }); }
+  for (const name of ["@nimbusxr/appd-web", "@nimbusxr/appd-pieces", "@nimbusxr/appd-react"]) { const from = realpathSync(join(ROOT, "node_modules", name)); cpSync(from, join(modules, name), { recursive: true, filter: (path) => !NOT.test(path.slice(from.length)) }); }
   for (const name of ["react", "react-dom", "scheduler"]) cpSync(join(ROOT, "node_modules", name), join(modules, name), { recursive: true });
 }
 
 if (process.argv[1] === import.meta.filename) {
   const [what, folder] = process.argv.slice(2);
   // Where `node_modules` is a link to that of another checkout, what is built would have the SDK as it is there, and nobody would see it.
-  const web = join(ROOT, "node_modules/@appd/web");
+  const web = join(ROOT, "node_modules/@nimbusxr/appd-web");
   if (!existsSync(web)) throw new Error(`the packages are not there: npm ci in ${ROOT}`);
-  if (realpathSync(web) !== realpathSync(join(ROOT, "sdk/web"))) throw new Error(`node_modules/@appd/web is ${realpathSync(web)}, of another checkout: run npm ci in ${ROOT}`);
+  if (realpathSync(web) !== realpathSync(join(ROOT, "sdk/web"))) throw new Error(`node_modules/@nimbusxr/appd-web is ${realpathSync(web)}, of another checkout: run npm ci in ${ROOT}`);
   if (what !== "lay" || !process.env.APPD_CARRIED) await buildCarried();
   if (what !== "carried") await buildProgram();
   if (what === "lay") await lay(resolve(folder));

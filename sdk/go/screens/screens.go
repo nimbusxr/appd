@@ -9,11 +9,12 @@
 package screens
 
 import (
-	"appd"
-	"appd/blocks"
 	"cmp"
 	"fmt"
 	"strings"
+
+	appd "github.com/nimbusxr/appd/sdk/go"
+	"github.com/nimbusxr/appd/sdk/go/blocks"
 )
 
 // Object is an object as JSON has them: what somebody sends with a press, one thing a panel shows, or a part of one.

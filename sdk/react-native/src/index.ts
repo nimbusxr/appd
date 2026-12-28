@@ -2,7 +2,7 @@
 //
 //   const app = new App(phone("https://library.example/library/main/desk"));
 //   <BlockScreen app={app} place={app.home} go={open} />
-export { App, type Owned, type Panel, type Place, type ScreenView, type View, type Way } from "@appd/web";
+export { App, type Owned, type Panel, type Place, type ScreenView, type View, type Way } from "@nimbusxr/appd-web";
 export { Blocks } from "./blocks.tsx";
 export { development, owner, phone, remember, was, type Phone } from "./device.ts";
 export { led, type Led } from "./link.ts";

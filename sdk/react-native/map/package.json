@@ -1,12 +1,12 @@
 {
-  "name": "@appd/react-native-map",
+  "name": "@nimbusxr/appd-react-native-map",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Apple's map with blocks on it: a piece for a React Native app that shows an appd application.",
   "exports": { ".": "./src/index.tsx", "./package.json": "./package.json" },
   "types": "./src/index.tsx",
-  "peerDependencies": { "@appd/react-native": "*", "react": "*", "react-native": "*" },
+  "peerDependencies": { "@nimbusxr/appd-react-native": "*", "react": "*", "react-native": "*" },
   "codegenConfig": {
     "name": "AppdMapSpec",
     "type": "components",

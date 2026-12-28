@@ -38,13 +38,13 @@ mkdir web
 ```
 
 ```ts title="library/web/app.ts"
-import { start } from "@appd/react";
-import "@appd/react/style.css";
+import { start } from "@nimbusxr/appd-react";
+import "@nimbusxr/appd-react/style.css";
 
 start();
 ```
 
-`@appd/react` comes with appd. It draws the blocks, and around them what every screen has: the name at the top, and a line that says what became of a button.
+`@nimbusxr/appd-react` comes with appd. It draws the blocks, and around them what every screen has: the name at the top, and a line that says what became of a button.
 
 ```json title="library/web/web.json"
 {
@@ -427,7 +427,7 @@ The part that `holds` made leaves the page you have open, and its rule goes with
 
 A phone draws the same blocks, with its own text and its own fields. For an iPhone you need a Mac with Xcode, for Android a Mac or a Linux machine with Android Studio. There is also a way [with Flutter](#flutter) or [with React Native](#react-native), one app for both. Take one, several or none: nothing after this part rests on it, and you can go on with [Another look](#another-look).
 
-The whole app is one view, `AppdScreens`. It comes with appd, as `@appd/react` does, and has the same around the blocks: the name at the top, the way back, and the line that says what became of a button. The only thing the app knows of our library is the address.
+The whole app is one view, `AppdScreens`. It comes with appd, as `@nimbusxr/appd-react` does, and has the same around the blocks: the name at the top, the way back, and the line that says what became of a button. The only thing the app knows of our library is the address.
 
 ### iPhone
 
@@ -516,7 +516,7 @@ package org.example.library
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import dev.appd.ui.AppdScreens
+import us.nimbusxr.appd.ui.AppdScreens
 
 class Library : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -678,11 +678,11 @@ xcrun simctl launch booted org.example.libraryApp
 This, too, is one app for both phones. React Native needs a project for each of them, with some twenty files that are much the same in every app. One for our library comes with appd, in `examples/library/react-native`, so there is nothing to write. This is what it does:
 
 ```js title="appd/examples/library/react-native/index.js" react-native
-import { CameraScanner } from "@appd/react-native-camera";
-import { AppleMap } from "@appd/react-native-map";
-import { linked } from "@appd/react-native-node";
-import { SolidScene } from "@appd/react-native-scene";
-import { AppdScreens } from "@appd/react-native-ui";
+import { CameraScanner } from "@nimbusxr/appd-react-native-camera";
+import { AppleMap } from "@nimbusxr/appd-react-native-map";
+import { linked } from "@nimbusxr/appd-react-native-node";
+import { SolidScene } from "@nimbusxr/appd-react-native-scene";
+import { AppdScreens } from "@nimbusxr/appd-react-native-ui";
 import { AppRegistry } from "react-native";
 
 const pieces = { scanner: CameraScanner, scene: SolidScene, map: AppleMap };
@@ -715,7 +715,7 @@ xcrun simctl install booted ../appd/examples/library/react-native/ios/build/app/
 xcrun simctl launch booted dev.appd.library
 ```
 
-**If you have an app in React Native already**, it needs the packages that begin with `@appd/` in that folder's `package.json`, and those of others that are named beside them. Its `metro.config.js` says where appd's packages are, since they lie outside your app. Then `AppdScreens` is one view among yours. This was done with React Native 0.89.
+**If you have an app in React Native already**, it needs the packages that begin with `@nimbusxr/appd-` in that folder's `package.json`, and those of others that are named beside them. Its `metro.config.js` says where appd's packages are, since they lie outside your app. Then `AppdScreens` is one view among yours. This was done with React Native 0.89.
 
 [Some things](/explanations/limits/#screens) an app in React Native cannot do yet, the same as in Flutter.
 

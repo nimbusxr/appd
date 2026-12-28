@@ -1,5 +1,5 @@
 {
-  "name": "@appd/react-native-node",
+  "name": "@nimbusxr/appd-react-native-node",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "name": "AppdNodeSpec",
     "type": "modules",
     "jsSrcsDir": "src",
-    "android": { "javaPackageName": "dev.appd.reactnative.node" },
+    "android": { "javaPackageName": "us.nimbusxr.appd.reactnative.node" },
     "ios": { "modulesProvider": { "AppdNode": "AppdNode" } }
   }
 }

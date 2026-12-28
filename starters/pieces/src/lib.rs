@@ -1,7 +1,7 @@
 //! The pieces the UI components in `starters/` draw, for a component written in Rust to say them.
 //!
 //! This is no part of appd: it is the other half of a library of UI components. A component that
-//! uses it says `pieces::table(…)`, and `@appd/react` in a browser (and its like on a phone) draw
+//! uses it says `pieces::table(…)`, and `@nimbusxr/appd-react` in a browser (and its like on a phone) draw
 //! a table. An application whose screens are drawn by something else uses something else here, or
 //! writes the objects out: a piece is JSON with one key that says what it is.
 //!

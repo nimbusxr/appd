@@ -1,9 +1,9 @@
 {
-  "name": "@appd/pieces",
+  "name": "@nimbusxr/appd-pieces",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Pieces for the web that building blocks cannot say, each a file of its own: an app imports those it wants.",
   "exports": { "./agree": "./src/agree.ts", "./code": "./src/code.ts", "./qr": "./src/qr.ts", "./scanner": "./src/scanner.ts", "./scene": "./src/scene.ts" },
-  "dependencies": { "@appd/web": "1.0.0" }
+  "dependencies": { "@nimbusxr/appd-web": "1.0.0" }
 }

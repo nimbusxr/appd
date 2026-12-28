@@ -1,7 +1,7 @@
 // A whole app for one application, by the address of its shell. It names no screen: what is on them, and which there are, its components say.
 //
 //   AppRegistry.registerComponent("library", () => () => <AppdScreens at="https://library.example/library/main/desk" />);
-import { App, BlockScreen, development, led, owner, Palette, phone, remember, themed, useApp, useScreen, was, type BlockScreenProps, type NodeLibrary, type Place } from "@appd/react-native";
+import { App, BlockScreen, development, led, owner, Palette, phone, remember, themed, useApp, useScreen, was, type BlockScreenProps, type NodeLibrary, type Place } from "@nimbusxr/appd-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, BackHandler, Linking, StatusBar, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -30,7 +30,7 @@ function app(at: string, node?: NodeLibrary): App { let it = apps.get(at); if (!
 export interface AppdScreensProps {
   /** Where the application's shell is, as a browser would open it. */
   at: string;
-  /** For an app that goes on with no connection: `linked`, of `@appd/react-native-node`. */
+  /** For an app that goes on with no connection: `linked`, of `@nimbusxr/appd-react-native-node`. */
   node?: NodeLibrary;
   /** What draws a `piece` that a component places, by its name, beside `code`, which holds a text up for another device's camera. */
   pieces?: BlockScreenProps["pieces"];

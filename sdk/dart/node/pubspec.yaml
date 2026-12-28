@@ -11,4 +11,4 @@ flutter:
   plugin:
     platforms:
       ios: { pluginClass: AppdNodePlugin }
-      android: { package: dev.appd, pluginClass: AppdNodePlugin }
+      android: { package: us.nimbusxr.appd, pluginClass: AppdNodePlugin }

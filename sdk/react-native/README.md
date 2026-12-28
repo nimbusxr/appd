@@ -5,7 +5,7 @@ For an app in React Native, on iPhone and on Android, whose screens the componen
 had thought of. It has no words, no colours of its own and no way back: a library has those ([`starters/react-native`](../../starters/README.md)), or your app.
 
 ```tsx
-import { App, BlockScreen, phone } from "@appd/react-native";
+import { App, BlockScreen, phone } from "@nimbusxr/appd-react-native";
 
 const app = new App(phone("https://library.example/library/main/desk"));
 app.onGo = (place) => open(place); // your own navigation
@@ -38,7 +38,7 @@ An app goes on working with no connection where it carries a **node**: appd's ed
 that the composition embeds on a device. That is a package of its own, [`node/`](node), so that an app without one carries none of it:
 
 ```tsx
-import { linked } from "@appd/react-native-node";
+import { linked } from "@nimbusxr/appd-react-native-node";
 
 const app = new App(phone("https://library.example/library/main/desk", linked));
 ```

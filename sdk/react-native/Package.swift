@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// What of this is not JavaScript, for iPhone and iPad. React Native's own script joins it to an app that names `@appd/react-native`
+// What of this is not JavaScript, for iPhone and iPad. React Native's own script joins it to an app that names `@nimbusxr/appd-react-native`
 // (`react-native spm`): the two packages are in the app's folder then, seen from where that script puts this one.
 let package = Package(
     name: "AppdReactNative",

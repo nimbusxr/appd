@@ -18,17 +18,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.appd.AppdApp
-import dev.appd.Place
-import dev.appd.camera.CameraScanner
-import dev.appd.get
-import dev.appd.isNull
-import dev.appd.text
-import dev.appd.ui.Cards
-import dev.appd.ui.Design
-import dev.appd.ui.Look
-import dev.appd.ui.Page
-import dev.appd.ui.Words
+import us.nimbusxr.appd.AppdApp
+import us.nimbusxr.appd.Place
+import us.nimbusxr.appd.camera.CameraScanner
+import us.nimbusxr.appd.get
+import us.nimbusxr.appd.isNull
+import us.nimbusxr.appd.text
+import us.nimbusxr.appd.ui.Cards
+import us.nimbusxr.appd.ui.Design
+import us.nimbusxr.appd.ui.Look
+import us.nimbusxr.appd.ui.Page
+import us.nimbusxr.appd.ui.Words
 import kotlinx.serialization.json.JsonElement
 
 /**

@@ -189,7 +189,7 @@ jobs:
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           for arch in amd64 arm64; do
             chmod 755 "built/workerd-$arch/workerd" # an artifact does not keep that it is a program
-            printf 'FROM scratch\nLABEL org.opencontainers.image.source=https://github.com/nimbusxr/appd org.opencontainers.image.licenses=Apache-2.0 dev.appd.built-by=%s\nCOPY workerd /workerd\n' "$BUILT" \
+            printf 'FROM scratch\nLABEL org.opencontainers.image.source=https://github.com/nimbusxr/appd org.opencontainers.image.licenses=Apache-2.0 us.nimbusxr.appd.built-by=%s\nCOPY workerd /workerd\n' "$BUILT" \
               | docker buildx build --quiet --load --provenance=false --platform "linux/$arch" --tag "$IMAGE-$arch" --file - "built/workerd-$arch"
             docker push "$IMAGE-$arch"
           done

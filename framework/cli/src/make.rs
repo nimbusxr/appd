@@ -192,7 +192,7 @@ const KINDS: [(&str, &str); 13] = [("html", "text/html; charset=utf-8"), ("js", 
 /// that a host runs. web.json says its name, its version, the folder they are in (`files`), how
 /// they are made (`build`, a command run there first), with whatever tools its team likes, and whether
 /// it goes on in a browser that has no connection (`offline`). What came with appd that command finds
-/// too, where its folder has none of its own: esbuild, @appd/web, @appd/react.
+/// too, where its folder has none of its own: esbuild, @nimbusxr/appd-web, @nimbusxr/appd-react.
 fn build_web(job: &Job, told: Tell) -> Done<Artifact> {
     let mut about = job.manifest.clone();
     let files = about.take("files").text().unwrap_or("dist").to_string();

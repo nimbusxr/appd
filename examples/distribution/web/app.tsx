@@ -1,7 +1,7 @@
 // The page of this application in a browser: the same one at every address. What is on it, and
 // where, its appd components say.
-import { icons, start } from "@appd/react";
-import "@appd/react/style.css";
+import { icons, start } from "@nimbusxr/appd-react";
+import "@nimbusxr/appd-react/style.css";
 
 start({
   icons: {

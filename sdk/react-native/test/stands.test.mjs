@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { natives, over, screen, shows } from "./phone.mjs";
-registerHooks({ resolve: (name, context, next) => next(name === "@appd/react-native" ? new URL("../src/piece.tsx", import.meta.url).href : name, context) });
+registerHooks({ resolve: (name, context, next) => next(name === "@nimbusxr/appd-react-native" ? new URL("../src/piece.tsx", import.meta.url).href : name, context) });
 const { SolidScene } = await import("../scene/src/index.tsx"), { AppleMap } = await import("../map/src/index.tsx");
 
 const words = (value) => ({ text: { value } }), says = { name: "copy", chosen: "accent", things: [

@@ -7,7 +7,7 @@
 // of sight for two seconds. `formats` are the words of the Barcode Detection API; left out, all that the browser reads. `over` lies over the
 // picture. The camera is asked for when this is drawn, and is off while nobody looks at the page. Where there is none, or nobody allows it, or
 // the browser reads no codes (Safari and Firefox do not), the `fallback` is drawn.
-import type { PieceView, Told } from "@appd/web/blocks";
+import type { PieceView, Told } from "@nimbusxr/appd-web/blocks";
 
 interface Detector { detect(from: HTMLVideoElement): Promise<{ rawValue: string }[]> }
 declare const BarcodeDetector: { new (how: { formats: string[] }): Detector; getSupportedFormats(): Promise<string[]> };

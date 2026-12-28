@@ -1,7 +1,7 @@
 // A screen of an application's, by its place: its panels one below the other, as its components say them now.
-import type { App, Place, ScreenView } from "@appd/web";
-import type { Theme } from "@appd/web/blocks/look";
-import { number } from "@appd/web/blocks/says";
+import type { App, Place, ScreenView } from "@nimbusxr/appd-web";
+import type { Theme } from "@nimbusxr/appd-web/blocks/look";
+import { number } from "@nimbusxr/appd-web/blocks/says";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from "react";
 import { Animated, View, type ScrollView } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";

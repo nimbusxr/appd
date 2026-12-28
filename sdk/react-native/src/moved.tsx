@@ -1,7 +1,7 @@
 // A block that moves: it goes along with a finger or with how far somebody scrolled (`follow`), or takes a moment to change (`transition`).
 // Only where it is, how large, how turned and how faint it is changes: a device does that by itself on every frame, without this app's code.
-import type { Style } from "@appd/web/blocks/look";
-import { along, lines, number, seen, SIGHT, type Line, type Word } from "@appd/web/blocks/says";
+import type { Style } from "@nimbusxr/appd-web/blocks/look";
+import { along, lines, number, seen, SIGHT, type Line, type Word } from "@nimbusxr/appd-web/blocks/says";
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Animated, Easing, Pressable, View, type PressableProps } from "react-native";
 import { GestureDetector, type PanGesture } from "react-native-gesture-handler";

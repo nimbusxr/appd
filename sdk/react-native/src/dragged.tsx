@@ -1,6 +1,6 @@
 // A block that somebody can drag (`drag`). The finger moves what goes along with it without this app's code; that is asked where it is to come to
 // rest once the finger is gone, and does what is said there.
-import { ends, nearest, number, stops } from "@appd/web/blocks/says";
+import { ends, nearest, number, stops } from "@nimbusxr/appd-web/blocks/says";
 import { useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { Animated } from "react-native";
 import { usePanGesture } from "react-native-gesture-handler";

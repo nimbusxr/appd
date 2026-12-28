@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// The camera for iPhone and iPad, joined to an app that names `@appd/react-native-camera` as `../Package.swift` is.
+// The camera for iPhone and iPad, joined to an app that names `@nimbusxr/appd-react-native-camera` as `../Package.swift` is.
 let react: [Target.Dependency] = [
     .product(name: "ReactHeaders", package: "ReactNative"), .product(name: "ReactNativeHeaders", package: "ReactNative"),
     .product(name: "ReactNativeDependenciesHeaders", package: "ReactNative"), .product(name: "ReactAppHeaders", package: "React-GeneratedCode"),
