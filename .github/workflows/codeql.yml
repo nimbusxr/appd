@@ -27,6 +27,8 @@ jobs:
       fail-fast: false
       matrix:
         language: [actions, javascript-typescript, rust]
+    env: # for both steps: the code is read in the second
+      CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: '-test' # the tests that stand beside what they test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,8 +45,6 @@ jobs:
               - '**/*.test.*'
               - '**/*_test.*'
               - acceptance/**
-        env:
-          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: '-test' # the tests that stand beside what they test
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
