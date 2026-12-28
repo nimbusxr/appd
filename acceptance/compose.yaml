@@ -31,11 +31,11 @@ services:
   # A model, as an assistant sees one, a library's catalogue that somebody else runs, and the assistant that stands in for Claude: axx's
   # mock (WireMock), which answers from models/mappings. No real model is asked, ever.
   models:
+    <<: *to-origin
     image: ghcr.io/nimbusxr/axx-wiremock:0.8.2026120301
     volumes: ["./models:/home/wiremock"]
     ports: ["127.0.0.1:8086:8080"]
     healthcheck: *soon
-    stop_grace_period: 1s
   # A payment provider and a carrier, as a shop sees them: systems that somebody else runs, with books of their own. It loses answers and keeps
   # people waiting for the cards that ask for it.
   provider:
