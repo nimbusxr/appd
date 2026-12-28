@@ -97,7 +97,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-appd = { path = "../../appd/sdk/rust" }
+appd = { git = "https://github.com/nimbusxr/appd" }
 ```
 
 ```rust title="library/books/src/lib.rs"
@@ -238,8 +238,8 @@ curl "http://127.0.0.1:8787/library/main/desk/books?panel=list&part=blocks"
 
 ```diff lang="toml" title="library/loans/Cargo.toml"
  [dependencies]
- appd = { path = "../../appd/sdk/rust" }
-+pieces = { path = "../../appd/starters/pieces", package = "appd-pieces" }
+ appd = { git = "https://github.com/nimbusxr/appd" }
++pieces = { git = "https://github.com/nimbusxr/appd", package = "appd-pieces" }
 ```
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
@@ -326,8 +326,8 @@ Now lend it to Grace. The form is gone, and the screen says "Grace has it", also
 
 ```diff lang="toml" title="library/holds/Cargo.toml"
  [dependencies]
- appd = { path = "../../appd/sdk/rust" }
-+pieces = { path = "../../appd/starters/pieces", package = "appd-pieces" }
+ appd = { git = "https://github.com/nimbusxr/appd" }
++pieces = { git = "https://github.com/nimbusxr/appd", package = "appd-pieces" }
 ```
 
 ```diff lang="rust" title="library/holds/src/lib.rs"
@@ -428,6 +428,12 @@ The part that `holds` made leaves the page you have open, and its rule goes with
 A phone draws the same blocks, with its own text and its own fields. For an iPhone you need a Mac with Xcode 26.6 or newer, for Android a Mac or a Linux machine with Android Studio. There is also a way [with Flutter](#flutter) or [with React Native](#react-native), one app for both. Take one, several or none: nothing after this part rests on it, and you can go on with [Another look](#another-look).
 
 The whole app is one view, `AppdScreens`. It comes with appd, as `@nimbusxr/appd-react` does, and has the same around the blocks: the name at the top, the way back, and the line that says what became of a button. The only thing the app knows of our library is the address.
+
+What draws in an app is in appd's repository. Clone it beside the library, if it is not there already:
+
+```sh
+git clone https://github.com/nimbusxr/appd ../appd
+```
 
 ### iPhone
 
@@ -571,11 +577,11 @@ android.useAndroidX=true
 org.gradle.jvmargs=-Xmx2g
 ```
 
-We build this one with a command too. Gradle is among the tools that mise fetched for appd, so we borrow it from there. `ANDROID_HOME` is where Android Studio keeps the Android SDK, on Linux `~/Android/Sdk`:
+We build this one with a command too. appd's repository says which Gradle and which Java go with it, and [mise](https://mise.jdx.dev) fetches them. `ANDROID_HOME` is where Android Studio keeps the Android SDK, on Linux `~/Android/Sdk`:
 
 ```sh
 export ANDROID_HOME="$HOME/Library/Android/sdk"
-mise -C ../appd exec -- gradle -q -p ../library/android :assembleDebug
+mise -C ../appd exec gradle java -- gradle -q -p ../library/android :assembleDebug
 ```
 
 Start an emulator in Android Studio, from its Device Manager. In there, `127.0.0.1` is the emulator itself. The first line makes it this machine, for this one port:
@@ -675,7 +681,7 @@ xcrun simctl launch booted org.example.libraryApp
 
 ### React Native
 
-This, too, is one app for both phones. React Native needs a project for each of them, with some twenty files that are much the same in every app. One for our library comes with appd, in `examples/library/react-native`, so there is nothing to write. This is what it does:
+This, too, is one app for both phones. React Native needs a project for each of them, with some twenty files that are much the same in every app. One for our library is in the repository you cloned, in `examples/library/react-native`, so there is nothing to write. This is what it does:
 
 ```js title="appd/examples/library/react-native/index.js" react-native
 import { CameraScanner } from "@nimbusxr/appd-react-native-camera";

@@ -21,6 +21,7 @@ It is an implementation of *spatiotemporal composability* ([arXiv:2608.25512](ht
 [workerd](https://github.com/cloudflare/workerd).
 
 **Using appd?** Everything is at **[appd.nimbusxr.us](https://appd.nimbusxr.us)**: a tutorial, the guides, and how it works.
+[Installing it](https://appd.nimbusxr.us/guides/install/) is one command, with Homebrew or a script, and on a server a container image.
 
 > [!WARNING]
 > **appd is an experiment, in beta.** Nobody runs it in production. Manifests, SDKs, commands and what is stored may change

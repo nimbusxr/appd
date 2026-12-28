@@ -19,8 +19,8 @@ This guide goes on with the library from [Your first screens](/tutorials/screens
 
 ```diff lang="toml" title="library/books/Cargo.toml"
  [dependencies]
- appd = { path = "../../appd/sdk/rust" }
-+pieces = { path = "../../appd/starters/pieces", package = "appd-pieces" }
+ appd = { git = "https://github.com/nimbusxr/appd" }
++pieces = { git = "https://github.com/nimbusxr/appd", package = "appd-pieces" }
 ```
 
 ```diff lang="rust" title="library/books/src/lib.rs"
@@ -178,7 +178,7 @@ For Android it is the library `appd-camera`, which brings the permission along:
 
 ```sh
 export ANDROID_HOME="$HOME/Library/Android/sdk"
-mise -C ../appd exec -- gradle -q -p ../library/android :assembleDebug
+mise -C ../appd exec gradle java -- gradle -q -p ../library/android :assembleDebug
 ```
 
 For Flutter it is the package `appd_camera`, for both phones. It brings Android's permission along, and the iPhone needs its sentence here too:
@@ -223,7 +223,7 @@ You get to the book's screen without pressing anything. The camera of an Android
 
 This time the apps had to be built again, because the camera is something new in them. The next screen with a camera on it, from whichever component, needs no new app.
 
-In React Native it is the package `@nimbusxr/appd-react-native-camera`, in `appd/sdk/react-native/camera`: `pieces={{ scanner: CameraScanner }}`. The app that comes with appd has it, with the sentence in `ios/Library/Info.plist`.
+In React Native it is the package `@nimbusxr/appd-react-native-camera`, in `appd/sdk/react-native/camera`: `pieces={{ scanner: CameraScanner }}`. The app in appd's repository has it, with the sentence in `ios/Library/Info.plist`.
 
 ## Ask for the owner
 

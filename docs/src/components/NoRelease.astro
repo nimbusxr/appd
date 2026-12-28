@@ -1,0 +1,15 @@
+---
+// What a page says that installs something, as long as there is no release of appd (src/lib/release.mjs).
+import { Aside, Code } from '@astrojs/starlight/components';
+interface Props { title: string; parts: { says: string; commands: string }[] }
+const { title, parts } = Astro.props;
+/** What in these words is more than text: a link, and a word of code. */
+const drawn = (text: string) => text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>').replace(/`([^`]+)`/g, '<code>$1</code>');
+---
+<Aside type="caution" title={title}>
+	{parts.map(({ says, commands }) => <><p set:html={drawn(says)} /><div class="typed"><Code code={commands} lang="sh" /></div></>)}
+</Aside>
+<style>
+	.typed { margin-block: 1rem; }
+	.typed:last-child { margin-bottom: 0; }
+</style>

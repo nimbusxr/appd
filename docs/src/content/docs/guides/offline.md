@@ -37,11 +37,18 @@ The code of `loans` can stay as it is. What is missing is permission: a componen
 
 ## Start a device
 
-For trying it out, a second program on your own machine is the device. It is started from appd's folder. Open a third terminal, in the same folder as the others:
+For trying it out, a second program on your own machine is the device. It is not among what you installed: it is started from appd's repository, with tools that [mise](https://mise.jdx.dev) fetches. In the second terminal, clone it beside the library, if it is not there already:
+
+```sh
+git clone https://github.com/nimbusxr/appd ../appd
+(cd ../appd && mise install node rust zig && npm install)
+```
+
+Then open a third terminal, in the same folder as the others:
 
 ```sh stays
 cd ../appd
-mise exec -- node framework/cli/edge.mjs serve --port 8790 --origin http://127.0.0.1:8787 --app library
+mise exec node rust zig -- node framework/cli/edge.mjs serve --port 8790 --origin http://127.0.0.1:8787 --app library
 ```
 
 ```console
@@ -290,7 +297,7 @@ Whatever you choose, tell people what they are looking at. An answer that a devi
 
 ## In an app
 
-Here a program of its own was the device. An app that people open can carry the same inside it, and nothing about your components or their screens is different then. None of your components is in the app when you build it: it fetches them the first time it has a connection, and what you release later as well.
+Here a program of its own was the device. (`appd/…` below is the repository you cloned.) An app that people open can carry the same inside it, and nothing about your components or their screens is different then. None of your components is in the app when you build it: it fetches them the first time it has a connection, and what you release later as well.
 
 - **A web app** says `"offline": true` in its `web.json`. The browser gets what it needs with the page.
 - **An app for iPhone** names the product `AppdNode` of the SDK, and hands over `node: .linked`: `AppdScreens(at: "…", node: .linked)`. It is linked with `libappd_edge.a`, which is built from `appd/framework/edge` for the iPhone's processor. The app in `appd/examples/calculator/ios` is linked that way, and its `build.sh` has the commands.

@@ -63,8 +63,7 @@ same('the groups of commands', Object.values(groups).flat(), [...commands.keys()
 const options = (text) => text.split(/(?:;\s*|(?<!,)\s+)(?=--[a-z-]+(?:, --[a-z-]+)*: )/).map((part, i) => (part.startsWith('--') ? `- ${prose(part)}` : prose(part)) + (i ? '' : '\n')).join('\n');
 const prose = (text) => tag(text).replace(/(--[a-z][a-z-]*|\bAPPD_[A-Z_]+\b|\b[a-z]+\/[a-z][\w/.-]*)/g, '`$1`').replace(/^(.)/, (c) => c.toUpperCase()).replace(/([^.])$/, '$1.');
 page('cli', 'The appd command', 'Every command of appd, what it takes and what it does.', `
-The command is in the folder \`framework/cli\` of a clone of the repository: \`export PATH="$PWD/framework/cli:$PATH"\` there makes it work in any folder.
-It says the same as this page when it is run without anything after it.
+[Installing appd](/guides/install/) gives you this command. It says the same as this page when it is run without anything after it.
 
 It talks to the instance of appd at \`http://127.0.0.1:8787\`, and manages it one port below. These variables say otherwise:
 

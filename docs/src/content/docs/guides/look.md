@@ -127,7 +127,7 @@ The first button only puts a value: `lend` is 0 now, and the sheet is there whil
 
 The sheet and the field are the package's, the button in it is ours. Neither knows of the other.
 
-There is nothing special about `pieces`: it is an ordinary Rust package, and its functions give back a `Block`. Your design team can publish one under its own name, begin with a copy of this one (it is in `appd/starters/pieces`), or do without. Whoever calls a function can still change what comes back: `field(…).style(style! { max_width: 320 })` adds to what the package said.
+There is nothing special about `pieces`: it is an ordinary Rust package, and its functions give back a `Block`. Your design team can publish one under its own name, begin with a copy of this one (it is in [`starters/pieces`](https://github.com/nimbusxr/appd/tree/main/starters/pieces)), or do without. Whoever calls a function can still change what comes back: `field(…).style(style! { max_width: 320 })` adds to what the package said.
 
 ## From a component that draws for the others
 
@@ -149,7 +149,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-appd = { path = "../../appd/sdk/rust" }
+appd = { git = "https://github.com/nimbusxr/appd" }
 ```
 
 ```rust title="library/covers/src/lib.rs"
@@ -326,7 +326,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-appd = { path = "../../appd/sdk/rust" }
+appd = { git = "https://github.com/nimbusxr/appd" }
 ```
 
 ```rust title="library/paper/src/lib.rs"

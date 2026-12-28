@@ -7,11 +7,12 @@ appd is in beta, and what it offers may still change. This page lists what you w
 
 ## Before you rely on it
 
-- **Nobody uses it in production.** There is no finished release, and nothing says that what you write today still works tomorrow.
+- **Nobody uses it in production.** Nothing says that what you write for one version still works with the next.
 - **It depends on experimental features of workerd**, in one fixed version. They may change.
 - **It is not a safe place for code you do not trust.** Components are kept apart from each other by V8, inside one process. In a clone of appd's repository, `node framework/cli/gvisor.mjs serve` puts one more wall around that process, and not between the components in it.
 - **Two apps have run on a real iPhone**, both made with SwiftUI. None has run on a real Android phone, and none made with Flutter or React Native on any real phone, only on simulators and emulators.
 - **No app made with appd has been through a store's review.** [What the stores allow](/explanations/app-stores/) says what we read in their rules.
+- **There is no appd for Windows**, and none for a Linux without glibc, such as Alpine. [Installing appd](/guides/install/) says what there is.
 
 ## Components
 

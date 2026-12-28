@@ -10,8 +10,11 @@
 // A page that starts containers (CONTAINERS) is followed only where it is named: it needs Docker, builds the image, and
 // takes some minutes.
 //
-// The reader's clone is a clone of this repository: what is not committed is not in it. appd listens where APPD_URL
-// says and a device where APPD_EDGE_URL does, or where the pages say.
+// What a reader has from GitHub is made here instead, and nothing of appd is fetched: the release out of this checkout, as it lies here
+// (framework/cli/release.mjs), which the reader's install.sh then installs; the images under the names a page gives them; the SDK
+// that a component names. The reader's clone is a clone of this repository: what is not committed is not in it.
+//
+// appd listens where APPD_URL says and a device where APPD_EDGE_URL does, or where the pages say.
 //
 // The reader has two terminals: in the first one `appd dev` runs, and the commands of a page are run in the second, both
 // in the folder of the application. A block of commands is something else where it is marked so:
@@ -24,7 +27,7 @@
 //   react-native   the same with React Native, where this checkout has it already: it is large, and fetched for nobody who did not ask
 // Output marked `stays` is what the first terminal prints next, once the files above it are saved, and output marked
 // `stays last` what the one prints next that was opened last.
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { fences } from '../src/lib/fences.mjs';
 
-const docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), root = path.resolve(docs, '..');
 process.chdir(docs);
 const { values: { in: kept }, positionals } = parseArgs({ allowPositionals: true, options: { in: { type: 'string' } } });
 const TUTORIAL = 'tutorials/first-app', AFTER = { 'guides/look': 'tutorials/screens', 'guides/device': 'tutorials/screens', 'guides/titles': 'tutorials/screens', 'guides/events': 'guides/servers' }, CONTAINERS = ['guides/servers', 'guides/events'];
@@ -46,10 +49,15 @@ const needs = { simulator, emulator: process.env.ANDROID_SERIAL, flutter: spawnS
 	'react-native': fs.existsSync('../examples/library/react-native/node_modules/react-native') };
 const url = new URL(process.env.APPD_URL ?? 'http://127.0.0.1:8787'), device = new URL(process.env.APPD_EDGE_URL ?? 'http://127.0.0.1:8790');
 /** The page's words with this machine's addresses in them. */
-const here = (text) => text.replaceAll('git clone https://github.com/nimbusxr/appd\n', `git clone ${path.resolve(docs, '..')} appd\n`).replaceAll('127.0.0.1:8787', url.host).replaceAll('127.0.0.1:8786', `${url.hostname}:${url.port - 1}`)
+const here = (text) => text.replaceAll('https://github.com/nimbusxr/appd/releases', `file://${shelf}`)
+	// (Two pages have the reader clone it, and here both are followed in one folder.)
+	.replaceAll('git clone https://github.com/nimbusxr/appd ../appd', `[ -d ../appd ] || git clone ${root} ../appd`)
+	.replaceAll('https://github.com/nimbusxr/appd.git#main:', `${root}/`)
+	.replaceAll('git = "https://github.com/nimbusxr/appd", package = "appd-pieces"', `path = "${root}/starters/pieces", package = "appd-pieces"`).replaceAll('git = "https://github.com/nimbusxr/appd"', `path = "${root}/sdk/rust"`)
+	.replaceAll('127.0.0.1:8787', url.host).replaceAll('127.0.0.1:8786', `${url.hostname}:${url.port - 1}`)
 	.replaceAll('127.0.0.1:8790', device.host).replaceAll('--port 8790', `--port ${device.port}`).replaceAll('tcp:8787', `tcp:${url.port}`).replaceAll(/(?<=simctl \w+ )booted\b/g, simulator ?? 'booted');
 
-/** A terminal: a shell in a folder, which is given one block after another. `knows`: it was given the command `appd` before. */
+/** A terminal: a shell in a folder, which is given one block after another. */
 class Terminal {
 	/** All it printed, and how much of that was looked at before. */
 	all = '';
@@ -57,9 +65,10 @@ class Terminal {
 	/** (What appd is building stands in a terminal only until it says the next thing.) */
 	get said() { return this.all.slice(this.seen).replace(/^\[appd\] (?:.* changed: )?building .*\n/gm, ''); }
 	read() { this.seen = this.all.length; }
-	constructor(folder, knows = true) {
+	constructor(folder) {
 		// In a group of its own, so that what it started ends with it.
-		const env = { ...process.env, APPD_URL: url.origin, ...(knows ? { PATH: `${path.join(home, 'appd/framework/cli')}:${process.env.PATH}` } : {}) };
+		// (Where the script puts appd, a person's terminal looks already, or is told to once.)
+		const env = { ...process.env, APPD_URL: url.origin, APPD_PREFIX: installed, APPD_RELEASES: `file://${shelf}`, PATH: `${installed}/bin:${process.env.PATH}` };
 		this.shell = spawn('bash', ['--noprofile', '--norc'], { cwd: folder, detached: true, env });
 		for (const from of [this.shell.stdout, this.shell.stderr]) from.setEncoding('utf8').on('data', (text) => { this.all += text; });
 		// (To a person at a terminal curl shows no progress.)
@@ -110,6 +119,30 @@ function change(file, text) {
 }
 
 const began = performance.now(), library = path.join(home, 'library');
+const note = (text) => console.log(`${((performance.now() - began) / 1000).toFixed(1).padStart(6)} s  ${text}`);
+/** What GitHub has of a release, laid out as it is there, and where the reader's script puts it. */
+const shelf = path.join(home, 'releases'), installed = path.join(home, 'installed'), made = [];
+function release() {
+	const version = '0.0.1', to = path.join(shelf, 'download', `v${version}`);
+	fs.rmSync(shelf, { recursive: true, force: true });
+	for (const what of ['archive', 'rest']) execFileSync(process.execPath, [path.join(root, 'framework/cli/release.mjs'), what, to, '--version', version], { stdio: ['ignore', 'ignore', 'inherit'] });
+	fs.mkdirSync(path.join(shelf, 'latest'));
+	fs.symlinkSync(to, path.join(shelf, 'latest/download'));
+	note('made a release of appd out of this checkout');
+}
+/** The images that a page names, each built here, under its name, and those that it has the reader build. One that somebody has already is theirs, and is not replaced. */
+function images(page) {
+	const text = [...(AFTER[page] ? [AFTER[page]] : []), page].map((one) => fs.readFileSync(`src/content/docs/${one}.md`, 'utf8')).join('\n');
+	const ours = new Set(text.match(/ghcr\.io\/nimbusxr\/appd:\d+\.\d+\.\d+/g)), theirs = new Set([...text.matchAll(/docker build -t (\S+)/g)].map(([, name]) => name));
+	for (const name of [...theirs, ...ours]) {
+		if (made.includes(name)) continue;
+		if (spawnSync('docker', ['image', 'inspect', name], { stdio: 'ignore' }).status === 0) throw new Error(`there is an image ${name} on this machine already, and this would put another in its place`);
+		if (theirs.has(name)) { made.push(name); continue; }
+		execFileSync(process.execPath, [path.join(root, 'framework/cli/image.mjs'), '--tag', name, '--version', name.split(':')[1]], { stdio: ['ignore', 'ignore', 'inherit'] });
+		made.push(name);
+		note(`built ${name} out of this checkout`);
+	}
+}
 /** The library as it is where a page ends that others go on from. */
 const ending = (page) => path.join(home, `after-${path.basename(page)}`), goneOnFrom = new Set([TUTORIAL, ...Object.values(AFTER)]);
 let first, second, more = [], done = 0, pages = 0, containers = false;
@@ -128,7 +161,7 @@ async function follow(page) {
 						// What the tutorial starts goes on in the terminal it was started from, and the reader opens another in the same folder.
 						const { said: folder } = await second.run('pwd');
 						second.read();
-						[first, second] = [second, new Terminal(folder.trim(), false)];
+						[first, second] = [second, new Terminal(folder.trim())];
 						await first.starts(text, shown);
 					} else if (marked('instead')) {
 						await first.end();
@@ -147,7 +180,7 @@ async function follow(page) {
 					if (shown && !/\bstays\b/.test(next.words) && !matches(shown, all) && !matches(shown, brokenUp(all))) throw new Error(`the page says it prints\n${shown}\nand it printed\n${all}`);
 				}
 				done++;
-				console.log(`${((performance.now() - began) / 1000).toFixed(1).padStart(6)} s  ${at}  ${text.split('\n')[0]}`);
+				note(`${at}  ${text.split('\n')[0]}`);
 			} else if (lang === 'console' && marked('stays')) {
 				await (marked('last') ? more.at(-1) : first).prints(text, 1);
 			} else if (title && lang === 'diff') {
@@ -164,7 +197,8 @@ async function follow(page) {
 /** Follows a page from where the one before it ends, which is followed first where it was not yet. */
 async function visit(page) {
 	if (page === TUTORIAL) {
-		second = new Terminal(home, false);
+		release();
+		second = new Terminal(home);
 	} else {
 		const before = AFTER[page] ?? TUTORIAL;
 		if (!fs.existsSync(ending(before))) await visit(before);
@@ -175,9 +209,8 @@ async function visit(page) {
 		// (Which components it has by now, the first tutorial cannot say.)
 		await first.starts(here(tutorial[runs].text), here(tutorial[runs + 1].text).split('\n').filter((line) => !line.startsWith(' ')).join('\n'));
 	}
-	// (workerd for the image takes half an hour. Where this checkout has it, the reader's clone need not build it again.)
-	if (CONTAINERS.includes(page) && fs.existsSync('../.data/workerd')) copy('../.data/workerd', path.join(home, 'appd/.data/workerd'));
 	containers = CONTAINERS.includes(page);
+	if (containers) images(page);
 	await follow(page);
 	containers = false;
 	await close();
@@ -193,6 +226,7 @@ const close = async () => { await Promise.all([first, second, ...more].map((term
 const leave = async () => {
 	await close();
 	if (containers) spawnSync('docker', ['compose', 'down', '--volumes', '--remove-orphans'], { cwd: path.join(library, 'servers') });
+	if (made.length) spawnSync('docker', ['image', 'rm', ...made], { stdio: 'ignore' });
 	if (!kept) fs.rmSync(home, { recursive: true, force: true });
 };
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await leave(); process.exit(1); });

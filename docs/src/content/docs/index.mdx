@@ -18,6 +18,7 @@ hero:
 ---
 
 import { Code, Tabs, TabItem } from '@astrojs/starlight/components';
+import { version } from '../../lib/release.mjs';
 import Built from '../../components/front/Built.astro';
 import EveryApp from '../../components/front/EveryApp.astro';
 import InTime from '../../components/front/InTime.astro';
@@ -146,7 +147,7 @@ import { tally } from '../../lib/tally.mjs';
 <div><dt>Several machines</dt><dd>In two regions, with an S3-compatible bucket each</dd><span class="is experimental">Experimental</span><span class="read"><a href="/guides/servers/">On your own servers</a></span></div>
 <div><dt>Building blocks</dt><dd>Screens that components draw</dd><span class="is experimental">Experimental</span><span class="read"><a href="/references/blocks/">The building blocks</a></span></div>
 <div><dt>Flutter and React Native</dt><dd>Both phones from one app</dd><span class="is experimental">Experimental</span><span class="read"><a href="/tutorials/screens/">Your first screens</a></span></div>
-<div><dt>An installer</dt><dd>Today you work in a copy of the repository</dd><span class="is planned">Planned</span><span class="read"><a href="/explanations/limits/">What is missing</a></span></div>
+<div><dt>An installer</dt><dd>With Homebrew, a script or a container image, for macOS and Linux</dd><span class={version ? 'is' : 'is planned'}>{version ? 'Supported' : 'Planned'}</span><span class="read"><a href="/guides/install/">Installing appd</a></span></div>
 </dl>
 
 <section class="tiles four">

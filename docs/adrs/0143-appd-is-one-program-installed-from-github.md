@@ -38,3 +38,5 @@ started, a cask, packages for each Linux, and downloads at our own address,
 - **Our workerd for servers is built apart**, by `workerd.yml`, under a name for what it is made of: it takes an hour and a half, and changes seldom. By itself that workflow
   only tries whether it can be built. It keeps one for releases where it is told to, and builds none again that a run on main has built: it takes that
   from the run itself. Nothing that is published comes out of the repository's cache, which any run on main can write to.
+- **One file says whether there is a release**, release-please's own `.release-please-manifest.json`. While it is empty, the pages that
+  install something say how to build it instead (`docs/src/lib/release.mjs`).

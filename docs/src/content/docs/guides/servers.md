@@ -5,6 +5,7 @@ video:
   name: a-server-is-lost
   title: A server is lost
   shows: The library runs on two servers. Ada keeps a book a week longer, and then one of the servers loses its power. She keeps the book another week. For a moment nobody answers, and her browser keeps what she did. Then the other server has taken over, with all that was there before. The lost server comes back with a new version of appd, and the other gets it too. Her page was open all the time.
+needs: [command, image]
 ---
 
 While you write, `appd dev` is all there is. For other people the application has to run on a machine that stays on. This guide puts the library of the [tutorial](/tutorials/first-app/) on one server, then on three in two places, and gives them a new version of appd while people borrow books.
@@ -29,17 +30,9 @@ These times were measured with what this guide builds, on one laptop. appd itsel
 
 ## The image
 
-Every server runs the same container image. It has workerd and appd in it, and none of your components:
+Every server runs the same container image, `ghcr.io/nimbusxr/appd`. It has workerd and appd in it, and none of your components. It is there for arm64 and x86_64, and each [version of appd](https://github.com/nimbusxr/appd/releases) is a tag. We begin with `0.1.0`.
 
-```sh
-mise -C ../appd exec -- node framework/cli/image.mjs --tag appd:1 --version 1
-```
-
-```console
-appd:1
-```
-
-The first time takes about half an hour, because workerd is built too. The image is for the kind of processor it was built on, so build it on a machine like your servers. From there it goes to a registry of your own, with `docker push`.
+Where your servers may not fetch from there, [copy it into a registry of your own](/guides/install/#in-a-company).
 
 ## One server
 
@@ -49,7 +42,7 @@ What belongs to the server goes into a folder of its own. Three secrets are made
 mkdir servers
 cd servers
 appd keygen operator.json
-echo "IMAGE=appd:1" > .env
+echo "IMAGE=ghcr.io/nimbusxr/appd:0.1.0" > .env
 echo "OPERATORS=me=$(sed -n 's/.*"key": *"\([^"]*\)".*/\1/p' operator.json)" >> .env
 echo "STORE_SECRET=$(openssl rand -hex 16)" >> .env
 echo "SERVERS_KEY=$(openssl rand -hex 32)" >> .env
@@ -141,7 +134,7 @@ library is at http://127.0.0.1:8787/library
   main/loans   loans@1.0.0   active
 ```
 
-If your application has [screens](/tutorials/screens/), publish the shell and the web app as well: `appd publish ../../appd/framework/defaults/shell ../web`.
+If your application has [screens](/tutorials/screens/), publish the shell and the web app as well: `appd publish shell ../web`.
 
 Somebody borrows a book, and the server is started again:
 
@@ -174,7 +167,7 @@ With one server, one broken disk takes everything with it. So make a copy of the
 
 ```sh
 docker compose stop appd-1
-docker run --rm --user 0 --entrypoint tar -v library_store:/data:ro -v "$PWD":/copy appd:1 -czf /copy/library.tgz -C /data .
+docker run --rm --user 0 --entrypoint tar -v library_store:/data:ro -v "$PWD":/copy ghcr.io/nimbusxr/appd:0.1.0 -czf /copy/library.tgz -C /data .
 docker compose up --wait
 ```
 
@@ -182,7 +175,7 @@ Take the copy to another machine. Whether it is any good you know once you have 
 
 ```sh
 docker compose down --volumes
-docker run --rm --user 0 --entrypoint tar -v library_store:/data -v "$PWD":/copy appd:1 -xzf /copy/library.tgz -C /data
+docker run --rm --user 0 --entrypoint tar -v library_store:/data -v "$PWD":/copy ghcr.io/nimbusxr/appd:0.1.0 -xzf /copy/library.tgz -C /data
 docker compose up --wait
 curl http://127.0.0.1:8787/library/main/loans/utopia
 ```
@@ -320,11 +313,10 @@ docker compose up --wait
 
 ## A new version of appd
 
-Your components and appd are released apart from each other. A component is released with `appd publish` and `appd apply`, and no server is started again. A new appd is a new image:
+Your components and appd are released apart from each other. A component is released with `appd publish` and `appd apply`, and no server is started again. A new appd is a new image. Say that it was `0.1.1`:
 
 ```sh
-mise -C ../../appd exec -- node framework/cli/image.mjs --tag appd:2 --version 2
-echo "IMAGE=appd:2" >> .env
+echo "IMAGE=ghcr.io/nimbusxr/appd:0.1.1" >> .env
 ```
 
 It goes to one server at a time. Open one more terminal, in which somebody looks at a book ten times a second:

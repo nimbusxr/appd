@@ -5,6 +5,7 @@ video:
   name: first-app
   title: Two components, and one of them changes
   shows: The code of a component that knows who has which book. Ada borrows Middlemarch. The component is changed to ask others before it lends a book, and while it runs the new version takes over. Ada still has her book. A second component is added, which keeps a book for somebody. Emma is kept for Maya, and when Ada asks for it, the first component refuses.
+needs: [command]
 ---
 
 In this tutorial we'll build the beginning of a library's application: it knows who has which book. We'll write it as two components, and see what makes appd different along the way:
@@ -15,38 +16,31 @@ In this tutorial we'll build the beginning of a library's application: it knows 
 
 There are no screens in it yet. We'll talk to the library with `curl`, and [the next tutorial](/tutorials/screens/) adds them.
 
-You'll need a Mac or a Linux machine with Git and [mise](https://mise.jdx.dev), which fetches the tools. On Linux you also need Clang, a compiler for C, because a small part of appd is written in that. The components are written in Rust. You can follow along without knowing it.
-
-:::note[Nothing to install yet]
-appd is in beta, and there is no package of it. We work in a copy of its repository, and put our application beside it.
-:::
+You'll need a Mac or a Linux machine. The components are written in Rust. You can follow along without knowing it.
 
 ## Get appd
 
-In an empty folder, clone the repository, and fetch the tools and the packages:
+Install appd with its script, or [in another way](/guides/install/):
 
 ```sh
-git clone https://github.com/nimbusxr/appd
-cd appd
-mise install
-npm install
+curl -fsSL https://github.com/nimbusxr/appd/releases/latest/download/install.sh | sh
 ```
 
-`mise install` takes a while. It brings the tools for every language and device appd knows, a few gigabytes of them. We'll use three: Rust for our components, and Node and Zig as well to build appd itself.
+If it says at the end that this terminal does not look there yet, type the command it gives you.
 
-Then give this terminal the command `appd`:
+The components need [Rust](https://rustup.rs), and what lets it build for WebAssembly:
 
 ```sh
-export PATH="$PWD/framework/cli:$PATH"
+rustup target add wasm32-unknown-unknown
 ```
 
 ## Write a component
 
-A component is a folder with a manifest and some code. Ours keeps the loans. We make a folder for the application, next to appd's, and one for the component in it:
+A component is a folder with a manifest and some code. Ours keeps the loans. We make a folder for the application, and one for the component in it:
 
 ```sh
-mkdir -p ../library/loans/src
-cd ../library
+mkdir -p library/loans/src
+cd library
 ```
 
 The manifest says what the component is, before any of it runs. Create `component.json` in `loans`:
@@ -79,7 +73,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-appd = { path = "../../appd/sdk/rust" }
+appd = { git = "https://github.com/nimbusxr/appd" }
 ```
 
 And this is the code:
@@ -286,7 +280,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-appd = { path = "../../appd/sdk/rust" }
+appd = { git = "https://github.com/nimbusxr/appd" }
 ```
 
 ```rust title="library/holds/src/lib.rs"
@@ -398,10 +392,9 @@ curl -X POST http://127.0.0.1:8787/library/main/loans -d '{"book": "emma", "to":
 }
 ```
 
-The answer came from `loans`, which knows nothing about holds. appd can show us how the two hang together. Give this terminal the command too, and ask:
+The answer came from `loans`, which knows nothing about holds. appd can show us how the two hang together:
 
 ```sh
-export PATH="$PWD/../appd/framework/cli:$PATH"
 appd wiring library
 ```
 
