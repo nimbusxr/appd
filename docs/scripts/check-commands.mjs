@@ -24,6 +24,7 @@
 //   unrun          it is not run: it changes the machine of whoever reads it and not only a folder there, or needs what only they have
 //   simulator      it needs an iPhone in the Simulator: it is run where APPD_SIMULATOR says which one (its id), and left out otherwise
 //   emulator       it needs an Android emulator: it is run where ANDROID_SERIAL says which one, as adb reads it, and left out otherwise
+//                  An app that is started on either has to ask the library for its screen: one that only starts may show that it reaches nobody.
 //   flutter        it needs Flutter: it is run where there is one, and left out otherwise, as is a file with this word
 //   react-native   the same with React Native, where this checkout has it already: it is large, and fetched for nobody who did not ask
 // Output marked `stays` is what the first terminal prints next, once the files above it are saved, and output marked
@@ -149,6 +150,8 @@ function images(page) {
 /** The library as it is where a page ends that others go on from. */
 const ending = (page) => path.join(home, `after-${path.basename(page)}`), goneOnFrom = new Set([TUTORIAL, ...Object.values(AFTER)]);
 let first, second, more = [], done = 0, pages = 0, containers = false;
+/** How many times the library has answered with its screen, or a part of it. */
+const answered = async () => JSON.parse((await second.run('appd times library')).said).times['main/desk']?.addresses['GET /desk/*']?.answered.total ?? 0;
 /** Does what a page says, block by block. */
 async function follow(page) {
 	pages++;
@@ -175,12 +178,14 @@ async function follow(page) {
 						await more.at(-1).starts(text, shown);
 					}
 				} else {
+					const before = /simctl launch|am start/.test(text) ? await answered() : null;
 					let all = '';
 					for (const command of text.replaceAll('\\\n', '').split('\n')) {
 						const { said, status } = await second.run(command);
 						if (Boolean(status) !== marked('fails')) throw new Error(`"${command}" ended with ${status}\n${said}`);
 						all += said;
 					}
+					for (const until = Date.now() + 30_000; before !== null && await answered() <= before; await new Promise((on) => setTimeout(on, 500))) if (Date.now() > until) throw new Error('the app was started, and never asked the library for its screen');
 					if (shown && !/\bstays\b/.test(next.words) && !matches(shown, all) && !matches(shown, brokenUp(all))) throw new Error(`the page says it prints\n${shown}\nand it printed\n${all}`);
 				}
 				done++;
