@@ -27,12 +27,21 @@ if ! [ -s "$phone/snapshots/default_boot/ram.bin" ] || ! [ -e "$phone/snapshots/
   # (Whether it has a lock screen it decides once, some time after it said that it has started. With a PIN by then it would wait for somebody to unlock it.)
   until phone shell logcat -d -s KeyguardTransitionRepository | grep -q 'FINISHED.*to=GONE'; do sleep 1; done
   phone shell locksettings set-pin 1234 > /dev/null
+  # (On a machine that is busy, Android may have asked meanwhile whether to close an app that did not answer, or System UI. Kept with that question open, the
+  # phone would have it closed by whoever closes all dialogs, as a test's driver does first of all, and without its System UI it locks itself. "Wait" is the answer.)
+  hangs() { phone shell dumpsys window windows | grep -m 1 -o 'Application Not Responding: [^ }]*'; }
+  waits() {
+    phone logcat -d -s ActivityManager:E | grep -E 'ANR in|Reason:' || true
+    at=$(phone exec-out uiautomator dump /dev/tty | tr '>' '\n' | sed -n 's/.*id="android:id\/aerr_wait".* bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+    [ -z "$at" ] || phone shell input tap $at
+  }
   # (Kept in the middle of its start, each phone that wakes from it would go on with that until Android hangs. It is over when it leaves three quarters of
   # its processors alone, for half a minute. Its load average, which is over a minute, would say so two minutes later.)
   calm=0
   until [ $calm = 6 ]; do
     if phone shell 'head -1 /proc/stat; sleep 5; head -1 /proc/stat' | awk '{ sum = 0; for (i = 2; i <= 9; i++) sum += $i; idle = $5 - before; all = sum - then; before = $5; then = sum } END { exit !(NR == 2 && idle > all * 0.75) }'
     then calm=$((calm + 1)); else calm=0; fi
+    if hangs; then waits; calm=0; fi
   done
   phone shell dumpsys trust | grep -q deviceLocked=0 || { echo "the Android phone has locked itself: it is not kept" >&2; phone emu kill > /dev/null; exit 1; }
   # (Its log is kept empty. What it said while it was made would be 9 MB, for whoever reads the log as soon as the phone is there, and a phone of this
