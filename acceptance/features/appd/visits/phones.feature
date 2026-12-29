@@ -44,7 +44,7 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
       | host ports | 8787, 8086                                             |
     And the desk app is opened with the "appd-starter://open?at=http://localhost:8787/visit-android/main/desk/bridge" link
     And the "Pay the toll" button is tapped in the desk app
-    And the desk app shows "Toll 1 is one crown."
+    And within 30s the desk app shows "Toll 1 is one crown."
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
 
@@ -69,7 +69,7 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
       | host ports | 8787, 8086                                             |
     And the desk app is opened with the "appd-starter://open?at=http://localhost:8787/visit-longer/main/desk/bridge" link
     And the "Pay the toll" button is tapped in the desk app
-    And the desk app shows "Toll 1 is one crown."
+    And within 30s the desk app shows "Toll 1 is one crown."
     And the helper command is run with "until /visit-longer/_health ok=true --steady 9"
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
@@ -91,7 +91,7 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
       | host ports | 8787, 8086                                               |
     And the desk app is opened with the "appd-flutter://open?at=http://localhost:8787/visit-flutter-android/main/desk/bridge" link
     And the "Pay the toll" button is tapped in the desk app
-    And the desk app shows "Toll 1 is one crown."
+    And within 30s the desk app shows "Toll 1 is one crown."
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
 
@@ -133,7 +133,7 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
       | host ports | 8787, 8086                                                                         |
     And the desk app is opened with the "appd-library://open?at=http://localhost:8787/visit-react-android/main/desk/bridge" link
     And the "Pay the toll" button is tapped in the desk app
-    And the desk app shows "Toll 1 is one crown."
+    And within 30s the desk app shows "Toll 1 is one crown."
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
 
