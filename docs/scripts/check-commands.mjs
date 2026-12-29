@@ -21,6 +21,7 @@
 //   stays          it goes on, in one more terminal, and is waited for until it has printed what the page shows
 //   stays instead  the same, in the first terminal, in the place of what ran there
 //   fails          it has to be refused
+//   unrun          it is not run: it changes the machine of whoever reads it and not only a folder there, or needs what only they have
 //   simulator      it needs an iPhone in the Simulator: it is run where APPD_SIMULATOR says which one (its id), and left out otherwise
 //   emulator       it needs an Android emulator: it is run where ANDROID_SERIAL says which one, as adb reads it, and left out otherwise
 //   flutter        it needs Flutter: it is run where there is one, and left out otherwise, as is a file with this word
@@ -43,7 +44,7 @@ const pagesIn = (folder) => fs.readdirSync(`src/content/docs/${folder}`).map((fi
 const others = positionals.length ? positionals : [...pagesIn('tutorials'), ...pagesIn('guides')].filter((page) => page !== TUTORIAL && !CONTAINERS.includes(page));
 const home = kept ? path.resolve(kept) : fs.mkdtempSync(path.join(os.tmpdir(), 'appd-pages-'));
 fs.mkdirSync(home, { recursive: true });
-const simulator = process.env.APPD_SIMULATOR, left = [];
+const simulator = process.env.APPD_SIMULATOR, left = [], unrun = [];
 /** What some blocks need, and whether it is here. */
 const needs = { simulator, emulator: process.env.ANDROID_SERIAL, flutter: spawnSync('sh', ['-c', 'command -v flutter']).status === 0,
 	'react-native': fs.existsSync('../examples/library/react-native/node_modules/react-native') };
@@ -73,6 +74,8 @@ class Terminal {
 		for (const from of [this.shell.stdout, this.shell.stderr]) from.setEncoding('utf8').on('data', (text) => { this.all += text; });
 		// (To a person at a terminal curl shows no progress.)
 		this.shell.stdin.write("shopt -s expand_aliases\nalias curl='curl -sS'\n");
+		// (Whoever runs this has a Homebrew of their own. A page that has a reader install something with it marks that `unrun`.)
+		this.shell.stdin.write("brew() { echo 'check-commands: brew would change this machine' >&2; return 1; }\n");
 	}
 	async until(what, minutes = 10, every = 50) {
 		for (const end = Date.now() + minutes * 60_000; Date.now() < end; await new Promise((next) => setTimeout(next, every))) if (what(this.said)) return this.said;
@@ -154,6 +157,7 @@ async function follow(page) {
 		const text = here(written), at = `${page}.md:${line}`, file = title && path.join(home, title), marked = (word) => words.split(' ').includes(word);
 		try {
 			if (Object.keys(needs).some((need) => marked(need) && !needs[need])) { if (lang === 'sh') left.push(at); continue; }
+			if (marked('unrun')) { unrun.push(at); continue; }
 			if (lang === 'sh') {
 				const next = blocks[i + 1], shown = next?.lang === 'console' ? here(next.text) : null;
 				if (marked('stays')) {
@@ -235,6 +239,7 @@ try {
 	for (const page of others) await visit(page);
 	if (!positionals.length) console.log(`check-commands: not followed, for they start containers: ${CONTAINERS.join(', ')}`);
 	if (left.length) console.log(`check-commands: not run, for there is no Flutter or no React Native, or APPD_SIMULATOR or ANDROID_SERIAL names no phone: ${left.join(', ')}`);
+	if (unrun.length) console.log(`check-commands: not run, for they change the machine or need what only a reader has: ${unrun.join(', ')}`);
 	console.log(`check-commands: ${done} blocks of commands on ${pages} ${pages === 1 ? 'page' : 'pages'} did what ${pages === 1 ? 'it says' : 'they say'}`);
 } catch (error) {
 	console.error(`check-commands: ${error.message}`);

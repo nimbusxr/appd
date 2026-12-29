@@ -20,7 +20,7 @@ It is a download of about 50 MB, and takes about 175 MB of your disk.
 
 With [Homebrew](https://brew.sh):
 
-```sh
+```sh unrun
 brew install nimbusxr/tap/appd
 ```
 
@@ -54,7 +54,7 @@ To build a component you also need the tools of the language it is written in. F
 
 A server runs the container image. It is there for arm64 and x86_64:
 
-```sh
+```sh unrun
 docker pull ghcr.io/nimbusxr/appd:0.1.0
 ```
 
@@ -70,7 +70,7 @@ appd never looks for a newer version by itself. While it is `0.x`, a new minor v
 
 With Homebrew it is `brew uninstall appd`. What the script installed is one folder and one link:
 
-```sh
+```sh unrun
 rm -r ~/.local/lib/appd ~/.local/bin/appd
 ```
 
@@ -102,7 +102,7 @@ https://mirror.example/appd/download/v0.1.0/       appd_0.1.0_linux_amd64.tar.gz
 
 Then the script comes from there, and is told to look there:
 
-```sh
+```sh unrun
 curl -fsSL https://mirror.example/appd/latest/download/install.sh | APPD_RELEASES=https://mirror.example/appd sh
 ```
 
@@ -118,7 +118,7 @@ Each release has these beside its downloads:
 
 A checksum only says that a file arrived whole. The attestation says where it is from. With [GitHub's own command](https://cli.github.com):
 
-```sh
+```sh unrun
 gh attestation verify appd_0.1.0_linux_amd64.tar.gz --repo nimbusxr/appd
 gh attestation verify oci://ghcr.io/nimbusxr/appd:0.1.0 --repo nimbusxr/appd
 ```
