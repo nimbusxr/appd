@@ -431,6 +431,7 @@ const WEB = [
 	['Who is at the page', '', [], 'App.session App.signed'],
 	['The owner of the device', '', ['The device\'s owner.'], 'App.owner Owned'],
 	['What a device signs', '', ['What a device signs.'], 'App.agree Sign Handed'],
+	['A page elsewhere', '', ['Somebody goes to an address outside.'], 'Visit Came Visits'],
 	['What stays in the browser', '', ['What a browser has of somebody'], ''],
 	['Asking by yourself', '', [], 'App.ask Answered'],
 	['Codes that people show each other', 'For an application in which one device shows another who somebody is, or what they have.', [], 'App.shows App.present App.presented App.read App.slip'],
@@ -439,7 +440,7 @@ const WEB = [
 	['With @nimbusxr/appd-react', 'The package `@nimbusxr/appd-react`, in `starters/react`, does all of this for an app that wants a page ready to use: its `app.ts` calls `start`. Whatever the app has of its own it hands over there.', [], 'StartOptions'],
 	['Where there is no browser', '', ['Where there is no browser.'], 'Device Carrier'],
 ];
-const web = [...typescript(Object.fromEntries(['index', 'screen', 'press', 'device', 'signed'].map((name) => [name, read(`sdk/web/src/${name}.ts`)])), 'index'), ...typescript({ react: read('starters/react/src/index.tsx') }, 'react', ['StartOptions'])];
+const web = [...typescript(Object.fromEntries(['index', 'screen', 'press', 'device', 'signed', 'visit'].map((name) => [name, read(`sdk/web/src/${name}.ts`)])), 'index'), ...typescript({ react: read('starters/react/src/index.tsx') }, 'react', ['StartOptions'])];
 const inWeb = new Map(web.flatMap((one) => (one.parts.length ? one.parts.map((part) => [`${one.name}.${part.name}`, { ...part, called: part.name === 'constructor' ? 'App' : `${one.name.toLowerCase()}.${part.name}`, code: part.name === 'constructor' ? part.code : `${one.name.toLowerCase()}.${part.code}` }]) : [[one.name, { ...one, called: one.name }]])));
 same('the parts of the web SDK', WEB.flatMap(([, , , names]) => names.split(' ').filter(Boolean)), [...inWeb.keys()]);
 /** The paragraphs of the README that begin with words in bold, each with all that follows until the next. */

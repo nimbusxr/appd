@@ -418,3 +418,10 @@ func (p Press) Aside() Press { p.Press.Aside = new(true); return p }
 // Owner: the device asks for its owner first, and says what for: "To lend this book". Without their yes nothing happens. It protects
 // who left their device lying open; nothing of it is sent, and it proves nothing to a component.
 func (p Press) Owner(whatFor string) Press { p.Press.Owner = &whatFor; return p }
+
+// Visiting: somebody goes to an address outside for it, does something there that only they can do, and what they come back with is sent under
+// the name came: Post("/fees", Object{"loan": "l-7", "came": Chosen("came")}).Visiting("{address}", "came"). Where to names something of
+// the answer, the press is sent first, to hear where (its "at" is where they come back to, for whoever sends them back); and once more when they are back, with
+// "said", what stood behind the "?". An answer without that address is the end of it. Where to is an address that is known, they leave at
+// once, and {back} in it is where they come back to. Check what they came back with: they may have changed it.
+func (p Press) Visiting(to, came string) Press { p.Press.Visit = &blocks.Visit{To: to, Came: came}; return p }

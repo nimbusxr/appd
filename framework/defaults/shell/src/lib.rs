@@ -618,6 +618,17 @@ mod tests {
         assert_eq!(led(json!([{ "body": { "to": { "screen": "books" } }, "path": "/loans" }])), json!([{ "body": { "to": "books" }, "path": "/loans" }]));
     }
     #[test]
+    fn where_outside_a_button_takes_somebody_is_no_screen() {
+        // (Whatever stands before it, between or after it.)
+        let pays = json!({ "press": { "body": { "to": { "screen": "fines" } }, "method": "POST", "path": "/fees", "visit": { "came": "came", "to": "{address}" } }, "fallback": { "text": { "value": "At the desk" } } });
+        assert_eq!(led(json!([pays, { "link": { "to": { "screen": "books" } } }])), json!([pays, { "link": { "to": "books" } }]));
+        let said = r#"[{"role":"button","press":{"to":{"screen":"fines"},"visit":{"to":"https://pay.example/7"},"path":"/fees","body":{"to":{"screen":"books"}},"method":"POST"},"fallback":{"text":{"value":"At the desk"}}}]"#;
+        assert_eq!(led(json!([{ "path": "/fees", "method": "POST", "visit": { "to": "https://pay.example/7" }, "fallback": pays }])), json!([{ "path": "/fees", "method": "POST", "visit": { "to": "https://pay.example/7" }, "fallback": pays }]));
+        assert_eq!(parse(ways::led(Unread::from_string(said.into()).unwrap(), &screens()).unwrap().get()), json!([{ "text": { "value": "At the desk" } }]));
+        // What is called so and is no button's is like everything else.
+        assert_eq!(led(json!([{ "visit": { "to": { "screen": "books" } } }])), json!([{ "visit": { "to": "books" } }]));
+    }
+    #[test]
     fn a_way_is_found_however_the_text_is_written() {
         // (With room in it, and a letter by its number, as another language may write it.)
         let said = r#" [ { "press" : { "\u0074o" : { "screen" : "books" } , "label" : "to" } } , { "link" : { "to" : { "screen" : "fines" } } } ] "#;

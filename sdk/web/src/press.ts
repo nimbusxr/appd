@@ -8,6 +8,7 @@ import type { Answered, App, Place, Sends } from "./index.ts";
 import { looks } from "./looks.ts";
 import type { Panel, Screen } from "./screen.ts";
 import { handed as passed, type Sign } from "./signed.ts";
+import { asksFirst, broughtBack, leads, type Came, type Visit } from "./visit.ts";
 
 /** What came of a press. `said` is in the application's own words, where it has some. */
 export type Outcome = { said?: string } & (
@@ -59,7 +60,7 @@ export interface Action<Values = Record<string, unknown>> {
 }
 
 /** What a component says of a button. */
-export interface Said { method: string; path: string; body?: unknown; done?: string; go?: string; session?: string; each?: boolean; aside?: boolean; owner?: string; sign?: Sign }
+export interface Said { method: string; path: string; body?: unknown; done?: string; go?: string; session?: string; each?: boolean; aside?: boolean; owner?: string; sign?: Sign; visit?: Visit }
 /** How it is with a button. Another object each time something of it changes. */
 type State = Pick<Action, "sending" | "underway" | "outcome">;
 const STILL: State = { sending: false, underway: false };
@@ -90,6 +91,8 @@ export function filled(body: any, given: Record<string, unknown>, put: (name: st
   const all = fill(body), more = Object.entries(given).filter(([name]) => !asked.includes(name));
   return more.length ? { ...Object.fromEntries(more), ...all } : all;
 }
+/** A body with what somebody came back with in its place, or beside what is there. What else was left open stays so. */
+const brought = (body: any, { came }: Visit, value: Came): any => filled(body, { [came]: value }, (name) => ({ $value: name }));
 /** A GET has no body: what was handed over goes into its address, text as it is and anything else as JSON. (So does what
  *  a tool is given: framework/core/src/tools.rs.) */
 function asking(path: string, values: any): string {
@@ -108,16 +111,22 @@ export const inputs = (answer: any, body: unknown): Record<string, string> => Ob
 
 /** One press. `who` pressed it. `sent`: its body, as it is sent. `gives`: how it is given up, where it only looks. `goes`: the request that
  *  it is in, and `send` what it is there; `alone`: it goes in one of its own. */
-interface One { of: Known; who: number; panel: Panel; action: Said; body: any; sent: string; outcome: Promise<Outcome>; gives?: AbortController; goes?: Goes; send?: Sends; alone?: boolean }
+interface One { of: Known; who: number; panel: Pick<Panel, "id">; action: Said; body: any; sent: string; outcome: Promise<Outcome>; gives?: AbortController; goes?: Goes; send?: Sends; alone?: boolean; visit?: Visiting }
+/** `open`: the body, in which the place for what they come back with is left open. `went`: they were there. `back`: they are back on a page that was opened for that.
+ *  `late`: it was kept, and is answered when nobody waits for it any more. */
+interface Visiting { open: unknown; went?: boolean; back?: boolean; late?: boolean }
+/** What is written down while they are away. `whose`: the end of what they are known by here, which tells two apart and opens nothing. */
+interface Note { place: string; panel: string; key: string; action: Said; open: unknown; whose: string; at: number }
+/** So long somebody may be away. After that, what they had pressed is over. */
+const AWAY_MS = 3600e3;
 /** It was begun, and nobody knows how far it got: that is no refusal, and a second change beside it may do all of it twice. @internal */
 export const unknown = (answer: any): boolean => answer?.error?.code === "HALF_DONE";
-
 /** A request with what was pressed, one or several. `by`: when it was sent. `answers`: one for each, null where nobody answered; what has none
  *  was not begun. */
 interface Goes { all: One[]; by: number; answers: Promise<(Answered | null)[]> }
 /** What is known of one button. `last`: its last press. `kept`: how many of its presses this device has, and the origin has not
- *  decided on. `owed`: when something of it was done that the screen does not show yet. */
-interface Known { key: string; on: Screen; state: State; last?: One; kept: number; owed: number[]; outcome?: Outcome }
+ *  decided on. `stays`: whoever pressed it is back, and has yet to see its screen. `owed`: when something of it was done that the screen does not show yet. */
+interface Known { key: string; on: Screen; state: State; stays?: boolean; last?: One; kept: number; owed: number[]; outcome?: Outcome }
 
 /** `last`: when what was pressed last is over. `waits`: what is not over yet, in the order it was pressed. */
 interface Line { last: Promise<unknown>; waits: One[] }
@@ -150,7 +159,7 @@ export class Presses {
     // (Whoever left a screen and came back finds what they pressed there.)
     if (known) known.on = on;
     if (said === was && states.get(was) === state) return was;
-    const same = was && keys.get(was) === key && (["done", "go", "session", "each", "aside", "owner", "sign"] as const).every((name) => was[name] === said[name]);
+    const same = was && keys.get(was) === key && (["done", "go", "session", "each", "aside", "owner", "sign", "visit"] as const).every((name) => was[name] === said[name]);
     const more = { ...state, outcome: state.outcome, looks: looks(said.method), asks: asks(said.body), press: same ? was.press : (given?: unknown) => this.press(on, panel, said, given, who) };
     // Not listed among its properties: as JSON it is what the component said.
     const it = Object.defineProperties({ ...said }, Object.fromEntries(Object.entries(more).map(([name, value]) => [name, { value, enumerable: false }])));
@@ -166,11 +175,16 @@ export class Presses {
   /** `who`: whom it was drawn for. Somebody else who is here by now has pressed nothing: a finger was on it still, or a page had not taken it away. */
   private async press(on: Screen, panel: Panel, action: Said, given: unknown, who: number): Promise<Outcome> {
     if (who !== this.app.view.who) return { what: "unreachable" };
-    const key = this.key(on, panel, action), typed = handed(given), said = (name: string) => (Object.hasOwn(typed, name) ? typed[name] : on.gives(panel, name));
+    const visit = action.sign || looks(action.method) ? undefined : action.visit, key = this.key(on, panel, action), typed = { ...handed(given) };
+    // (What somebody came back with only the device says.)
+    if (visit) delete typed[visit.came];
+    const said = (name: string) => (Object.hasOwn(typed, name) ? typed[name] : on.gives(panel, name));
     // What another device handed over is for this one to read, and not for a component.
     const text = [...asks(action.body), ...Object.keys(typed)].map(said).find(passed);
     if (text) { await this.app.read(text); return { what: "done", answer: undefined }; }
-    const body = filled(action.body, typed, (name) => on.gives(panel, name)), sent = JSON.stringify(body) ?? "";
+    const open = filled(action.body, typed, (name) => (name === visit?.came ? { $value: name } : on.gives(panel, name))), body = visit ? brought(open, visit, { at: this.app.back }) : open, sent = JSON.stringify(body) ?? "";
+    // (Nor is anything sent for what cannot be done here to its end.)
+    if (visit && !this.app.visits) { this.app.tell("unasked"); return { what: "refused", status: 0, why: "visit", fields: {} }; }
     // (Whoever says no has pressed nothing: the button is as it was.)
     if (action.sign && !(await this.app.agrees(action.sign.agrees))) return { what: "refused", status: 0, why: "agrees", fields: {} };
     if (action.owner && !(await this.app.owns(action.owner))) return { what: "refused", status: 0, why: "owner", fields: {} };
@@ -178,12 +192,49 @@ export class Presses {
     this.known.set(key, known);
     // Pressed again before anything came of it, it is the same change: unless each press counts, or something else was pressed
     // there since. (Small, large, and small again: that ends with small.)
-    if (!action.each && before?.of === known && before.sent === sent) return before.outcome;
-    const one = { of: known, who, panel, action, body, sent } as One;
+    // (And what they came back with makes no other of it.)
+    if (!action.each && before?.of === known && (visit ? JSON.stringify(before.visit?.open) === JSON.stringify(open) : before.sent === sent)) return before.outcome;
+    const one = { of: known, who, panel: panel as One["panel"], action, body, sent } as One;
+    if (visit) one.visit = { open };
     this.going.push(one); known.last = one; known.outcome = undefined;
-    one.outcome = looks(action.method) ? this.looks(one) : this.waits(one);
+    one.outcome = looks(action.method) ? this.looks(one) : visit && !asksFirst(visit.to) ? this.leaves(one) : this.waits(one);
     this.shows(known);
     return one.outcome;
+  }
+  /** Whoever pressed it goes to an address outside first. It is sent when they are back. */
+  private async leaves(one: One): Promise<Outcome> {
+    const said = await this.visits(one, leads(one.action.visit!.to, this.app.back)!);
+    return "what" in said ? (this.over(one), this.hears(one, said)) : (this.brings(one, said), this.waits(one));
+  }
+  /** Out there and back: what they came back with, or why they did not go or did nothing there. */
+  private async visits(one: One, to: string): Promise<Came | Outcome> {
+    const { app } = this, { action, of: { on, key }, panel, visit } = one, no: Outcome = { what: "refused", status: 0, why: "visit", fields: {} };
+    if (to === "no") { app.tell("refused"); return no; }
+    // (From where there is no connection nobody is sent into nothing, away from what they have here.)
+    if (app.view.link.down || !app.device.online()) { app.tell("unreachable"); return { what: "unreachable" }; }
+    const note: Note = { place: on.place, panel: panel.id, key, action, open: visit!.open, whose: app.session.slice(-8), at: Date.now() };
+    const at = await app.visits!.open(to, JSON.stringify(note), app.back).catch(() => null);
+    if (one.who !== app.view.who) return { what: "unreachable" };
+    return (at && broughtBack(at, app.back)) || no;
+  }
+  private brings(one: One, came: Came): void {
+    one.visit!.went = true; one.goes = one.send = undefined;
+    one.body = brought(one.visit!.open, one.action.visit!, came); one.sent = JSON.stringify(one.body);
+  }
+  /** Somebody is back whose page was gone meanwhile: what they had pressed is sent now, before anything is asked for. The page is at the place where they had
+   *  pressed it. (Nothing comes of it for somebody else, nor for an address that nobody was led to from here.) @internal */
+  returns(note: string, address: string): void {
+    const { app } = this, came = broughtBack(address, app.back), it: Note = JSON.parse(note);
+    if (!came || it.whose !== app.session.slice(-8) || Date.now() - it.at > AWAY_MS) return;
+    let over = (): void => {};
+    const on = app.screenAfter(it.place, new Promise<void>((is) => { over = is; })), of: Known = { key: it.key, on, state: STILL, stays: true, kept: 0, owed: [] };
+    const one = { of, who: app.view.who, panel: { id: it.panel }, action: it.action, visit: { open: it.open, back: true } } as One;
+    this.brings(one, came);
+    this.known.set(it.key, of); this.going.push(one); of.last = one;
+    one.outcome = this.waits(one);
+    // (Where it leads somewhere else, nobody is at this screen any more by then.)
+    void one.outcome.then(({ go }) => setTimeout(over, go === undefined ? 0 : 200));
+    this.look(of);
   }
   /** It changes nothing, so it waits for nobody, nobody waits for it, and no screen is another for it. */
   private async looks(one: One): Promise<Outcome> {
@@ -222,7 +273,7 @@ export class Presses {
   }
   /** This one, whose turn it is, and what goes with it of what was pressed after it: up to something that goes by itself, or was pressed on another screen. */
   private joined(one: One, { waits }: Line): One[] {
-    const may = ({ action, alone, of }: One) => !alone && !action.aside && !action.sign && action.session === undefined && of.on === one.of.on;
+    const may = ({ action, alone, of }: One) => !alone && !action.aside && !action.sign && !action.visit && action.session === undefined && of.on === one.of.on;
     if (!this.app.joins || !may(one)) return [one];
     let much = 0;
     const last = waits.findIndex((it, n) => n >= MOST || !may(it) || ((much += it.sent.length + it.action.path.length) > MUCH && n > 0));
@@ -251,11 +302,11 @@ export class Presses {
   /** Send it, and ask for the screen as it is afterwards in the same answer: not while others wait, the last of them does; nor for
    *  what is done aside, whose screen may be older than one that others brought; and not where it leads somewhere else, or is for
    *  somebody else. */
-  private send({ of, action, body }: One, key?: string, quiet = false): Promise<Answered | null> {
+  private send({ of, action, body, visit }: One, key?: string, quiet = false): Promise<Answered | null> {
     if (action.sign) return this.app.signs(action, action.sign, body, of.on).catch(() => null);
     const secret = action.session !== undefined;
     return this.app.ask(action.method, action.path, secret ? { ...body, session: this.app.session } : body, {
-      on: of.on, then: !secret && !action.go && !action.aside && this.line.waits.length <= 1, lasts: !secret && !action.each, quiet, key,
+      on: of.on, then: !secret && !action.go && !action.aside && (!visit || visit.went) && this.line.waits.length <= 1, lasts: !secret && !action.each, quiet, key,
     }).catch(() => null);
   }
 
@@ -274,6 +325,7 @@ export class Presses {
         return outcome;
       }
     };
+    if (one.visit) one.visit.late = true;
     of.kept++;
     this.app.tell("kept");
     this.takes(of, r, by);
@@ -293,7 +345,9 @@ export class Presses {
       if (!one.gives?.signal.aborted) app.tell("unreachable", said);
       return this.hears(one, { what: "unreachable", said });
     }
-    const { answer, ok, status, pending } = r, outcome: Outcome = ok
+    const { answer, ok, status, pending } = r, to = ok && one.visit && !one.visit.went ? leads(action.visit!.to, app.back, answer) : null;
+    if (to) return this.goesThere(one, to);
+    const outcome: Outcome = ok
       ? { what: "done", said: action.done && told(action.done, answer), answer, go: action.go ? app.to(action.go, answer) : undefined, change: pending ? app.agreed(pending, action.body) : undefined }
       : unknown(answer) ? { what: "unreachable", said: answer.error.message }
       : { what: "refused", said: answer?.error?.message, why: answer?.error?.why, status, fields: inputs(answer, action.body) };
@@ -305,8 +359,20 @@ export class Presses {
     this.look(of);
     // (The screen that comes with it shows it, and whatever had been answered before it was sent.)
     if (!this.takes(of, r, by) && ok && !only) of.owed.push(at);
-    if (outcome.go !== undefined && of.on.shown) queueMicrotask(() => app.onGo(outcome.go!));
+    if (outcome.go !== undefined && (of.on.shown || one.visit?.back)) of.on.whenShown(() => app.onGo(outcome.go!));
     return this.hears(one, outcome);
+  }
+  /** The answer said where to. When they are back it is sent once more, with what they came back with. */
+  private async goesThere(one: One, to: string): Promise<Outcome> {
+    // (Days later, or with no connection, nobody is sent anywhere. Pressed again it begins anew.)
+    if (one.visit!.late) return this.hears(one, { what: "unreachable" });
+    this.going.push(one); this.shows(one.of);
+    const said = await this.visits(one, to);
+    if ("what" in said) { this.over(one); return this.hears(one, said); }
+    this.brings(one, said);
+    const by = this.app.stamp(), r = await this.send(one);
+    this.over(one);
+    return r?.status === 202 && r.answer?.pending ? this.keeps(one, r, by) : this.came(one, r, by);
   }
   /** What the device said when it was to sign something: the text that it made stands on the screen, or why there is none is said for the field of that name. */
   private wasSigned({ of: { on }, panel, action }: One, sign: Sign, { ok, status, answer }: Answered): Outcome {
@@ -325,14 +391,14 @@ export class Presses {
     for (const known of this.known.values()) if (known.on === on && known.owed.length) { known.owed = known.owed.filter((at) => at > by); this.look(known); }
   }
   /** Nobody is at this screen any more. What came of what was pressed there was for whoever was. */
-  left(on: Screen): void { this.giveUp((of) => of.on === on); for (const known of this.known.values()) if (known.on === on) this.drop(known); }
+  left(on: Screen): void { this.giveUp((of) => of.on === on); for (const known of this.known.values()) if (known.on === on) { known.stays = false; this.drop(known); } }
   /** Somebody else is at the page now. What waits was pressed by whoever was there before, and is not sent in another's name. */
   forget(): void { this.era++; this.line = { last: Promise.resolve(), waits: [] }; this.giveUp(() => true); this.known.clear(); }
   /** Whoever only wanted to look does not any more. */
   private giveUp(which: (of: Known) => boolean): void { for (const { of, gives } of this.going) if (gives && which(of)) { of.last = undefined; gives.abort(); } }
 
   private busy(known: Known): boolean { return this.going.some(({ of }) => of === known); }
-  private drop(known: Known): void { if (!this.busy(known) && !known.kept && this.known.get(known.key) === known) this.known.delete(known.key); }
+  private drop(known: Known): void { if (!this.busy(known) && !known.kept && !known.stays && this.known.get(known.key) === known) this.known.delete(known.key); }
   private look(known: Known): void {
     const { kept, owed, outcome, state } = known, sending = this.busy(known), underway = sending || kept > 0 || owed.length > 0;
     if (sending !== state.sending || underway !== state.underway || outcome !== state.outcome) known.state = { sending, underway, outcome };

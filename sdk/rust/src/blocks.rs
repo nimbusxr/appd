@@ -320,6 +320,14 @@ impl Press {
     pub fn owner(self, what_for: impl Into<String>) -> Self {
         Press { owner: Some(what_for.into()), ..self }
     }
+    /// Somebody goes to an address outside for it, does something there that only they can do, and what they come back with is sent under the name
+    /// `came`: `post("/fees", json!({ "loan": "l-7", "came": chosen("came") })).visiting("{address}", "came")`. Where `to` names something of the
+    /// answer, the press is sent first, to hear where (`came["at"]` is where they come back to, for whoever sends them back); and once more when
+    /// they are back, with `came["said"]`, what stood behind the `?`. An answer without that address is the end of it. Where `to` is an address that is known,
+    /// they leave at once, and `{back}` in it is where they come back to. Check what they came back with: they may have changed it.
+    pub fn visiting(self, to: impl Into<String>, came: impl Into<String>) -> Self {
+        Press { visit: Some(Visit { to: to.into(), came: came.into() }), ..self }
+    }
     /// The device signs it instead of sending it, once the person said yes to a sentence: see [`sign`].
     pub fn sign(self, what: Sign) -> Self {
         Press { sign: Some(what), ..self }

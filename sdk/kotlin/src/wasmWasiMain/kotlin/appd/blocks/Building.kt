@@ -194,6 +194,12 @@ fun Press.aside() = copy(aside = true)
 /** The device asks for its owner first, and says [whatFor]: "To lend this book". Without their yes nothing happens. It protects who left
  *  their device lying open; nothing of it is sent, and it proves nothing to a component. */
 fun Press.owner(whatFor: String) = copy(owner = whatFor)
+/** Somebody goes to an address outside for it, does something there that only they can do, and what they come back with is sent under the name
+ *  [came]: `post("/fees", obj("loan" to "l-7", "came" to chosen("came"))).visiting("{address}", "came")`. Where [to] names something of the answer,
+ *  the press is sent first, to hear where (its `at` is where they come back to, for whoever sends them back); and once more when they are back, with `said`,
+ *  what stood behind the `?`. An answer without that address is the end of it. Where [to] is an address that is known, they leave at once, and
+ *  `{back}` in it is where they come back to. Check what they came back with: they may have changed it. */
+fun Press.visiting(to: String, came: String) = copy(visit = Visit(to = to, came = came))
 /** The device signs it instead of sending it, once the person said yes to the sentence [agrees], for them to hand to another device: there it is
  *  done in their name, and neither side needs a connection. What was signed stands under the name [into], for a [piece] that hands it over, and is
  *  good for as long as [holds] says ("30s", "10m", "1h" at most; ten minutes where nothing is said). [records] are the person's own that are shown

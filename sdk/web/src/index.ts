@@ -25,11 +25,13 @@ import { looks } from "./looks.ts";
 import { filled, inputs, Presses, told, unknown, type Change, type Outcome, type Said } from "./press.ts";
 import { kept, Screen, type Release } from "./screen.ts";
 import { Hands, handed, type Sign } from "./signed.ts";
+import type { Visits } from "./visit.ts";
 
 export type { Carrier, Device } from "./device.ts";
 export type { Action, Change, Outcome } from "./press.ts";
 export type { Panel, Piece, Release, Screen, ScreenView } from "./screen.ts";
 export type { Handed, Sign } from "./signed.ts";
+export type { Came, Visit, Visits } from "./visit.ts";
 /** Where something is in the application, as its components say it. */
 export type Place = string & { readonly __place: true };
 /** A way in, for a menu or a row of tabs. */
@@ -146,6 +148,8 @@ export class App {
     // Without a watch (it could not be opened, or it broke), what is shown is asked for now and then.
     setInterval(() => { if (!this.watch && device.seen()) this.load(true); }, 3000);
     device.others?.(() => void this.becomes(this.recall("session"), true));
+    const came = device.visits?.came?.();
+    if (came) this.presses.returns(came.note, came.at);
     this.listen(); void this.check(); void this.offerTools(); void this.goOn();
   }
 
@@ -182,6 +186,10 @@ export class App {
     if (says === "yes") this.hush("asks"); else this.tell(says === "no" ? "denied" : "unasked");
     return says === "yes";
   }
+  /** How somebody gets to an address outside and back, if this device has a way. @internal */
+  get visits(): Visits | undefined { return this.device.visits; }
+  /** Where they come back to. @internal */
+  get back(): string { return this.visits?.back ?? this.host + this.href(this.home); }
   /** It is not so any more, if that was the last there was to say. @internal */
   hush(...whats: Notice["what"][]): void { if (this.view.notice && whats.includes(this.view.notice.what)) this.say({ notice: null }); }
 
@@ -207,6 +215,12 @@ export class App {
     this.screens.delete(at); this.screens.set(at, it);
     it.opens();
     return it;
+  }
+  /** The screen at a place where somebody is back who had left it from there: nobody asks for it before `it` is over. @internal */
+  screenAfter(place: string, it: Promise<unknown>): Screen {
+    const on = new Screen(this, this.place(this.href(place)));
+    on.waitsFor(it); this.screens.set(on.place, on); on.opens();
+    return on;
   }
   /** @internal */
   opens(it: Screen): void { this.awake.add(it); if (!this.screens.has(it.place)) this.screens.set(it.place, it); }

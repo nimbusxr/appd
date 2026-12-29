@@ -124,6 +124,11 @@ component says, and how is the app's to say: `app.agree = agree({ yes: "I agree"
 comes to lie over it (`panel.asked()`). What was signed stands on the screen under the name that the component gave it, until its time is over: `panel.given` has it, and no request takes it along. What another device handed over, in whatever
 way it came, goes to `app.read(text)`. `sdk/pieces.md` has all of it. A page that carries nothing of the application cannot sign, and the refusal says so.
 
+**Somebody goes to an address outside.** A button may have a `visit`: to pay, to sign a paper, to let something else of theirs be used. Where the component knows the address they leave at once; where only its answer has it, the press is
+sent first, and then they leave. Either way it is sent when they are back, with what they came back with, before anything else is asked for. The page is gone meanwhile and is opened anew where they had pressed: `app.place()` says that place, and the button
+there is `sending` until it is over. There is nothing for a page to do, but to make its `App` before it goes by its address. Where they went back instead the outcome is `refused`, with `why` `"visit"`. They come back to where the application begins (`app.href(app.home)`, with its host): that
+is the address to register, where whoever sends them back wants to know it beforehand. What runs no page hands in a way of its own (`visits` of its `Device`).
+
 **What a browser has of somebody**, and what takes it away. To leave is to sign out, or that somebody else signs in; to close the page is not.
 
 | What | Where | Until when | Shown by |
@@ -131,6 +136,7 @@ way it came, goes to `app.read(text)`. `sdk/pieces.md` has all of it. A page tha
 | The screens, and what was pressed | The page | They leave | `test/who.test.mjs` |
 | Who is signed in: the session as it is | Local storage, `appd:…:session` | They leave | `test/who.test.mjs` |
 | What they sent and had no answer to, with all that was typed | Local storage, `appd:…:unanswered` | It is answered, or they leave. After 12 hours it is not used any more, and goes when the next is written | `test/who.test.mjs` |
+| What they had pressed before they went to an address outside, with all that was typed | Session storage of that tab, `appd:left` | They are back, or the tab is closed. After an hour it is not used any more | `test/visit.test.mjs` |
 | Copies of records, and what they may do. Only with `"offline": true` | IndexedDB, `appd /…/ pieces` | They leave. If something they did waits to be sent, once it is sent: until then all of it stays, and nobody is shown it | `device.feature` and `whose.feature` in `acceptance/features/appd/offline`, `store.rs` in `framework/edge/src` |
 | Titles and addresses of the pages they were on | The browser's history | The browser's own: nothing here takes them away | Tried in Chromium |
 | Answers to what the page asked, their screens among them | Nowhere: each says `no-store` | A component may say for how long one may be kept (`page`). That one the browser keeps | `pages.feature` in `acceptance/features/appd/web` |

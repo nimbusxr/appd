@@ -98,6 +98,7 @@ pub fn all() -> appd::Result {
         scroll(Direction::Row, [image("emma").fit(Contain).label("The cover")]).more(json!({ "after": "emma" })),
         grid(2, [text("Remove").press(send("DELETE", "/loans/emma", appd::Value::Null).disabled(true))]),
         text("Lend").press(post("/lend/emma", json!({})).owner("To lend this book")),
+        text("Pay the fee").press(post("/fees", json!({ "loan": "l-7", "came": chosen("came") })).visiting("{address}", "came")),
         piece("scanner", json!({ "name": "code" })).on("found", screens::to("book", &[("id", "emma")])).on("lost", put("code", "")),
         over([text("Lend it").drag(down("lend", [stop(0, ""), stop(1, "Close")]).of_size()).follow(follow! { translate_y: along("lend").of_size() })]).close(put("lend", 1)).show(below("lend", 1)),
         text("Emma")

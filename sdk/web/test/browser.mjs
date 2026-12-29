@@ -2,7 +2,16 @@
 import assert from "node:assert/strict";
 
 const give = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
-export const at = { pathname: "/app/main/desk", get href() { return `http://here${this.pathname}`; } }, kept = new Map();
+export const at = {
+  pathname: "/app/main/desk", search: "", get href() { return `http://here${this.pathname}${this.search}`; },
+  /** The page is at another address. */
+  goes(to) { ({ pathname: this.pathname, search: this.search } = new URL(to)); },
+  assign(to) { left.push(to); },
+}, kept = new Map();
+/** The addresses outside that a page went to. And what one tab keeps for itself. */
+export const left = [], tab = new Map();
+give("sessionStorage", { getItem: (k) => tab.get(k) ?? null, setItem: (k, v) => tab.set(k, v), removeItem: (k) => tab.delete(k) });
+give("history", { replaceState: (_, __, to) => at.goes(to) }); give("removeEventListener", (name, does) => { listens[name] = (listens[name] ?? []).filter((one) => one !== does); });
 give("location", at); give("window", globalThis); give("document", { hidden: false, baseURI: "http://here/" }); give("navigator", { onLine: true });
 /** What the page listens for, by name: in another tab somebody signs in, say. */
 export const listens = {}; give("addEventListener", (name, does) => { (listens[name] ??= []).push(does); }); export const intervals = []; give("setInterval", (run, ms) => { intervals.push({ run, ms }); return intervals.length; });
@@ -52,7 +61,7 @@ export const said = (body) => socket.onmessage({ data: JSON.stringify(body) });
 
 /** A page at the application's first screen, which it has, with a watch. */
 export async function opened(first = says("home")) {
-  asked.length = 0; kept.clear(); at.pathname = "/app/main/desk"; for (const name in listens) delete listens[name];
+  asked.length = 0; kept.clear(); tab.clear(); at.goes("http://here/app/main/desk"); for (const name in listens) delete listens[name];
   const app = new App(), home = app.screen(app.place());
   home.updates = 0; home.leave_ = home.subscribe(() => { home.updates++; });
   said({ watch: "w1" });

@@ -2,6 +2,8 @@
 // that runs JavaScript hands in one of these, `new App(device)`, and is an app like any other from then on. Beside it, it needs what
 // all of them have: fetch, WebSocket, AbortController and setTimeout.
 
+import type { Visits } from "./visit.ts";
+
 /** What the app asks of whatever it runs in. */
 export interface Device {
   /** Where somebody is, with the host: "https://library.example/library/main/desk/book/42". Where the application is, is read off it once;
@@ -30,6 +32,8 @@ export interface Device {
   assistant?(): { registerTool(tool: object, over: { signal: AbortSignal }): unknown } | undefined;
   /** Tells when another page of the application wrote something down, where there can be another: whoever signs in or out in one tab does so in all. */
   others?(tell: () => void): void;
+  /** Takes somebody to an address outside, and back, where a press asks for that (visit.ts). */
+  visits?: Visits;
   /** Something of the device's that carries the application, and has no time of its own: a browser's worker (ADR 83). */
   carrier?: Carrier;
 }

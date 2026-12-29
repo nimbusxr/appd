@@ -162,7 +162,7 @@ impl<'a> Walk<'a> {
     }
     fn object(&mut self) -> Result<Seen> {
         let (mut nowhere, mut only_goes, mut dead, mut button, mut away) = (false, true, false, false, false);
-        let (mut method, mut path, mut body, mut fallback) = (false, false, None, None);
+        let (mut method, mut path, mut own, mut fallback) = (false, false, Vec::new(), None);
         self.each(|walk| {
             let name = walk.string();
             walk.space();
@@ -191,13 +191,13 @@ impl<'a> Walk<'a> {
                 }
                 // What it puts on the screen and what is there at first are its component's, and a "to" in them is no way to a screen.
                 "put" | "values" => _ = walk.past(),
-                // So is what a button sends, and only at the end is it known whether this is one.
-                "body" => {
+                // So is what a button sends, and where outside it takes somebody. Only at the end is it known whether this is one.
+                "body" | "visit" => {
                     walk.copy(from);
                     let start = walk.out.len();
                     walk.value()?;
                     walk.copy(walk.at);
-                    body = Some((start..walk.out.len(), &walk.text[from..walk.at]));
+                    own.push((start..walk.out.len(), &walk.text[from..walk.at]));
                 }
                 "fallback" => {
                     walk.copy(from);
@@ -220,11 +220,11 @@ impl<'a> Walk<'a> {
             }
             Ok(true)
         })?;
-        if let Some((led, sent)) = body.filter(|_| method && path) {
+        for (led, said) in own.into_iter().rev().filter(|_| method && path) {
             if let Some((of, _)) = fallback.as_mut().filter(|(of, _)| of.start >= led.end) {
-                *of = of.start - led.len() + sent.len()..of.end - led.len() + sent.len();
+                *of = of.start - led.len() + said.len()..of.end - led.len() + said.len();
             }
-            self.out.replace_range(led, sent);
+            self.out.replace_range(led, said);
         }
         Ok(Seen { nowhere, away: away || (nowhere && only_goes), instead: (dead && button).then_some(fallback) })
     }

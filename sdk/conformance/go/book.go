@@ -92,6 +92,7 @@ func allBlocks() (any, error) {
 		Scroll(blocks.RowDirection, Image("emma").Fit(blocks.Contain).Label("The cover")).More(map[string]any{"after": "emma"}),
 		Grid(2, Text("Remove").Press(Send("DELETE", "/loans/emma", nil).Disabled(true))),
 		Text("Lend").Press(Post("/lend/emma", Object{}).Owner("To lend this book")),
+		Text("Pay the fee").Press(Post("/fees", Object{"loan": "l-7", "came": Chosen("came")}).Visiting("{address}", "came")),
 		Piece("scanner", Object{"name": "code"}).On("found", To("book", map[string]string{"id": "emma"})).On("lost", Put("code", "")),
 		Over(Text("Lend it").Drag(blocks.Drag{Y: &blocks.Dragged{Name: "lend", OfSize: new(true), Stops: &[]blocks.Stop{{At: 0}, {At: 1, Label: new("Close")}}}}).
 			Follow(blocks.Follow{TranslateY: &blocks.Followed{Chosen: "lend", OfSize: new(true)}})).Close(Put("lend", 1)).Show(Below("lend", 1)),

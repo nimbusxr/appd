@@ -123,12 +123,15 @@ export class Screen {
    *  is asked for. */
   subscribe = (changed: () => void): (() => void) => {
     this.listeners.add(changed); this.opens();
-    if (this.listeners.size === 1) this.lives();
+    if (this.listeners.size === 1) { this.lives(); const { then } = this; this.then = undefined; if (then) queueMicrotask(then); }
     return () => { this.listeners.delete(changed); setTimeout(() => this.shown || this.leaves()); };
   };
   private say(more: Partial<ScreenView>): void { this.now = { ...this.now, ...more }; for (const changed of this.listeners) changed(); }
   /** @internal */
   get shown(): boolean { return this.listeners.size > 0; }
+  private then?: () => void;
+  /** Does this as soon as somebody shows it: at once, as a rule. @internal */
+  whenShown(does: () => void): void { if (this.shown) queueMicrotask(does); else this.then = does; }
   private awake = false;
   /** Somebody shows it, or is about to: it is asked for. (If nobody does in all that time, it was in vain.) @internal */
   opens(): void {
@@ -216,6 +219,7 @@ export class Screen {
   /** Ask for it again. One read at a time: what is asked for meanwhile happens right after it. */
   async load(quiet = false): Promise<void> {
     if (!this.awake) return;
+    if (this.held) { this.owes = true; return; }
     if (this.reading) { this.again = true; return this.reading.done; }
     const over = new AbortController(), by = this.app.stamp(), done = (async () => {
       try {
@@ -233,6 +237,11 @@ export class Screen {
   }
   /** It cannot be asked for. What is there stays, unless it was somebody else's. */
   private cutOff(): void { if (this.view.state === "opening" || this.whose !== this.app.session) this.say({ ...NOTHING, state: "away" }); }
+  /** Somebody came back to it from outside, and what they had pressed there is on its way: it may lead somewhere else, or bring the screen along. */
+  private held = false;
+  private owes = false;
+  /** Nobody asks for it until that is over. @internal */
+  waitsFor(it: Promise<unknown>): void { this.held = true; void it.then(() => { this.held = false; if (this.owes) void this.load(); }); }
   private pending = 0;
   /** @internal */
   soon(quiet = false): void { clearTimeout(this.pending); this.pending = setTimeout(() => void this.load(quiet), 40); }
@@ -250,6 +259,7 @@ export class Screen {
   /** The screen, as it was `by` then. (Not if it was asked for by somebody else, before they signed in or out: then it is asked for.) @internal */
   take(v: any, { session, alone }: Answered, by: number): boolean {
     if (session !== this.app.session) { void this.load(); return false; }
+    this.owes = false;
     clearTimeout(this.retrying);
     // A panel that failed on the way is asked for again: in a second, then less often.
     if (v.panels.some((p: any) => p.failed)) this.retrying = setTimeout(() => void this.load(), again(Math.min(1000 * 2 ** this.tries++, 15_000))); else this.tries = 0;

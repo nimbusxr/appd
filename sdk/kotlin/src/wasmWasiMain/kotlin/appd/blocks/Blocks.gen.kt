@@ -412,7 +412,17 @@ data class Press (
      * A screen, by its name, and what it is of. Whoever draws gets its address, or no `to`
      * where there is no such screen
      */
-    val to: JsonElement? = null
+    val to: JsonElement? = null,
+
+    /**
+     * Somebody goes to an address outside for it, does something there that only they can do
+     * (pays, puts their name under a paper, lets something else of theirs be used) and comes
+     * back; and what they came back with is sent. Where `to` is known they leave at once. Where
+     * the answer has it (`{address}`) the press is sent first, and once more when they are
+     * back; an answer that has none is the end of it. Nothing more is sent where they close it.
+     * It is for a press that changes something, needs a connection, and does not go with `sign`
+     */
+    val visit: Visit? = null
 )
 
 /**
@@ -457,6 +467,31 @@ data class Sign (
      * have a copy
      */
     val records: List<String>? = null
+)
+
+/**
+ * Somebody goes to an address outside for it, does something there that only they can do
+ * (pays, puts their name under a paper, lets something else of theirs be used) and comes
+ * back; and what they came back with is sent. Where `to` is known they leave at once. Where
+ * the answer has it (`{address}`) the press is sent first, and once more when they are
+ * back; an answer that has none is the end of it. Nothing more is sent where they close it.
+ * It is for a press that changes something, needs a connection, and does not go with `sign`
+ */
+@Serializable
+data class Visit (
+    /**
+     * The name under which the body has what they came back with, `{ "$value": "came" }`: `at`,
+     * the address where they come back to, and once they are back `said`, what stood behind the
+     * `?` there by its names. It stands on no screen, and only the device puts it there. The
+     * component checks it: whoever comes back may have changed it
+     */
+    val came: String,
+
+    /**
+     * The address, `https` only. `{back}` in it is where they come back to, and any other
+     * `{name}` that property of the answer; each is encoded, unless it is all there is
+     */
+    val to: String
 )
 
 /**

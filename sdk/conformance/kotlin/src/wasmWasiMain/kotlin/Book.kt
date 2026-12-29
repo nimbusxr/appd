@@ -75,6 +75,7 @@ fun allBlocks() = show(
     scroll(Direction.Row, listOf(image("emma", Fit.Contain).label("The cover")), more = obj("after" to "emma")),
     grid(listOf(text("Remove").press(send("DELETE", "/loans/emma").disabled(true))), columns = 2),
     text("Lend").press(post("/lend/emma", obj()).owner("To lend this book")),
+    text("Pay the fee").press(post("/fees", obj("loan" to "l-7", "came" to chosen("came"))).visiting("{address}", "came")),
     piece("scanner", obj("name" to "code")).on("found", to("book", "id" to "emma")).on("lost", put("code", "")),
     over(text("Lend it").drag(Drag(y = Dragged(name = "lend", ofSize = true, stops = listOf(Stop(0.0), Stop(1.0, "Close")))))
         .follow(Follow(translateY = Followed("lend", ofSize = true))), close = put("lend", 1)).show(below("lend", 1.0)),
