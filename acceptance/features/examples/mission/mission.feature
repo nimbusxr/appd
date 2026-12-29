@@ -17,7 +17,7 @@ Feature: Mission control: how things go for the people a shop is there for, and 
 
   Scenario: What a team tries is judged by what it does for customers and for team members, over the time agreed for it
     Given the mission command is run with 'open mission-trial --trial 50'
-    And the mission command is run with 'shop mission-trial --people 60'
+    And the mission command is run with 'shop mission-trial --people 100'
     When the mission command is run with 'see mission-trial noor product/trial/no-rush-first'
     Then the mission command's output has the following properties:
       | says[0]    | Day 1 of 14        |
