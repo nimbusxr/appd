@@ -8,7 +8,8 @@
 //!
 //! In what a panel says, {name} is the screen's parameter of that name. One with "alike" is the same on every screen. One with "placard": "lift" says what somebody
 //! last wrote on that placard, with a PUT of /placards/lift. One with "forever" says nothing: it never stops computing.
-//! One with "drawn" says it in a building block 48 high, for the apps that draw nothing else. One with "breaks" breaks down, and one with "pauses" waits for so many milliseconds first. What "head" has in it the
+//! One with "drawn" says it in a building block 48 high, for the apps that draw nothing else. One with "rows": 60 is a list of so many,
+//! the last one first, or of as many as somebody last wrote on its placard. One with "breaks" breaks down, and one with "pauses" waits for so many milliseconds first. What "head" has in it the
 //! panel says of the screen's page, word for word.
 //! Published under five manifests: "placard" claims the screens "home", "tickets", "ticket" and "ticket/reply", in 1.0.0 and
 //! in 1.1.0, which differ in nothing but the number; "rival" claims
@@ -86,6 +87,10 @@ fn handle(r: &Request) -> Result {
             }
             if mine["drawn"] == true {
                 return screens::show(blocks::text(says).style(style! { height: 48 }));
+            }
+            if int(&mine["rows"]) > 0 {
+                let row = |n: i64| blocks::text(format!("Row {n}")).key(format!("row-{n}")).style(style! { height: 48 });
+                return screens::show(blocks::column((1..=says.parse().unwrap_or(int(&mine["rows"]))).rev().map(row).collect::<Vec<_>>()));
             }
             // "links": [{ "label": "Reply", "screen": "ticket/reply", "with": { "id": "T-7", "n": "1" } }]
             let mut blocks = vec![pieces::text(says)];

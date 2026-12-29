@@ -317,7 +317,7 @@ struct ScreenView: View {
 
 /// What somebody looks at stays where it is on the glass when a panel comes late, or goes: the page is scrolled by as much. Of what is in view what is
 /// under the new panel keeps its place, and what is above it makes room, for the button that somebody is about to press is further down than what they
-/// have read. (A browser keeps the uppermost.) At its top a page stays as it is, as in a browser.
+/// have read. At its top a page stays as it is.
 @MainActor private final class Stays {
     nonisolated static let page = "page", window = "window"
     /// Where the page begins, from the top of what can be seen of it, and how much can be seen.

@@ -1,9 +1,8 @@
 Feature: What comes late does not move what somebody looks at
   A screen is made of parts by several teams, and one of them may come when somebody has been reading for a
   while: its component was installed just now, or the connection is back. Whoever is about to press a button
-  finds it where it was: what is under a new part stays, and what is above it makes room. (A browser does this by
-  itself, and keeps the uppermost of what is in view.) At the top of a page what is new is seen, for that is where
-  it stands.
+  finds it where it was: what is under a new part stays, and what is above it makes room. At the top of a page
+  what is new is seen, for that is where it stands.
 
   Background:
     Given the appd service with the following properties:
@@ -18,13 +17,36 @@ Feature: What comes late does not move what somebody looks at
     And the desk web app with the following properties:
       | url | ${sys:host.url}/late-web/main |
     And the "/desk" page is opened
-    And the "The twenty-ninth of thirty" element is scrolled into view
+    And the "The last of thirty" element is scrolled into view
     And a 2nd ordered POST request to /_admin/apps/late-web/scopes/main/components
     And a request payload using an application/json payloads/late-panels.json resource for 2nd ordered request
     When the 2nd ordered request is executed
     Then the page shows "The last that came late, before the last of thirty"
-    And the "The twenty-ninth of thirty" element has the data-seen attribute "yes"
-    And the "The first of thirty" element has the data-seen attribute "no"
+    And the "The last of thirty" element has the data-seen attribute "yes"
+    And the "The twenty-ninth of thirty" element has the data-seen attribute "no"
+
+  Scenario: What somebody reads in a long list in a browser stays where it is when more rows come at its top
+    Given a PUT request to /_admin/apps/late-rows-web/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.desk.artifact          | shell@1.0.0                                                              |
+      | scopes.main.components.desk.web               | guests-web@1.0.0                                                         |
+      | scopes.main.components.placard.artifact       | placard@1.0.0                                                            |
+      | scopes.main.components.placard.config.screens | [{"at":"home","title":"Home"}]                                           |
+      | scopes.main.components.placard.config.panels  | [{"id":"list","screen":"home","slot":"main","placard":"list","rows":60}] |
+    And the request is executed
+    And the desk web app with the following properties:
+      | url | ${sys:host.url}/late-rows-web/main |
+    And the "/desk" page is opened
+    And the "Row 20" element is scrolled into view
+    And a 2nd ordered PUT request to /late-rows-web/main/placards/list
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | says | "80" |
+    When the 2nd ordered request is executed
+    Then the page shows "Row 80"
+    And the "Row 20" element has the data-seen attribute "yes"
+    And the "Row 60" element has the data-seen attribute "no"
 
   @ios
   Scenario: What somebody reads on an iPhone stays where it is when more comes above it

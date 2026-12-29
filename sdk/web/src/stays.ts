@@ -1,6 +1,7 @@
-// What somebody looks at stays where it is on the glass when a panel comes late, or goes: the page is scrolled by as much. React Native has something for
-// that (`maintainVisibleContentPosition`), which keeps the uppermost that is in view. Here what is under the new one stays, for the button that somebody is
-// about to press is there: that is what the starters do too that are written in Swift, Kotlin and Dart.
+// What somebody looks at stays where it is on the glass when a panel comes late, or goes: the page is scrolled by as much. What is under the new one stays, and
+// what is above it makes room, for the button that somebody is about to press is further down than what they have read. By how much that is, is said here for
+// whoever draws a page, in numbers alone; the starters that are written in Swift, Kotlin and Dart have the same rule. (React Native
+// has `maintainVisibleContentPosition` for this, which keeps the uppermost that is in view, and pushes that button down.)
 
 /** Where each panel begins and ends, in points from the beginning of the page. */
 export type Stands = ReadonlyMap<string, readonly [top: number, bottom: number]>;

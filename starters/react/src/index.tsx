@@ -12,6 +12,7 @@ import { Component, createContext, memo, useCallback, useContext, useEffect, use
 import { createRoot } from "react-dom/client";
 import { dress, type PieceView } from "@nimbusxr/appd-web/blocks";
 import { Blocks } from "./blocks.tsx";
+import { Stays } from "./stays.ts";
 import { agree } from "@nimbusxr/appd-pieces/agree";
 import { code } from "@nimbusxr/appd-pieces/code";
 import { qr } from "@nimbusxr/appd-pieces/qr";
@@ -339,7 +340,7 @@ function useScreen(): Screen {
 }
 /** The page: the ways in at the top, each panel in the part of it that it asks for, and the bottom. */
 export function Page() {
-  const { app, look, place } = useApp(), { state, title, panels, gap } = useScreen().view, { shell, ways, link } = app.view, { words } = look, away = state === "away";
+  const { app, look, place } = useApp(), screen = useScreen(), { state, title, panels, gap } = screen.view, { shell, ways, link } = app.view, { words } = look, away = state === "away";
   const [xray, see] = useState(() => { try { return !!sessionStorage.getItem("appd:xray"); } catch { return false; } });
   useDress(app, title);
   useEffect(() => { document.body.classList.toggle("xray", xray); try { sessionStorage.setItem("appd:xray", xray ? "1" : ""); } catch { /* not kept */ } }, [xray]);
@@ -369,6 +370,7 @@ export function Page() {
     {/* At the foot of the page, and nothing moves for it: what somebody is about to press stays where it is, and is still pressed where this has just come over it (`just-came`). */}
     {connection && <p id="link" className={`link${link.down ? "" : " bad"}`} role="status">{connection}</p>}
     <Toast key={app.view.who} />
+    <Stays screen={screen} panels={panels} />
   </>;
 }
 

@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "description": "What a web page needs to be the face of an appd application. It draws nothing.",
-  "exports": { ".": "./src/index.ts", "./blocks": "./blocks/index.ts", "./blocks/says": "./blocks/says.ts", "./blocks/look": "./blocks/look.ts", "./passkey": "./passkey.ts" },
+  "exports": { ".": "./src/index.ts", "./blocks": "./blocks/index.ts", "./blocks/says": "./blocks/says.ts", "./blocks/look": "./blocks/look.ts", "./passkey": "./passkey.ts", "./stays": "./src/stays.ts" },
   "types": "./src/index.ts"
 }

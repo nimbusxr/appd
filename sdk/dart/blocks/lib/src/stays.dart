@@ -5,8 +5,8 @@ typedef Stand = (double top, double bottom);
 /// are where each panel is, [top] how far somebody had scrolled, [room] how much is in view. [gone]: what lists in it have scrolled it by for themselves,
 /// each with where its panel began.
 ///
-/// What is under a new one stays, and what is above it makes room, for the button that somebody is about to press is there. (A browser keeps the uppermost
-/// that is in view.) At the top of a page it is nothing: what is new is seen there.
+/// What is under a new one stays, and what is above it makes room, for the button that somebody is about to press is there. At the
+/// top of a page it is nothing: what is new is seen there.
 double stays<Name>(Map<Name, Stand> was, Map<Name, Stand> now, double top, double room, [List<(double at, double more)> gone = const []]) {
   if (top <= 0) return 0;
   final seen = [for (final MapEntry(key: name, value: it) in was.entries) if (now[name] case final now? when it.$2 > top && it.$1 < top + room) (it, now)]..sort((a, b) => a.$1.$1.compareTo(b.$1.$1));

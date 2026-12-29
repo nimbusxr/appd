@@ -2,13 +2,13 @@
 import type { App, Place, ScreenView } from "@nimbusxr/appd-web";
 import type { Theme } from "@nimbusxr/appd-web/blocks/look";
 import { number } from "@nimbusxr/appd-web/blocks/says";
+import { stays, type Stands } from "@nimbusxr/appd-web/stays";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from "react";
 import { Animated, View, type ScrollView } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Blocks } from "./blocks.tsx";
 import type { Phone } from "./device.ts";
 import { Scrolled } from "./scrolled.tsx";
-import { stays, type Stands } from "./stays.ts";
 import { Moving, type Around } from "./stage.ts";
 
 /** What there is at a place, as it is now. */

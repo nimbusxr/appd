@@ -113,6 +113,9 @@ A list in it may go on (`scroll.more`): `draw` asks for the next part as somebod
 
 Whose a screen is says how much room there is around its panels (`view.gap`, `view.padding`), and a panel whether it goes to the edge all the same (`panel.edge`). `room(main, view)` does both, where `main` has an element for each panel.
 
+A panel may come, or go, while somebody reads the screen. `stays(was, now, top, room)` (`@nimbusxr/appd-web/stays`) says by how much to scroll the page so that what is under it stays where it was, for somebody may be about to press a button there. It is told where each
+panel stood and stands, and asks the page nothing. `starters/react` does all of that by itself.
+
 What somebody chose or typed on a screen the panel knows, for whatever draws: `panel.put(name, value)`, `panel.given(name)`, and `panel.heeds(changed)` to hear of it.
 
 **The device's owner.** A button may want them asked first (`"owner": "To lend this book"`). How that is done the app says: `app.owner = passkey(app)` (`@nimbusxr/appd-web/passkey`), or a function of its own that answers `"yes"`,

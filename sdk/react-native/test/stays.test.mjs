@@ -1,13 +1,9 @@
-// What somebody looks at stays where it is when a panel comes late, by the cases that Flutter goes through too, and on a screen. `node --test sdk/react-native/test/stays.test.mjs`
+// What somebody looks at stays where it is on a screen when a panel comes late. (By how much: sdk/web/test/stays.test.mjs.) `node --test sdk/react-native/test/stays.test.mjs`
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { over, screen } from "./phone.mjs";
-
-const { stays } = await import("../src/stays.ts"), { cases } = JSON.parse(readFileSync(new URL("../../schemas/stays.json", import.meta.url), "utf8"));
-for (const { name, was, now, top, room, gone, by } of cases) test(name, () => assert.equal(stays(new Map(Object.entries(was)), new Map(Object.entries(now)), top, room, gone), by));
 
 test("a page is scrolled by as much as came above what is in view, and not where somebody is at its top", async (t) => {
   let raw; phone.Animated.add = phone.Animated.divide = (one) => one; phone.Animated.event = ([{ nativeEvent }]) => { raw = nativeEvent.contentOffset.y; return () => {}; };
