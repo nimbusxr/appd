@@ -14,19 +14,21 @@ const row = (n) => ({ key: `row-${n}`, column: { children: [{ text: { value: `Ro
 const text = (value) => ({ text: { value } });
 
 /** A screen with a list in one of its panels, between two others: these are its blocks. `shows` draws it with others, and more panels above, and says where the page was scrolled to. */
-async function page(t, first) {
+async function page(t, first, room = {}) {
   let raw, far = 0; phone.Animated.add = phone.Animated.divide = (one) => one; phone.Animated.event = ([{ nativeEvent }]) => { raw ??= nativeEvent.contentOffset.y; return () => {}; };
   const { BlockScreen } = await import("../src/screen.tsx"), tells = new Set(), subscribe = (tell) => { tells.add(tell); return () => tells.delete(tell); };
   const panel = (key, blocks) => ({ key, id: key, pieces: [{ blocks }], given: () => undefined, heeds: () => () => {}, asked: () => false, sees() {}, takes: () => false });
   const says = (list, ...above) => ({ state: "here", panels: [...above.map((key) => panel(key, [text(key)])), panel("title", [text("Title")]), panel("list", list), panel("end", [text("End")])] });
-  const its = { view: says(first), subscribe }, app = { view: { shell: {} }, subscribe, device: { address: () => "https://library.example/", says: {} }, screen: () => its };
+  const its = { view: { ...says(first), ...room }, subscribe }, app = { view: { shell: {} }, subscribe, device: { address: () => "https://library.example/", says: {} }, screen: () => its };
   // (React Native may say of a view where it is seen, and not where it stands: a heading at the edge is 0 down then, with all that is in it.)
   const seen = (it) => { for (let one = it; one.up; one = one.up) if (lays(one).zIndex === 1 && lays(one).transform) return Math.max(down(one), far) + down(it) - down(one); return down(it); };
   Object.assign(screen, { size: (it) => [390, high(it)], down, seen, scrolled: [], laid: new Map(), texts: new Set() });
-  const root = createRoot(document.createElement(), { onUncaughtError: (why) => { throw why; } }); t.after(() => { root.unmount(); screen.seen = undefined; });
+  const paper = document.createElement(), root = createRoot(paper, { onUncaughtError: (why) => { throw why; } }); t.after(() => { root.unmount(); screen.seen = undefined; });
   const settles = async () => { for (let n = 0; n < 3; n++) { for (const [heard, it] of [...screen.laid]) heard({ nativeEvent: { layout: { width: 390, height: it.children.length === 1 && !it.up?.up?.up ? 700 : high(it) } } }); await over(); } };
   root.render(createElement(BlockScreen, { app, place: "home" })); await over(); raw.addListener(({ value }) => { far = value; }); await settles();
+  const around = (it) => { const { gap, padding, paddingTop, paddingBottom } = lays(it); return gap === undefined ? it.children.map(around).find(Boolean) : { gap, padding, paddingTop, paddingBottom }; };
   return {
+    around: () => around(paper),
     async to(y) { raw.setValue(y); await settles(); },
     async shows(...now) { screen.scrolled = []; its.view = says(...now); for (const tell of tells) tell(); await over(); const [to = null] = screen.scrolled; if (to !== null) raw.setValue(to); await settles(); return to; },
   };
@@ -66,4 +68,10 @@ test("a page is scrolled by as much as came above what is in view, and not where
   assert.deepEqual(await shows("late", "new", "a", "b", "c", "d"), [500]); raw.setValue(500);
   assert.deepEqual(await shows("late", "new", "a", "b", "more", "c", "d"), [700], "and between two that are in view"); raw.setValue(900);
   assert.deepEqual(await shows("last", "late", "new", "a", "b", "more", "c", "d"), [1100, 1100], "at its end once more, when the page is as long as it is to be");
+});
+
+// (The other three for phones leave as much: `BlockScreen` in Swift and in Kotlin, `BlockPanels` in Dart.)
+test("a page has 16 around it and between its panels, unless whoever owns the screen says how much", async (t) => {
+  assert.deepEqual((await page(t, [text("Row")])).around(), { gap: 16, padding: 16, paddingTop: 16, paddingBottom: 16 });
+  assert.deepEqual((await page(t, [text("Row")], { gap: 24, padding: 0 })).around(), { gap: 24, padding: 0, paddingTop: 0, paddingBottom: 0 });
 });
