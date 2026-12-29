@@ -100,7 +100,7 @@ fn limits(megabytes: u32) -> StoreLimits {
 
 /// The component with this digest, ready to run on this node: one the operator enrolled, or
 /// somebody's own.
-pub fn prepared(enrolled: bool, digest: &str, wasm: &[u8], _: u32, kept: Option<&Kept>) -> Result<Ready, String> {
+pub fn prepared(enrolled: bool, digest: &str, wasm: &[u8], _: Share, kept: Option<&Kept>) -> Result<Ready, String> {
     static USED: AtomicU64 = AtomicU64::new(0);
     let (machine, now) = (machine(enrolled)?, USED.fetch_add(1, Relaxed));
     if let Some((used, ready)) = machine.compiled.lock().unwrap().get_mut(digest) {
@@ -228,7 +228,7 @@ mod tests {
         // (Another start is another process: here, one that knows of nothing compiled.)
         let start = || {
             machine(true).unwrap().compiled.lock().unwrap().remove("empty");
-            prepared(true, "empty", EMPTY, 64, Some(&kept)).unwrap()
+            prepared(true, "empty", EMPTY, Share::default(), Some(&kept)).unwrap()
         };
         let first = start();
         assert_eq!(is_kept(&first), (false, false));

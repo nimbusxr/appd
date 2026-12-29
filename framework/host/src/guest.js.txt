@@ -20,6 +20,8 @@ export class Component extends WorkerEntrypoint {
       output: (at, length) => { output = read(at, length); limits.told(length); },
       call: new WebAssembly.Suspending(async (at, length) => { const asks = read(at, length); limits.asked(length); result = await asked(asks); limits.told(result.length); return result.length; }),
       result_read: (to) => { limits.copied(result.length); bytes().set(result, to >>> 0); },
+      // Not the component's to import: it is added to the code of one that can be put aside (limits.js).
+      $appd_turn: new WebAssembly.Suspending(() => limits.turn()),
     } }), limits = held(instance);
     limits.begin(steps);
     try { await WebAssembly.promising(instance.exports.appd_handle)(); } catch (e) { throw limits.why(e); }

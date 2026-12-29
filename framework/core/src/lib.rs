@@ -85,7 +85,7 @@ pub mod wellknown;
 ///                                empty one), for this instance's composition engine; else as `core_call`: why not
 ///   core_ask(ptr, len) -> len    answer a request to that engine as `core_call` does
 ///   core_written() -> len        the state it holds now; returns its length
-///   core_limited(ptr, len, megabytes) -> len   a component's code, held to its limits (limits.rs);
+///   core_limited(ptr, len, steps, megabytes) -> len   a component's code, held to its limits (limits.rs);
 ///                                below zero, how long the reason is that it cannot be
 ///   core_result() -> ptr         where that answer is
 #[cfg(feature = "module")]
@@ -147,9 +147,9 @@ mod wasm {
     /// # Safety
     /// As `core_call`.
     #[no_mangle]
-    pub unsafe extern "C" fn core_limited(ptr: *mut u8, len: u32, megabytes: u32) -> i32 {
+    pub unsafe extern "C" fn core_limited(ptr: *mut u8, len: u32, steps: u32, megabytes: u32) -> i32 {
         let code = Vec::from_raw_parts(ptr, len as usize, len as usize);
-        match crate::limits::limited(&code, megabytes) {
+        match crate::limits::limited(&code, appd_engine::Share { steps, memory: megabytes }) {
             Ok(code) => keep(code) as i32,
             Err(why) => -(keep(why.into_bytes()) as i32),
         }

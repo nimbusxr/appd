@@ -1,0 +1,1 @@
+{ "method": "POST", "path": "/limits-record/main/greedy/add", "body": { "million": 2000 } }

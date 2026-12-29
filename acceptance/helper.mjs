@@ -58,8 +58,9 @@ const USAGE = `usage: node acceptance/helper.mjs <command>        (files are nam
                                                   signed by a device of its own, and sealed for the origin alone. What a request
                                                   says beside "id", "method", "path" and "body" is said in the envelope as it is
   overlap <first.json> <second.json> [--to <url>] send the second request while the first is in flight (both to a node at that
-                                                  address). What was answered in events, one after the other, is printed as the
-                                                  list of them, and as far as the first has come, --once can go by it:
+                                                  address, or to another host), and say in which order they were "answered". What
+                                                  was answered in events, one after the other, is printed as the list of them, and as
+                                                  far as the first has come, --once can go by it:
                                                   --once first:0.name=value is once its first event says so
   interrupt <request.json> [--to <url>]           send a request (to a node at that address) and kill the host while it is being handled
                                                   both: once something can be seen of the first, --once <address>:<name>=<value>
@@ -233,8 +234,9 @@ async function main() {
       };
       const pending = flags.once?.startsWith("first:") ? hears(first) : send(first);
       await underWay(pending, 400, heard);
-      const secondResult = await send(second);
-      return print({ first: await pending, second: secondResult });
+      const answered = [], noted = async (which, asked) => { const it = await asked; answered.push(which); return it; };
+      const [firstResult, secondResult] = await Promise.all([noted("first", pending), noted("second", send(second))]);
+      return print({ first: firstResult, second: secondResult, answered });
     }
     case "interrupt": {
       // Start a request and kill the host outright while it is being handled.

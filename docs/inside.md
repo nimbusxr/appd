@@ -144,7 +144,8 @@ appd asked shop                          # who asked for what, and what came of 
 ### What a component may take
 
 2,000 million steps, about a tenth of a second, and 64 MB for one request (ADR 89). One that takes more is ended, and that request with
-it; everybody else is answered as before. An operator gives one component more, or less, in the composition:
+it; everybody else is answered as before. An operator gives one component more, or less, in the composition. One that was given more
+computes in slices, and whoever else is served by the same thread goes first in between (ADR 148):
 
 ```yaml
 components:

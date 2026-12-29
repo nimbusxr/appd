@@ -11,10 +11,9 @@
 import { waitUntil } from "cloudflare:workers";
 import { ask, limited } from "./core.ts";
 import { everywhere } from "./regions.ts";
+import type { Share } from "./core.gen.ts";
 import type { Env } from "./runtime.ts";
 
-/** The rules by which this host has code count its steps. */
-const RULES = ask({ op: "rules" });
 /** What was made by other rules goes when something is made by these, but not on the same day: while a new version of appd
  *  takes the place of an old one, both ask. */
 const OTHERS_MS = 24 * 3_600_000;
@@ -54,11 +53,11 @@ export async function piece(env: Env, digest: string, from: number, to: number):
   return new Response((await read(env, digest, { range: { offset: from, length: to - from } })).body);
 }
 
-/** The code of a component, ready to run where it may have so many megabytes. */
-export async function codeOf(env: Env, digest: string, memory: number): Promise<Uint8Array> {
-  const name = `${digest}/${RULES}/${memory}`, had = await env.BUILDS.get(name);
+/** The code of a component, ready to run where it may take this: one that was given more steps than each has can be put aside. */
+export async function codeOf(env: Env, digest: string, may: Share): Promise<Uint8Array> {
+  const name = `${digest}/${ask({ op: "counted", may })}`, had = await env.BUILDS.get(name);
   if (!had) {
-    const made = limited((await released(env, digest)).bytes, memory);
+    const made = limited((await released(env, digest)).bytes, may);
     shared(keepMade(env, digest, name, made));
     return made;
   }
@@ -69,7 +68,7 @@ export async function codeOf(env: Env, digest: string, memory: number): Promise<
 async function keepMade(env: Env, digest: string, name: string, made: Uint8Array): Promise<void> {
   await keep(env, name, made, await printOf(made));
   const { objects } = await env.BUILDS.list({ prefix: `${digest}/` });
-  const others = objects.filter(({ key, uploaded }) => !key.startsWith(`${digest}/${RULES}/`) && uploaded.getTime() < Date.now() - OTHERS_MS);
+  const [, rules] = name.split("/"), others = objects.filter(({ key, uploaded }) => !key.startsWith(`${digest}/${rules}/`) && uploaded.getTime() < Date.now() - OTHERS_MS);
   if (others.length) await env.BUILDS.delete(others.map(({ key }) => key));
 }
 /** Something that whoever else asks waits for as well: it is finished also when the first to ask has left. */

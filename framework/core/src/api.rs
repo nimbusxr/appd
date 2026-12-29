@@ -255,8 +255,8 @@ pub enum Request {
     NotTheirClaim { key: String, state: String, signer: Option<String> },
     /// What a component may take for one request that no composition says anything of.
     Share {},
-    /// What a component's code is made into goes by this (limits.rs, `RULES`).
-    Rules {},
+    /// The name of what a component's code is made into, for one that may take this (limits.rs, `kind`).
+    Counted { may: Share },
     /// A key pair from 32 random bytes (base64) the host supplies.
     Keypair { seed: String },
     Sign { secret: String, message: String },
@@ -419,7 +419,7 @@ pub struct Results {
     not_theirs: Option<String>,
     not_their_claim: Option<String>,
     share: Share,
-    rules: String,
+    counted: String,
     keypair: Keypair,
     sign: String,
     secrets: Vec<String>,
@@ -747,7 +747,7 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::NotTheirs { key, was, will, signers } => answer(|r| &r.not_theirs, manage::not_theirs(&key, was.as_ref(), will.as_ref(), &signers)),
         Request::NotTheirClaim { key, state, signer } => answer(|r| &r.not_their_claim, manage::not_their_claim(&key, &state, signer.as_deref())),
         Request::Share {} => answer(|r| &r.share, Share::default()),
-        Request::Rules {} => answer(|r| &r.rules, format!("{:016x}", crate::limits::RULES)),
+        Request::Counted { may } => answer(|r| &r.counted, crate::limits::kind(may)),
         Request::Keypair { seed } => match sign::Key::from_secret(&seed) {
             Some(key) => answer(|r| &r.keypair, Keypair { key: key.public(), secret: key.secret() }),
             None => return fail("BAD_KEY", "a key is made from 32 random bytes, in base64"),

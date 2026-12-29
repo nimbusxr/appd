@@ -7,6 +7,7 @@
 //! count what it does, and to end itself (framework/core/src/limits.rs).
 use super::{begin_as, give, handed, taken, waiting, Given};
 use crate::runtime::Call;
+use appd_core::limits;
 use appd_engine::Share;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -59,13 +60,13 @@ thread_local! {
     static CALLS: RefCell<HashMap<u32, Vec<Arc<Call>>>> = RefCell::default();
 }
 
-/// The component with this digest, ready to run, with no more memory than that (megabytes).
-pub fn prepared(_: bool, digest: &str, wasm: &[u8], memory: u32, _: Option<&Kept>) -> Result<Ready, String> {
-    let name = format!("{digest}|{memory}");
+/// The component with this digest, ready to run, where it may take this.
+pub fn prepared(_: bool, digest: &str, wasm: &[u8], may: Share, _: Option<&Kept>) -> Result<Ready, String> {
+    let name = format!("{digest}|{}", limits::kind(may));
     if let Some(module) = COMPILED.with(|all| all.borrow().get(&name).and_then(Weak::upgrade)) {
         return Ok(Ready(module));
     }
-    let wasm = appd_core::limits::limited(wasm, memory)?;
+    let wasm = limits::limited(wasm, may)?;
     let module = Arc::new(Module(said(unsafe { compile(name.as_ptr(), name.len(), wasm.as_ptr(), wasm.len()) })?));
     COMPILED.with(|all| {
         let mut all = all.borrow_mut();

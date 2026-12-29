@@ -193,7 +193,8 @@ export class EntityHost extends DurableObject<Env> {
       if (this.unsaved || !had) this.unsaved = owned.owner; else this.save(owned.owner);
     }
     this.keeps = owned.keeps;
-    // Its component's isolate was unloaded (runtime.ts), and the facet with it: it starts again. Whoever was in the middle of something there does, too.
+    // Its component's isolate was unloaded (runtime.ts), or it has another one, as it may take more now, or less: the facet starts again.
+    // Whoever was in the middle of something there does, too.
     const loaded = loadedAs(this.env, by.episode);
     if (this.loaded !== null && this.loaded !== loaded) facets.abort("state", new Error("moving: its component was unloaded"));
     this.loaded = loaded;

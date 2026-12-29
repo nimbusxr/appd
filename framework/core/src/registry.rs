@@ -5,7 +5,7 @@ use crate::data::Answer;
 use crate::inspect::inspect;
 use crate::sign;
 use appd_engine::semver::parse_version;
-use appd_engine::{valid_name, Limits, Manifest};
+use appd_engine::{valid_name, Limits, Manifest, Share};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -172,7 +172,7 @@ pub fn artifact(name: &str, version: &str, body: &Value) -> Result<Artifact, Pro
         return fail("BAD_MANIFEST", format!("{name}@{version}: {problem}"));
     }
     let Some(bytes) = sign::unb64(wasm) else { return fail("BAD_COMPONENT", format!("{name}@{version}: the binary is not base64")) };
-    if let Some(problem) = if web { files(manifest, &bytes).err() } else { inspect(&bytes).or_else(|| crate::limits::limited(&bytes, Limits::MOST_MEMORY).err()) } {
+    if let Some(problem) = if web { files(manifest, &bytes).err() } else { inspect(&bytes).or_else(|| crate::limits::limited(&bytes, Share { memory: Limits::MOST_MEMORY, ..Share::default() }).err()) } {
         return fail("BAD_COMPONENT", format!("{name}@{version}: {problem}"));
     }
     let canonical = sign::canonical(manifest);

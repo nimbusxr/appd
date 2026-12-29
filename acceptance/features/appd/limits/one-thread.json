@@ -1,0 +1,1 @@
+{ "method": "PUT", "path": "/_admin/apps/limits-turns/composition", "body": { "scopes": { "main": { "components": { "greedy": { "artifact": "greedy@1.0.0", "limits": { "steps": 100000 } } } } } } }

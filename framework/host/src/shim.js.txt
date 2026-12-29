@@ -85,13 +85,16 @@ class Guest {
           this.limits.told(this.result.length);
           return this.result.length;
         }),
+        // Not the component's to import: it is added to the code of one that can be put aside (limits.js).
+        $appd_turn: new WebAssembly.Suspending(() => this.limits.turn()),
       },
     });
     this.memory = instance.exports.memory;
     this.limits = held(instance);
     this.handle = WebAssembly.promising(instance.exports.appd_handle);
     // One in a language whose libraries expect a system (sdk/wasi) says what of that it used, once it has answered.
-    this.system = () => { try { return instance.exports.appd_used?.() ?? 0; } catch { return TIME | DICE | EVER; } };
+    // (Asked so, it cannot be put aside.)
+    this.system = () => { try { this.limits.whole(); return instance.exports.appd_used?.() ?? 0; } catch { return TIME | DICE | EVER; } };
   }
 
   /** `request`: what it is asked, as text. `hostCall` is given whatever it asks, and says the answer as text. */

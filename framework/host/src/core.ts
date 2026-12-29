@@ -10,7 +10,7 @@
 // request is decided against it without sending it again. It keeps the newest few: asked
 // about one it has dropped, it says so, and it is shown again from what is kept here.
 import module from "./core.wasm";
-import type { EpisodeView, Published, Request, Results } from "./core.gen.ts";
+import type { EpisodeView, Published, Request, Results, Share } from "./core.gen.ts";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -19,7 +19,7 @@ interface Exports {
   core_open(pointer: number, length: number): number;
   core_ask(pointer: number, length: number): number;
   core_written(): number;
-  core_limited(pointer: number, length: number, megabytes: number): number;
+  core_limited(pointer: number, length: number, steps: number, megabytes: number): number;
   core_result(): number;
 }
 
@@ -40,10 +40,10 @@ function answered(by: Exports, length: number): Uint8Array {
 }
 const exchange = (request: unknown): any => JSON.parse(decoder.decode(answered(core, core.core_call(...hand(core, encoder.encode(JSON.stringify(request)))))));
 
-/** A component's code, made to count what it does and held to so much memory (framework/core/src/limits.rs). An instance of
+/** A component's code, made to count what it does and held to what it may take (framework/core/src/limits.rs). An instance of
  *  the core does it that is gone afterwards: it needs some times as much memory as there is code, and never gives it back. */
-export function limited(code: Uint8Array, megabytes: number): Uint8Array {
-  const own = instance(), length = own.core_limited(...hand(own, code), megabytes), said = answered(own, Math.abs(length)).slice();
+export function limited(code: Uint8Array, may: Share): Uint8Array {
+  const own = instance(), length = own.core_limited(...hand(own, code), may.steps, may.memory), said = answered(own, Math.abs(length)).slice();
   if (length < 0) throw new Error(`the component cannot be held to its limits: ${decoder.decode(said)}`);
   return said;
 }

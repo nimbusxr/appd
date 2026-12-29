@@ -116,7 +116,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 86 | [An application may let another see whether its machines are heard, scope by scope](0086-an-application-may-let-another-see-whether-its-machines-are-heard.md) | accepted |
 | 87 | [An edge server runs the device's own host inside workerd, and three of them are one node](0087-an-edge-server-runs-the-device-host-inside-workerd.md) | accepted; a server with its own disk is superseded by 111 |
 | 88 | [A host is managed with keys, at a port of its own](0088-a-host-is-managed-with-keys-at-a-port-of-its-own.md) | accepted |
-| 89 | [A component's own code counts what it takes, and it is ended where that is too much](0089-a-component-counts-what-it-takes.md) | accepted |
+| 89 | [A component's own code counts what it takes, and it is ended where that is too much](0089-a-component-counts-what-it-takes.md) | accepted; that everybody waits for one that was given more is superseded by 148 |
 | 90 | [A server's process has only what it needs of its system, and may be put in gVisor](0090-a-servers-process-has-only-what-it-needs.md) | accepted |
 | 91 | [Your own device is back when the origin knows what you did on it](0091-your-own-device-tells-the-origin-first.md) | accepted |
 | 92 | [A host takes in so much of a request, and no more](0092-a-host-takes-in-so-much-of-a-request.md) | accepted |
@@ -175,3 +175,4 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 145 | [The videos have an address of their own, on a plan that never costs more](0145-the-videos-have-an-address-of-their-own-that-never-costs-more.md) | accepted, supersedes a part of 142 |
 | 146 | [What people build with is named after nimbusxr, and comes from where its tools look](0146-what-people-build-with-is-named-after-nimbusxr-and-comes-from-where-its-tools-look.md) | accepted |
 | 147 | [What is asked together is made of questions an older appd knows](0147-what-is-asked-together-is-made-of-questions-an-older-appd-knows.md) | accepted |
+| 148 | [A component that was given more steps lets others go first while it computes](0148-a-component-that-was-given-more-lets-others-go-first.md) | accepted, supersedes a part of 89 |

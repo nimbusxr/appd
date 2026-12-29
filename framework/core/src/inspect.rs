@@ -73,6 +73,9 @@ fn read(bytes: &[u8]) -> Result<Option<String>, String> {
             for _ in 0..r.u32()? {
                 let name = r.name()?;
                 let kind = r.byte()?;
+                if name.starts_with("$appd_") {
+                    return Ok(Some(format!("exports {name}: what begins with $appd_ is the host's own")));
+                }
                 exports.insert(name, kind);
                 r.u32()?;
             }
@@ -96,5 +99,21 @@ mod tests {
     fn what_is_not_a_module_is_refused() {
         assert_eq!(inspect(b"hello"), Some("not a WebAssembly module".into()));
         assert_eq!(inspect(&[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]), Some("does not export the function appd_handle".into()));
+    }
+
+    #[test]
+    fn it_imports_nothing_but_the_five() {
+        let with = |name: &str| inspect(&wat::parse_str(format!("(module (import \"appd\" \"{name}\" (func)) (memory (export \"memory\") 1) (func (export \"appd_handle\")))")).unwrap());
+        assert_eq!(with("call"), None);
+        // Not even what is added to its code when it is loaded (limits.rs).
+        assert_eq!(with(crate::limits::TURN).unwrap(), "imports appd.$appd_turn; a component may import only appd.{input_len, input_read, output, call, result_read}");
+    }
+
+    #[test]
+    fn it_exports_nothing_under_a_name_of_the_hosts() {
+        for name in [crate::limits::LEFT, crate::limits::FULL, crate::limits::TURN] {
+            let of = format!("(module (memory (export \"memory\") 1) (func (export \"appd_handle\")) (func (export \"{name}\")))");
+            assert_eq!(inspect(&wat::parse_str(of).unwrap()).unwrap(), format!("exports {name}: what begins with $appd_ is the host's own"));
+        }
     }
 }

@@ -159,8 +159,8 @@ export async function withSecrets(env: Env, config: unknown): Promise<unknown> {
   return ask({ op: "fill", config: config as any, values: Object.fromEntries(names.map((name, i) => [name, values[i] as any])) });
 }
 
-/** What an episode runs: the digest of a build of its component, and how many megabytes it may have. */
-const runsOf = (ep: EpisodeView): string => `${ep.artifact.digest}|${ep.limits.memory}`;
+/** What an episode runs: the digest of a build of its component, and how many megabytes and million steps it may take. */
+const runsOf = (ep: EpisodeView): string => `${ep.artifact.digest}|${ep.limits.memory}|${ep.limits.steps}`;
 /** What a composition runs. */
 export const allRuns = (value: Published): string[] => [...new Set(Object.values(value.episodes).map(runsOf))].sort();
 
@@ -208,15 +208,15 @@ function unloadIdle(env: Env, now: number): void {
   }
 }
 
-/** The isolate of one build of a component, held to so much memory. Its name includes the artifact's digest, so its
+/** The isolate of one build of a component, held to what it may take. Its name includes the artifact's digest, so its
  *  code can never change. It is given no bindings and has no network access: what it may reach
  *  comes with each call (`propsOf`). It begins to load when it is first asked for here. */
 export const workerFor = (env: Env, ep: EpisodeView) => isolateOf(env, runsOf(ep));
 function isolateOf(env: Env, build: string) {
-  const load = loadOf(env, build), [digest, memory] = build.split("|") as [string, string];
+  const load = loadOf(env, build), [digest, memory, steps] = build.split("|") as [string, string, string?]; // (What was noted by an older host says no steps.)
   return env.LOADER.get(load.key, async () => {
     try {
-      const wasm = await shared(codeOf(env, digest, Number(memory)));
+      const wasm = await shared(codeOf(env, digest, { memory: Number(memory), steps: Number(steps ?? 0) }));
       load.there = true;
       return { compatibilityDate: COMPATIBILITY_DATE, mainModule: "shim.js", modules: { "shim.js": SHIM, "limits.js": LIMITS, "component.wasm": { wasm } }, env: {}, globalOutbound: null };
     } catch (e) {

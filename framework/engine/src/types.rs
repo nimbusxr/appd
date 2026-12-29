@@ -38,13 +38,13 @@ impl Limits {
     /// asks for, which is 12,100 million. What does that is given more in the composition.
     pub const STEPS: u32 = 2_000;
     pub const MEMORY: u32 = 64;
-    /// The most a composition may say: what one component takes, all the others wait for.
+    /// The most a composition may say. (One that has more than `STEPS` is put aside now and then, and the others go first.)
     pub const MOST_STEPS: u32 = 100_000;
     pub const MOST_MEMORY: u32 = 512;
 }
 
 /// What a component may take for one request: what its composition says, or else what a host does.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 pub struct Share {
     /// In millions.
     pub steps: u32,

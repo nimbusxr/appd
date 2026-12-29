@@ -110,6 +110,35 @@ Feature: A component that takes too much is ended, and nobody else is
       | error  | null     |
       | others | answered |
 
+  @one-thread
+  Scenario: Whoever asks for little is answered before one that computes for long, on the same thread
+    Given the helper command with the following properties:
+      | command | mise exec -- node acceptance/helper.mjs |
+      | dir     | ..                                      |
+      | timeout | 3m                                      |
+    And the helper command is run with 'send acceptance/features/appd/limits/one-thread.json --to ${sys:one-thread.url}'
+    When the helper command is run with 'overlap acceptance/features/appd/limits/counts-for-long.json acceptance/features/appd/limits/asks-a-little.json --to ${sys:one-thread.url}'
+    Then the helper command's output has the following properties:
+      | first.status     | 200    |
+      | second.status    | 200    |
+      | second.body.fine | true   |
+      | answered[0]      | second |
+      | answered[1]      | first  |
+
+  @one-thread
+  Scenario: Whoever wants to change a record still waits until the change before theirs is done
+    Given the helper command with the following properties:
+      | command | mise exec -- node acceptance/helper.mjs |
+      | dir     | ..                                      |
+      | timeout | 3m                                      |
+    And the helper command is run with 'send acceptance/features/appd/limits/one-record.json --to ${sys:one-thread.url}'
+    When the helper command is run with 'overlap acceptance/features/appd/limits/adds-for-long.json acceptance/features/appd/limits/adds-at-once.json --to ${sys:one-thread.url}'
+    Then the helper command's output has the following properties:
+      | first.body.sum  | 1      |
+      | second.body.sum | 2      |
+      | answered[0]     | first  |
+      | answered[1]     | second |
+
   Scenario: An operator gives a component more, and it does what it could not do before
     Given the scene command is run with 'open limits-more --limits {"steps":20000}'
     When the scene command is run with 'ask limits-more count --million 300'

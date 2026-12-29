@@ -22,6 +22,8 @@ properties:
   edge.url: http://127.0.0.1:8790
   told.url: http://127.0.0.1:8781
   untold.url: http://127.0.0.1:8782
+  # A host with one thread: whoever asks it something is served by the same one as everybody else.
+  one-thread.url: http://127.0.0.1:8780
   # The same origin over HTTPS, with a certificate only the scenarios' devices are told to trust.
   https.url: https://localhost:8443
   provider.url: http://127.0.0.1:8789
@@ -95,6 +97,17 @@ services:
     ready:
       http:
         url: ${sys:untold.url}/_health
+      timeout: 300s
+
+  one-thread:
+    # A host beside the one that all the others share, which has a thread for each of several processors. (By now that has built what it is made of.)
+    dir: ..
+    command: framework/cli/appd serve --fresh --port 8780 --data .appd/one-thread --threads 1 acceptance/test-components/greedy
+    active:
+      tags: ["@one-thread"]
+    ready:
+      http:
+        url: ${sys:one-thread.url}/_ready
       timeout: 300s
 
   kafka:

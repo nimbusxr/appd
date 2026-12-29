@@ -9,7 +9,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { bucket, clock, load, stored } from "./test-object.mjs";
 
 const { Registry, ask, beginsAfter, codeOf, everywhere, keepBuild, piece, released } = await load(["builds.ts", "registry.ts", "regions.ts", "core.ts"]);
-const DAY = 24 * 3_600_000;
+const DAY = 24 * 3_600_000, MAY = ask({ op: "share" });
 /** A module with a memory and a function that says what it was given. */
 const CODE = Uint8Array.fromHex("0061736d01000000" + "0106" + "0160017f017f" + "03020100" + "0503010001" + "070f02066d656d6f72790200" + "02676f0000" + "0a0601040020000b");
 const MANIFEST = '{"name":"reader","version":"1.0.0"}';
@@ -55,15 +55,26 @@ test("a file of a web app is read out of the middle, whatever letters its manife
 
 test("code is made ready to run once, and only read by all who ask later", async () => {
   await keepBuild(env, DIGEST, MANIFEST, CODE);
-  const codes = await Promise.all(Array.from({ length: 5 }, () => codeOf(env, DIGEST, 64)));
+  const codes = await Promise.all(Array.from({ length: 5 }, () => codeOf(env, DIGEST, MAY)));
   await made(DIGEST, 1);
   const { exports } = new WebAssembly.Instance(new WebAssembly.Module(codes[0]));
   exports[Object.keys(exports).find((name) => typeof exports[name].value === "bigint")].value = 1_000n;
   assert.equal(exports.go(7), 7);
   // What it was made of is not looked at any more.
   files.delete(DIGEST);
-  assert.deepEqual(await codeOf(env, DIGEST, 64), codes[0]);
-  await assert.rejects(codeOf(env, DIGEST, 32), /there is no build/);
+  assert.deepEqual(await codeOf(env, DIGEST, MAY), codes[0]);
+  await assert.rejects(codeOf(env, DIGEST, { ...MAY, memory: 32 }), /there is no build/);
+});
+
+test("one that is given more steps has code of its own beside that of all others, and each finds its own again", async () => {
+  await keepBuild(env, DIGEST, MANIFEST, CODE);
+  const more = { ...MAY, steps: MAY.steps + 1 }, usual = await codeOf(env, DIGEST, MAY), pauses = await codeOf(env, DIGEST, more);
+  await made(DIGEST, 2);
+  assert.notDeepEqual(usual, pauses);
+  // Raised again, and put back: both are there already, as what they were made of need not be.
+  files.delete(DIGEST);
+  assert.deepEqual(await codeOf(env, DIGEST, { ...more, steps: 10 * more.steps }), pauses);
+  assert.deepEqual(await codeOf(env, DIGEST, { ...MAY, steps: 1 }), usual);
 });
 
 test("nothing runs that is not what was released, or what was made of it", async () => {
@@ -71,12 +82,12 @@ test("nothing runs that is not what was released, or what was made of it", async
   const other = digestOf(MANIFEST, new Uint8Array(3));
   await assert.rejects(keepBuild(env, other, MANIFEST, CODE), /SHA-256/);
   files.set(other, files.get(DIGEST));
-  await assert.rejects(codeOf(env, other, 64), /is not what was released/);
+  await assert.rejects(codeOf(env, other, MAY), /is not what was released/);
   await assert.rejects(released(env, other), /is not what was released/);
-  await codeOf(env, DIGEST, 64);
+  await codeOf(env, DIGEST, MAY);
   const [name] = await made(DIGEST, 1);
   files.get(name).bytes = new Uint8Array(1);
-  await assert.rejects(codeOf(env, DIGEST, 64), /is not what was made of it/);
+  await assert.rejects(codeOf(env, DIGEST, MAY), /is not what was made of it/);
 });
 
 test("what an earlier version of appd made ready goes, but not while that may still run", async () => {
@@ -84,10 +95,10 @@ test("what an earlier version of appd made ready goes, but not while that may st
   const earlier = `${DIGEST}/earlier/64`;
   files.set(earlier, { ...files.get(DIGEST), at: time.now });
   time.now += DAY - 1;
-  await codeOf(env, DIGEST, 64);
+  await codeOf(env, DIGEST, MAY);
   assert.ok((await made(DIGEST, 2)).includes(earlier));
   time.now += 2;
-  await codeOf(env, DIGEST, 32);
+  await codeOf(env, DIGEST, { ...MAY, memory: 32 });
   while (files.has(earlier)) await new Promise((on) => setImmediate(on));
   assert.equal((await made(DIGEST, 2)).length, 2);
 });

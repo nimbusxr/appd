@@ -45,6 +45,8 @@ const run: Around["run"] = (module: WebAssembly.Module, input, asked, steps) => 
     output: (from: number, size: number) => { output = read(from, size); limits.told(size >>> 0); },
     call: (from: number, size: number) => { const asks = read(from, size); limits.asked(asks.length); result = asked(asks) as Uint8Array<ArrayBuffer>; limits.told(result.length); return result.length; },
     result_read: (to: number) => { limits.copied(result.length); its().set(result, to >>> 0); },
+    // It cannot be put aside here, where it runs at once: it goes on (limits.js).
+    $appd_turn: () => limits.more(),
   } }), limits = held(component);
   limits.begin(steps);
   try { (component.exports.appd_handle as () => void)(); } catch (e) { throw limits.why(e); }

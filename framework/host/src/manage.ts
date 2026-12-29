@@ -102,8 +102,8 @@ async function publish(env: Env, name: string, version: string, body: any, team:
   // (What is on the list and not in the bucket was lost: releasing it again brings it back.)
   if (typeof listed !== "string" && ("error" in listed || await env.BUILDS.head(artifact.digest))) return listed;
   await keepBuild(env, artifact.digest, artifact.manifest, unb64(body.wasm ?? body.files));
-  // (Its code is made ready for as much memory as most have, so that not every thread does it when a composition names it.)
-  if (body.wasm) void shared(codeOf(env, artifact.digest, ask({ op: "share" }).memory));
+  // (Its code is made ready for what most may take, so that not every thread does it when a composition names it.)
+  if (body.wasm) void shared(codeOf(env, artifact.digest, ask({ op: "share" })));
   const kept = listed !== "here" && await everywhere(env, artifact.digest) ? "everywhere" : "here";
   // (Somebody else may have published it meanwhile: so it is looked at again.)
   return await registry(env).publish(artifact, team, kept) as Published;

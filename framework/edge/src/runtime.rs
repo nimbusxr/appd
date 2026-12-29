@@ -33,7 +33,7 @@ use appd_core::refusals;
 use appd_core::registry;
 use appd_core::replay::Touched;
 use appd_engine::calculus::{installed_under, named};
-use appd_engine::{Copying, EpisodeView, Snapshot};
+use appd_engine::{Copying, EpisodeView, Share, Snapshot};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -158,7 +158,7 @@ pub struct Exec {
     pub generation: u64,
     /// The composition this node runs, as the core reads it.
     pub published: Published,
-    parts: BTreeMap<(String, u32), Part>,
+    parts: BTreeMap<(String, Share), Part>,
     /// Where what was compiled is kept for the next start, if this node keeps it.
     kept: Option<Arc<machine::Kept>>,
     /// Somebody was given an answer.
@@ -321,19 +321,19 @@ impl Exec {
     pub fn new(app: &str, scopes: Option<Vec<String>>, held: Held, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool) -> Result<Exec, String> {
         let published = Published { snapshot, generation, grace: BTreeMap::new() };
         let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), asked: AtomicUsize::new(0), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
-        let wanted: BTreeMap<(String, u32), String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits.memory), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
-        for ((digest, memory), name) in wanted {
+        let wanted: BTreeMap<(String, Share), String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
+        for ((digest, may), name) in wanted {
             let Some(manifest) = exec.db.lock().manifest(&digest) else { continue };
             let warm = serde_json::from_str::<Value>(&manifest).ok().and_then(|m| m["warm"].as_array().cloned()).unwrap_or_default();
             exec.ahead.insert(digest.clone(), warm.iter().filter_map(|p| p.as_str().map(str::to_string)).collect());
             let size = exec.db.lock().artifact_size(&digest);
-            exec.parts.insert((digest, memory), Part { name, size, ready: OnceLock::new() });
+            exec.parts.insert((digest, may), Part { name, size, ready: OnceLock::new() });
         }
         Ok(exec)
     }
 
     /// A component's code, ready to run: whoever asks first waits for it, and whoever asks meanwhile waits with them.
-    fn ready(&self, which: &(String, u32)) -> Option<&machine::Ready> {
+    fn ready(&self, which: &(String, Share)) -> Option<&machine::Ready> {
         let part = self.parts.get(which)?;
         if part.ready.get().is_none() {
             // (Read before anybody waits: who waits here may be the one that has the database.)
@@ -402,11 +402,11 @@ impl Exec {
     }
     /// Is it here: placed, its code arrived, and not known to be one that cannot run here?
     pub fn resident(&self, ep: &EpisodeView) -> bool {
-        self.placed(ep) && self.parts.get(&(ep.artifact.digest.clone(), ep.limits.memory)).is_some_and(|part| !matches!(part.ready.get(), Some(Err(_))))
+        self.placed(ep) && self.parts.get(&(ep.artifact.digest.clone(), ep.limits)).is_some_and(|part| !matches!(part.ready.get(), Some(Err(_))))
     }
     /// And does it run, now that it is asked for something?
     fn runs(&self, ep: &EpisodeView) -> bool {
-        self.placed(ep) && self.ready(&(ep.artifact.digest.clone(), ep.limits.memory)).is_some()
+        self.placed(ep) && self.ready(&(ep.artifact.digest.clone(), ep.limits)).is_some()
     }
     /// Where code is kept: of how many components it is ready, of how many of these an earlier start had kept it, and of how many the next one finds it kept.
     pub fn code(&self) -> Option<Value> {
@@ -614,7 +614,7 @@ impl Exec {
         if frame.depth > DEPTH {
             return Err("components called each other too deeply".into());
         }
-        let Some(module) = self.ready(&(ep.artifact.digest.clone(), ep.limits.memory)).filter(|_| self.placed(ep)) else {
+        let Some(module) = self.ready(&(ep.artifact.digest.clone(), ep.limits)).filter(|_| self.placed(ep)) else {
             return Err(format!("[503] offline: {} does not run on this node", ep.entry));
         };
         let text = request.to_string();

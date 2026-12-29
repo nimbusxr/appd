@@ -1,6 +1,6 @@
 # ADR 89: A component's own code counts what it takes, and it is ended where that is too much
 
-Status: accepted
+Status: accepted; that everybody waits for a component that was given more is superseded by ADR 148
 
 **In the context of** many teams' components running side by side in one process, on one thread,
 **facing** that one which never stops computing kept everybody else waiting until the process was ended

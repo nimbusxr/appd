@@ -15,11 +15,17 @@
 //!
 //! The counter is a global that is no part of the component's own code, exported as [`LEFT`]: the host
 //! fills it before each request, and takes off what it does for the component itself.
+//!
+//! That is the end of it for a component that takes what every one may, which is a tenth of a second. One that was given more
+//! ([`pauses`]) would have everybody else on its thread wait for all of that. So the host fills the counter with a slice of what it
+//! has, and keeps the rest (ADR 148): below zero the code calls [`TURN`], a function that the host brings, where it is put aside,
+//! whoever else is served by this thread goes first, and then there is the next slice. Where the host has nothing left to give, it traps.
+//! That it can be put aside makes its code slower, a little or a tenth (ADR 148 has what was measured), so no other is made so.
 use std::collections::HashSet;
 
-use appd_engine::Limits;
+use appd_engine::{Limits, Share};
 use wasm_encoder::reencode::{utils, Error, Reencode};
-use wasm_encoder::{BlockType, CodeSection, ConstExpr, ExportKind, ExportSection, Function, GlobalSection, GlobalType, Instruction as I, MemoryType, Module, SectionId, TableType, ValType};
+use wasm_encoder::{BlockType, BranchHint, BranchHints, Catch, CodeSection, ConstExpr, Encode, EntityType, ExportKind, ExportSection, Function, FunctionSection, GlobalSection, GlobalType, ImportSection, Instruction as I, MemoryType, Module, SectionId, TableType, TypeSection, ValType};
 use wasmparser::{BinaryReaderError, CompositeInnerType, ElementItems, ExternalKind, FunctionBody, Operator as Op, Parser, Payload, StorageType, TypeRef, ValType as Holds};
 
 /// How many tables a component may have, and how many entries each of them. Of memories it has one, which
@@ -41,10 +47,23 @@ const fn print(bytes: &[u8], mut so_far: u64) -> u64 {
     so_far
 }
 
-/// What is left of a request's steps.
+/// What is left of the slice that the host gave last of a request's steps.
 pub const LEFT: &str = "$appd_left";
+/// What the host brings beside the five functions a component may call (inspect.rs), for one that is put aside: it is called where
+/// the slice is used up, and fills [`LEFT`] again if it can. No component's code can name it. Exported under the same name is what
+/// calls it, by which a host sees that this is such a one.
+pub const TURN: &str = "$appd_turn";
 /// Not zero once it was refused more memory.
 pub const FULL: &str = "$appd_full";
+
+/// Whether one that may take this is put aside after each slice: only if its composition gives it more steps than each has by itself.
+pub fn pauses(may: Share) -> bool {
+    may.steps > Limits::STEPS
+}
+/// What [`limited`] makes for one that may take this, by name: the same name, the same code. Before the first `/` is what it was made by.
+pub fn kind(may: Share) -> String {
+    format!("{RULES:016x}/{}{}", may.memory, if pauses(may) { "/pauses" } else { "" })
+}
 
 /// A function that calls nothing, repeats nothing and does no more than this is not counted as begun, only
 /// for what it does. This is also what is counted for calling one by reference: a larger one counts for
@@ -79,13 +98,15 @@ enum Type {
 }
 
 struct Limited {
+    /// Whether it is put aside after each slice, or ends where the first is used up.
+    pauses: bool,
     types: Vec<Type>,
     /// How many globals the component has itself. Naming one past them would be naming the counter.
     globals: u32,
     memories: u32,
     tables: u32,
     pages: u64,
-    /// How many functions come before the component's own.
+    /// How many functions come before the component's own. There is one more, `TURN`, in what is made of one that pauses.
     imported: u32,
     /// How many parameters each of its functions has, what each takes to begin where whoever calls it is
     /// to count that, and what is counted where in it.
@@ -93,8 +114,55 @@ struct Limited {
     begins: Vec<Option<Begins>>,
     counts: Vec<Vec<Count>>,
     at: usize,
-    /// The counter has its place among the globals.
+    /// `TURN` has its place among what is imported, and the counter among the globals.
+    asks: bool,
     placed: bool,
+    /// Which ways in the code are hardly ever taken, and where that is to be said: before the code itself.
+    hints: BranchHints,
+    before_code: usize,
+}
+
+/// A function as it is written anew.
+struct Written {
+    f: Function,
+    /// Where in it something is added that is done once in a slice: an engine keeps that apart from what is done each time.
+    seldom: Vec<BranchHint>,
+    /// For each block that has begun, the function itself first: how many loops there are around it that were added.
+    around: Vec<u32>,
+}
+
+impl Written {
+    fn new(locals: impl IntoIterator<Item = (u32, ValType), IntoIter: ExactSizeIterator>) -> Self {
+        Written { f: Function::new(locals), seldom: vec![], around: vec![0] }
+    }
+    fn put(&mut self, i: &I) -> &mut Self {
+        self.f.instruction(i);
+        self
+    }
+    /// Goes this way, which it seldom does.
+    fn seldom(&mut self, way: &I) -> &mut Self {
+        self.seldom.push(BranchHint { branch_func_offset: self.f.byte_len() as u32, branch_hint_value: 0 });
+        self.put(way)
+    }
+    /// What names a block by how far outside it is has to go further, past the loops that were added in between.
+    fn further(&self, i: &mut I) {
+        let of = |depth: &mut u32| {
+            let here = self.around.len() - 1;
+            *depth += here.checked_sub(*depth as usize).map_or(0, |there| self.around[here] - self.around[there]);
+        };
+        match i {
+            I::Br(to) | I::BrIf(to) | I::BrOnNull(to) | I::BrOnNonNull(to) | I::Delegate(to) | I::Rethrow(to) => of(to),
+            I::BrOnCast { relative_depth: to, .. } | I::BrOnCastFail { relative_depth: to, .. } | I::BrOnCastDescEq { relative_depth: to, .. } | I::BrOnCastDescEqFail { relative_depth: to, .. } => of(to),
+            I::BrTable(all, otherwise) => {
+                all.to_mut().iter_mut().for_each(of);
+                of(otherwise);
+            }
+            I::TryTable(_, catches) => catches.to_mut().iter_mut().for_each(|catch| match catch {
+                Catch::One { label, .. } | Catch::OneRef { label, .. } | Catch::All { label } | Catch::AllRef { label } => of(label),
+            }),
+            _ => {}
+        }
+    }
 }
 
 /// What a function takes to begin, and whether that is all it takes.
@@ -272,8 +340,8 @@ impl Limited {
             _ => None,
         }
     }
-    fn of(wasm: &[u8], megabytes: u32) -> Result<Self, BinaryReaderError> {
-        let mut it = Limited { types: vec![], globals: 0, memories: 0, tables: 0, pages: u64::from(megabytes) * 16, imported: 0, params: vec![], begins: vec![], counts: vec![], at: 0, placed: false };
+    fn of(wasm: &[u8], may: Share) -> Result<Self, BinaryReaderError> {
+        let mut it = Limited { pauses: pauses(may), types: vec![], globals: 0, memories: 0, tables: 0, pages: u64::from(may.memory) * 16, imported: 0, params: vec![], begins: vec![], counts: vec![], at: 0, asks: false, placed: false, hints: BranchHints::new(), before_code: 0 };
         // `named`: what may be called by whoever does not say which it is.
         let (mut bodies, mut named) = (vec![], HashSet::new());
         let names = |named: &mut HashSet<u32>, value: wasmparser::ConstExpr| -> Result<(), BinaryReaderError> {
@@ -440,29 +508,114 @@ impl Limited {
         (alone(op) + more, begins.is_some_and(|begins| !begins.light))
     }
 
-    /// Traps if there is less than nothing left.
-    fn stop(&self, f: &mut Function) {
-        f.instruction(&I::GlobalGet(self.globals)).instruction(&I::I64Const(0)).instruction(&I::I64LtS);
-        f.instruction(&I::If(BlockType::Empty)).instruction(&I::Unreachable).instruction(&I::End);
+    /// The type of a function that takes nothing and gives nothing, after the component's own.
+    fn plain(&self) -> u32 {
+        self.types.len() as u32
     }
-    fn take(&self, f: &mut Function, count: Count) {
-        f.instruction(&I::GlobalGet(self.globals)).instruction(&I::I64Const(count.cost as i64)).instruction(&I::I64Sub).instruction(&I::GlobalSet(self.globals));
-        self.stop(f);
+    /// If there is less than nothing left, does this.
+    fn below(&self, f: &mut Written, then: &[I]) {
+        f.put(&I::GlobalGet(self.globals)).put(&I::I64Const(0)).put(&I::I64LtS).seldom(&I::If(BlockType::Empty));
+        for i in then {
+            f.put(i);
+        }
+        f.put(&I::End);
+    }
+    /// What is done with less than nothing left: it ends, or asks for more: `more`, the last function there is.
+    fn spent(&self) -> I<'static> {
+        if self.pauses { I::Call(self.imported + 1 + self.params.len() as u32) } else { I::Unreachable }
+    }
+    /// Asks the host, and traps if there is still less than nothing left: a component may catch what a host throws, and not that.
+    fn more(&self) -> Written {
+        let mut f = Written::new([]);
+        f.put(&I::Call(self.imported));
+        self.below(&mut f, &[I::Unreachable]);
+        f.put(&I::End);
+        f
+    }
+    /// The next of the functions is written.
+    fn wrote(&mut self, code: &mut CodeSection, written: Written) {
+        let which = self.imported + 1 + code.len();
+        code.function(&written.f);
+        if self.pauses && !written.seldom.is_empty() {
+            self.hints.function_hints(which, written.seldom);
+        }
+    }
+    fn turn(&mut self, imports: &mut ImportSection) {
+        imports.import("appd", TURN, EntityType::Function(self.plain()));
+        self.asks = true;
+    }
+    fn count_down(&self, f: &mut Written, count: Count) {
+        f.put(&I::GlobalGet(self.globals)).put(&I::I64Const(count.cost as i64)).put(&I::I64Sub).put(&I::GlobalSet(self.globals));
+    }
+    fn take(&self, f: &mut Written, count: Count) {
+        self.count_down(f, count);
+        self.below(f, &[self.spent()]);
+    }
+    /// A loop of one that pauses, which counts where each turn begins. An engine does several turns of a small one at a time, which makes it twice as fast, but
+    /// only if nothing is called in it. So it asks for more in a loop that is put around it, and goes back to that for nothing
+    /// else: the turn is counted again then, so it is given back.
+    fn begin_loop(&self, f: &mut Written, of: BlockType, count: Count) {
+        f.put(&I::Loop(of));
+        self.below(f, &[self.spent(), I::GlobalGet(self.globals), I::I64Const(count.cost as i64), I::I64Add, I::GlobalSet(self.globals)]);
+        f.put(&I::Loop(of));
+        self.count_down(f, count);
+        f.put(&I::GlobalGet(self.globals)).put(&I::I64Const(0)).put(&I::I64LtS).seldom(&I::BrIf(1));
+        f.around.push(f.around.last().unwrap_or(&0) + 1);
     }
     /// The same, for as much as is on top of the stack, which stays there.
-    fn take_top(&self, f: &mut Function, kept: u32, times: i64) {
-        f.instruction(&I::LocalTee(kept)).instruction(&I::GlobalGet(self.globals)).instruction(&I::LocalGet(kept)).instruction(&I::I64ExtendI32U);
+    fn take_top(&self, f: &mut Written, kept: u32, times: i64) {
+        f.put(&I::LocalTee(kept)).put(&I::GlobalGet(self.globals)).put(&I::LocalGet(kept)).put(&I::I64ExtendI32U);
         if times != 0 {
-            f.instruction(&I::I64Const(times.abs())).instruction(if times < 0 { &I::I64ShrU } else { &I::I64Shl });
+            f.put(&I::I64Const(times.abs())).put(if times < 0 { &I::I64ShrU } else { &I::I64Shl });
         }
-        f.instruction(&I::I64Sub).instruction(&I::GlobalSet(self.globals));
-        self.stop(f);
+        f.put(&I::I64Sub).put(&I::GlobalSet(self.globals));
+        self.below(f, &[self.spent()]);
     }
 }
 
 impl Reencode for Limited {
     type Error = String;
 
+    /// Those of its own come after one more that is imported. Naming one past them would be naming what asks for more.
+    fn function_index(&mut self, function: u32) -> Res<u32> {
+        match function.checked_sub(self.imported).filter(|_| self.pauses) {
+            None => Ok(function),
+            Some(own) if (own as usize) < self.params.len() => Ok(function + 1),
+            Some(_) => no(format!("it names a function it does not have ({function})")),
+        }
+    }
+    fn parse_type_section(&mut self, types: &mut TypeSection, section: wasmparser::TypeSectionReader<'_>) -> Res<()> {
+        utils::parse_type_section(self, types, section)?;
+        if self.pauses {
+            types.ty().function([], []);
+        }
+        Ok(())
+    }
+    fn parse_import_section(&mut self, imports: &mut ImportSection, section: wasmparser::ImportSectionReader<'_>) -> Res<()> {
+        utils::parse_import_section(self, imports, section)?;
+        if self.pauses {
+            self.turn(imports);
+        }
+        Ok(())
+    }
+    fn parse_function_section(&mut self, functions: &mut FunctionSection, section: wasmparser::FunctionSectionReader<'_>) -> Res<()> {
+        utils::parse_function_section(self, functions, section)?;
+        if self.pauses {
+            functions.function(self.plain());
+        }
+        Ok(())
+    }
+    fn parse_code_section(&mut self, code: &mut CodeSection, section: wasmparser::CodeSectionReader<'_>) -> Res<()> {
+        utils::parse_code_section(self, code, section)?;
+        if self.pauses {
+            self.wrote(code, self.more());
+        }
+        Ok(())
+    }
+    /// What its compiler said of the ways in its code is about places that are others now.
+    fn parse_custom_section(&mut self, module: &mut Module, section: wasmparser::CustomSectionReader<'_>) -> Res<()> {
+        if self.pauses && section.name() == "metadata.code.branch_hint" { Ok(()) } else { utils::parse_custom_section(self, module, section) }
+    }
     fn global_index(&mut self, global: u32) -> Res<u32> {
         if global >= self.globals { no(format!("it names a global it does not have ({global})")) } else { Ok(global) }
     }
@@ -493,7 +646,7 @@ impl Reencode for Limited {
             locals.push((count, self.val_type(ty)?));
         }
         locals.push((1, ValType::I32));
-        let mut f = Function::new(locals);
+        let mut f = Written::new(locals);
         let (mut counts, mut at) = (counts.into_iter().peekable(), 0);
         while let Some(count) = counts.next_if(|count| count.after == at) {
             self.take(&mut f, count);
@@ -501,21 +654,40 @@ impl Reencode for Limited {
         let mut r = body.get_operators_reader()?;
         while !r.eof() {
             let op = r.read()?;
+            at += 1;
             if let Some(times) = self.sized(&op) {
                 self.take_top(&mut f, had, times);
             }
             let grows = matches!(op, Op::MemoryGrow { .. });
-            f.instruction(&self.instruction(op)?);
-            at += 1;
+            let mut i = self.instruction(op)?;
+            match (&i, counts.next_if(|count| count.after == at && self.pauses && matches!(i, I::Loop(_)))) {
+                (I::Loop(of), Some(count)) => self.begin_loop(&mut f, *of, count),
+                (I::End | I::Delegate(_), _) => {
+                    let inside = f.around.pop().unwrap_or(0);
+                    f.further(&mut i);
+                    f.put(&i);
+                    // The loop that was put around this one ends with it.
+                    if f.around.last().is_some_and(|outside| *outside < inside) {
+                        f.put(&I::End);
+                    }
+                }
+                _ => {
+                    f.further(&mut i);
+                    f.put(&i);
+                    if matches!(i, I::Block(_) | I::Loop(_) | I::If(_) | I::Try(_) | I::TryTable(..)) {
+                        f.around.push(*f.around.last().unwrap_or(&0));
+                    }
+                }
+            }
             while let Some(count) = counts.next_if(|count| count.after == at) {
                 self.take(&mut f, count);
             }
             if grows {
-                f.instruction(&I::LocalTee(had)).instruction(&I::I32Const(-1)).instruction(&I::I32Eq).instruction(&I::If(BlockType::Empty));
-                f.instruction(&I::I32Const(1)).instruction(&I::GlobalSet(self.globals + 1)).instruction(&I::End).instruction(&I::LocalGet(had));
+                f.put(&I::LocalTee(had)).put(&I::I32Const(-1)).put(&I::I32Eq).put(&I::If(BlockType::Empty));
+                f.put(&I::I32Const(1)).put(&I::GlobalSet(self.globals + 1)).put(&I::End).put(&I::LocalGet(had));
             }
         }
-        code.function(&f);
+        self.wrote(code, f);
         Ok(())
     }
     fn parse_global_section(&mut self, globals: &mut GlobalSection, section: wasmparser::GlobalSectionReader<'_>) -> Res<()> {
@@ -524,8 +696,16 @@ impl Reencode for Limited {
         self.placed = true;
         Ok(())
     }
-    /// One that has no globals is given a section of them, before what comes after it.
+    /// One that imports nothing, or has no globals, is given a section of them, before what comes after it.
     fn intersperse_section_hook(&mut self, module: &mut Module, _: Option<SectionId>, before: Option<SectionId>) -> Res<()> {
+        if before == Some(SectionId::Code) {
+            self.before_code = module.len();
+        }
+        if self.pauses && !self.asks && before == Some(SectionId::Function) {
+            let mut imports = ImportSection::new();
+            self.turn(&mut imports);
+            module.section(&imports);
+        }
         let too_early = matches!(before, Some(SectionId::Custom | SectionId::Type | SectionId::Import | SectionId::Function | SectionId::Table | SectionId::Memory | SectionId::Tag | SectionId::Global));
         if !self.placed && !too_early {
             let mut globals = GlobalSection::new();
@@ -538,13 +718,16 @@ impl Reencode for Limited {
     fn parse_export_section(&mut self, exports: &mut ExportSection, section: wasmparser::ExportSectionReader<'_>) -> Res<()> {
         utils::parse_export_section(self, exports, section)?;
         exports.export(LEFT, ExportKind::Global, self.globals).export(FULL, ExportKind::Global, self.globals + 1);
+        if self.pauses {
+            exports.export(TURN, ExportKind::Func, self.imported + 1 + self.params.len() as u32);
+        }
         Ok(())
     }
 }
 
-/// A component's code, made to count its steps and held to so much memory; or why it cannot be.
-pub fn limited(wasm: &[u8], megabytes: u32) -> Result<Vec<u8>, String> {
-    let mut it = Limited::of(wasm, megabytes).map_err(|e| e.to_string())?;
+/// A component's code, made to count its steps and held to the memory it may have; or why it cannot be.
+pub fn limited(wasm: &[u8], may: Share) -> Result<Vec<u8>, String> {
+    let mut it = Limited::of(wasm, may).map_err(|e| e.to_string())?;
     for (has, may, what) in [(it.memories, 1, "memories"), (it.tables, TABLES, "tables")] {
         if has > may {
             return Err(format!("it has {has} {what}, and may have {may}"));
@@ -555,28 +738,68 @@ pub fn limited(wasm: &[u8], megabytes: u32) -> Result<Vec<u8>, String> {
         Error::UserError(why) => why,
         other => other.to_string(),
     })?;
-    Ok(module.finish())
+    let (mut made, mut hints) = (module.finish(), vec![SectionId::Custom.into()]);
+    if !it.hints.is_empty() {
+        it.hints.encode(&mut hints);
+        made.splice(it.before_code..it.before_code, hints);
+    }
+    Ok(made)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wasmtime::{Config, Engine, Instance, Store, Val};
+    use wasmtime::{Caller, Config, Engine, Extern, Linker, Store, Val};
 
-    /// Runs `go` with so many steps: what it gave, what is left, and whether it was refused memory.
-    fn run(wasm: &[u8], steps: i64, given: i32) -> (Option<i32>, i64, bool) {
+    /// What the host keeps: how large a slice is, what it has yet to give, and how often it was asked.
+    #[derive(Default)]
+    struct Keeps {
+        slice: i64,
+        rest: i64,
+        turns: usize,
+    }
+    /// Runs `go` in slices, as a host does (framework/edge/src/inside/limits.js): what it gave, what is left of all it had, whether it was
+    /// refused memory, and how often it was put aside.
+    fn sliced(wasm: &[u8], slice: i64, steps: i64, given: i32) -> (Option<i32>, i64, bool, usize) {
         let mut config = Config::new();
         config.wasm_tail_call(true).wasm_gc(true).wasm_function_references(true).wasm_exceptions(true);
         let engine = Engine::new(&config).unwrap();
-        let mut store = Store::new(&engine, ());
-        let instance = Instance::new(&mut store, &wasmtime::Module::new(&engine, wasm).unwrap(), &[]).unwrap();
+        let mut store = Store::new(&engine, Keeps::default());
+        let mut linker = Linker::new(&engine);
+        linker.func_wrap("appd", TURN, |mut caller: Caller<Keeps>| {
+            let Some(Extern::Global(left)) = caller.get_export(LEFT) else { panic!("it has no counter") };
+            let all = left.get(&mut caller).unwrap_i64() + caller.data().rest;
+            let next = all.min(caller.data().slice);
+            left.set(&mut caller, Val::I64(next)).unwrap();
+            let keeps = caller.data_mut();
+            (keeps.rest, keeps.turns) = (all - next, keeps.turns + 1);
+        }).unwrap();
+        for name in ["input_len", "call"] {
+            linker.func_wrap("appd", name, || 7).unwrap();
+        }
+        let instance = linker.instantiate(&mut store, &wasmtime::Module::new(&engine, wasm).unwrap()).unwrap();
         let (left, full) = (instance.get_global(&mut store, LEFT).unwrap(), instance.get_global(&mut store, FULL).unwrap());
-        left.set(&mut store, Val::I64(steps)).unwrap();
+        left.set(&mut store, Val::I64(steps.min(slice))).unwrap();
+        *store.data_mut() = Keeps { slice, rest: steps - steps.min(slice), turns: 0 };
         let said = instance.get_typed_func::<i32, i32>(&mut store, "go").unwrap().call(&mut store, given).ok();
-        (said, left.get(&mut store).unwrap_i64(), full.get(&mut store).unwrap_i32() != 0)
+        (said, left.get(&mut store).unwrap_i64() + store.data().rest, full.get(&mut store).unwrap_i32() != 0, store.data().turns)
+    }
+    /// The same with all of it in one slice.
+    fn run(wasm: &[u8], steps: i64, given: i32) -> (Option<i32>, i64, bool) {
+        let (said, left, full, _) = sliced(wasm, i64::MAX, steps, given);
+        (said, left, full)
+    }
+    /// What each may take by itself, but for two megabytes, and one that was given more.
+    const USUAL: Share = Share { steps: Limits::STEPS, memory: 2 };
+    const MORE: Share = Share { steps: Limits::STEPS + 1, memory: 2 };
+    fn of(body: &str) -> Vec<u8> {
+        wat::parse_str(format!("(module (memory (export \"memory\") 1) (global $stack (mut i32) (i32.const 1024)) {body})")).unwrap()
     }
     fn made(body: &str) -> Vec<u8> {
-        limited(&wat::parse_str(format!("(module (memory (export \"memory\") 1) (global $stack (mut i32) (i32.const 1024)) {body})")).unwrap(), 2).unwrap()
+        limited(&of(body), USUAL).unwrap()
+    }
+    fn pausing(body: &str) -> Vec<u8> {
+        limited(&of(body), MORE).unwrap()
     }
 
     #[test]
@@ -606,7 +829,7 @@ mod tests {
 
     #[test]
     fn one_without_globals_is_counted_too() {
-        let bare = limited(&wat::parse_str("(module (func (export \"go\") (param i32) (result i32) (loop (br 0)) (i32.const 1)))").unwrap(), 2).unwrap();
+        let bare = limited(&wat::parse_str("(module (func (export \"go\") (param i32) (result i32) (loop (br 0)) (i32.const 1)))").unwrap(), USUAL).unwrap();
         assert!(run(&bare, 10_000, 0).1 < 0);
     }
 
@@ -731,10 +954,10 @@ mod tests {
         let (said, _, full) = run(&grow, 1_000_000, 32);
         assert_eq!((said, full), (Some(-1), true));
         let large = wat::parse_str("(module (memory 40))").unwrap();
-        assert_eq!(limited(&large, 2).unwrap_err(), "it begins with 3 MB of memory, and may have 2");
-        assert!(limited(&large, 3).is_ok());
+        assert_eq!(limited(&large, USUAL).unwrap_err(), "it begins with 3 MB of memory, and may have 2");
+        assert!(limited(&large, Share { memory: 3, ..USUAL }).is_ok());
         // Nor by having several.
-        let several = |what: &str, n| limited(&wat::parse_str(format!("(module {})", what.repeat(n))).unwrap(), 2);
+        let several = |what: &str, n| limited(&wat::parse_str(format!("(module {})", what.repeat(n))).unwrap(), USUAL);
         assert_eq!(several("(memory 1)", 20).unwrap_err(), "it has 20 memories, and may have 1");
         assert_eq!(several("(table 1 funcref)", 5).unwrap_err(), "it has 5 tables, and may have 4");
         assert!(several("(table 1 funcref)", 4).is_ok());
@@ -750,13 +973,128 @@ mod tests {
             let (to, from) = (section(&wasm), section(&code));
             let size = (from.end - from.start) as u8;
             wasm.splice(to.start as usize - 1..to.end as usize, std::iter::once(size).chain(code[from.start as usize..from.end as usize].iter().copied()));
-            assert!(limited(&wasm, 2).unwrap_err().starts_with("it names a global it does not have"), "{body}");
+            assert!(limited(&wasm, USUAL).unwrap_err().starts_with("it names a global it does not have"), "{body}");
         }
     }
 
     #[test]
+    fn only_one_that_was_given_more_is_put_aside() {
+        assert_eq!([0, 1, Limits::STEPS, Limits::STEPS + 1, Limits::MOST_STEPS].map(|steps| pauses(Share { steps, memory: 64 })), [false, false, false, true, true]);
+        let sum = "(import \"appd\" \"input_len\" (func (result i32))) (func (export \"go\") (param $n i32) (result i32) (loop $l (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1))))) (call 0))";
+        let of = wat::parse_str(format!("(module {sum})")).unwrap();
+        let (usual, more) = (limited(&of, USUAL).unwrap(), limited(&of, MORE).unwrap());
+        // What it imports, how many functions it has, and what it exports.
+        let has = |wasm: &[u8]| {
+            let (mut names, mut functions) = (vec![], 0);
+            for payload in Parser::new(0).parse_all(wasm) {
+                match payload.unwrap() {
+                    Payload::ImportSection(section) => names.extend(section.into_imports().map(|import| import.unwrap().name.to_string())),
+                    Payload::FunctionSection(section) => functions = section.count(),
+                    Payload::ExportSection(section) => names.extend(section.into_iter().map(|export| export.unwrap().name.to_string())),
+                    _ => {}
+                }
+            }
+            (names, functions)
+        };
+        assert_eq!(has(&usual), (["input_len", "go", LEFT, FULL].map(String::from).to_vec(), 1));
+        assert_eq!(has(&more), (["input_len", TURN, "go", LEFT, FULL, TURN].map(String::from).to_vec(), 2));
+        // Both count the same, and end where nothing is left; one with a slice only is ended after that, and not asked for.
+        assert_eq!(run(&usual, 1_000_000, 1000), run(&more, 1_000_000, 1000));
+        assert_eq!((run(&usual, 5_000, 1000).0, run(&more, 5_000, 1000).0), (None, None));
+        assert_eq!((sliced(&usual, 5_000, 1_000_000, 1000).0, sliced(&usual, 5_000, 1_000_000, 1000).3), (None, 0));
+        // A host keeps the two under names of their own, and one name for all that is the same.
+        let name = |steps, memory| kind(Share { steps, memory });
+        assert_eq!((name(1, 64), name(Limits::STEPS + 1, 64)), (name(Limits::STEPS, 64), name(Limits::MOST_STEPS, 64)));
+        assert_eq!(HashSet::from([name(1, 64), name(1, 65), name(Limits::MOST_STEPS, 64), name(Limits::MOST_STEPS, 65)]).len(), 4);
+    }
+
+    #[test]
+    fn it_is_put_aside_after_each_slice_and_goes_on() {
+        let sum = pausing("(func (export \"go\") (param $n i32) (result i32) (local $s i32) (loop $l (local.set $s (i32.add (local.get $s) (local.get $n))) (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1))))) (local.get $s))");
+        let (whole, left, _) = run(&sum, 1_000_000, 1000);
+        assert_eq!(whole, Some(500_500));
+        // In slices it gives the same, and takes the same: a thousand turns of 33 steps, a slice of 3300 for each hundred.
+        let (said, left_too, _, turns) = sliced(&sum, 3300, 1_000_000, 1000);
+        assert_eq!((said, left_too), (whole, left));
+        assert!((9..=10).contains(&turns), "{turns}");
+        // And with nothing left it ends where it would have, however large the slices.
+        for slice in [1_000, 3300, 20_000, i64::MAX] {
+            assert_eq!(sliced(&sum, slice, 20_000, 1000).0, None);
+            assert!(sliced(&sum, slice, 20_000, 1000).1 < 0);
+        }
+    }
+
+    #[test]
+    fn a_turn_that_takes_more_than_a_slice_is_done() {
+        // Each does what the next one does twice: a turn is some 30 million steps, and a slice one million.
+        let chain: String = (0..20).map(|n| format!("(func $f{n} (type $t) (call $f{0} (local.get 0)) (call $f{0} (local.get 0)))", n + 1)).collect();
+        let wasm = pausing(&format!("(type $t (func (param i32))) {chain} (func $f20 (type $t)) (func (export \"go\") (param $n i32) (result i32) (loop $l (call $f0 (i32.const 1)) (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1))))) (i32.const 1))"));
+        let (said, left, _, turns) = sliced(&wasm, 1_000_000, 100_000_000, 2);
+        assert_eq!((said, left), (Some(1), run(&wasm, 100_000_000, 2).1));
+        assert_eq!(turns, 2);
+        assert_eq!(sliced(&wasm, 1_000_000, 100_000_000, 20).0, None);
+    }
+
+    #[test]
+    fn whatever_leaves_a_block_goes_where_it_went() {
+        // Two loops, one in the other, that are left in every way there is: what is added around each must not be counted.
+        let wasm = pausing("(type $s (struct)) (tag $t) (func (export \"go\") (param $n i32) (result i32) (local $sum i32) (local $s (ref null $s))
+            (block $out (loop $outer (param) (local.set $sum (i32.add (local.get $sum) (i32.const 1)))
+                (block $next (loop $inner
+                    (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+                    (local.set $sum (i32.add (local.get $sum) (i32.const 100)))
+                    (block $six (block $five (block $four (block $three
+                        (br_table $three $four $five $six $inner (i32.rem_u (local.get $n) (i32.const 7))))
+                        (br_if $out (i32.eqz (local.get $n))) (br $next))
+                        (br_on_null $outer (local.get $s)) drop)
+                        (block $caught (try_table (catch $t $next) (catch_all $caught) (throw $t))) unreachable)
+                    (drop (block $is (result (ref $s)) (br_on_non_null $is (local.get $s)) (br $outer)))))
+                (local.set $sum (i32.add (local.get $sum) (i32.const 10000))) (br $outer)))
+            (local.get $sum))");
+        // From 50 down to 0: fifty turns of the inner one, and in 28 of them the outer one's next.
+        let turns: Vec<i32> = (0..50).rev().collect();
+        let count = |of: &[i32]| turns.iter().filter(|n| **n != 0 && of.contains(&(**n % 7))).count() as i32;
+        let sum = 1 + 100 * 50 + count(&[0, 1, 2, 3]) + 10_000 * count(&[0, 2]);
+        for slice in [100, 1000, i64::MAX] {
+            assert_eq!(sliced(&wasm, slice, 1_000_000, 50).0, Some(sum), "{slice}");
+        }
+        // With values that go round with each turn.
+        let carries = pausing("(func (export \"go\") (param $n i32) (result i32) (i32.const 0) (loop $l (param i32) (result i32) (i32.add (local.get $n)) (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1))))))");
+        assert_eq!(sliced(&carries, 100, 1_000_000, 100).0, Some(5050));
+    }
+
+    #[test]
+    fn it_calls_what_it_called_with_one_more_function_before_them() {
+        // By number, by reference, from a table, from its own table's first contents, from a global, and where it starts.
+        let wat = "(module (type $t (func (result i32))) (import \"appd\" \"input_len\" (func $len (result i32))) (import \"appd\" \"call\" (func $call (result i32)))
+            (memory (export \"memory\") 1) (table $e 3 funcref) (elem (table $e) (i32.const 0) func $one $len) (elem declare func $ten) (elem (table $e) (i32.const 2) funcref (ref.func $hundred))
+            (global $started (mut i32) (i32.const 0)) (global $kept (ref $t) (ref.func $thousand)) (start $begins)
+            (func $one (type $t) (i32.const 1)) (func $ten (type $t) (i32.const 10)) (func $hundred (type $t) (i32.const 100)) (func $thousand (type $t) (i32.const 1000))
+            (func $begins (global.set $started (i32.const 10000)))
+            (func (export \"go\") (param i32) (result i32)
+                (i32.add (call_indirect (type $t) (i32.const 0)) (i32.add (call_ref $t (ref.func $ten)) (i32.add (call_indirect (type $t) (i32.const 2)) (i32.add (call_ref $t (global.get $kept))
+                (i32.add (global.get $started) (i32.add (call $len) (i32.add (call $call) (call_indirect (type $t) (i32.const 1))))))))))
+            (func (export \"last\")))";
+        let wasm = limited(&wat::parse_str(wat).unwrap(), MORE).unwrap();
+        assert_eq!(run(&wasm, 1_000_000, 0).0, Some(11_111 + 3 * 7));
+        // And what is said of it says so of the same functions.
+        let names: Vec<(u32, String)> = Parser::new(0).parse_all(&wasm).filter_map(|p| match p { Ok(Payload::CustomSection(c)) => Some(c), _ => None }).filter_map(|c| match c.as_known() { wasmparser::KnownCustom::Name(names) => Some(names), _ => None })
+            .flatten().filter_map(|name| match name { Ok(wasmparser::Name::Function(all)) => Some(all), _ => None }).flatten().map(|name| { let name = name.unwrap(); (name.index, name.name.to_string()) }).collect();
+        assert_eq!(names[..4], [(0, "len".into()), (1, "call".into()), (3, "one".into()), (4, "ten".into())]);
+    }
+
+    #[test]
+    fn it_cannot_reach_what_asks_for_more() {
+        // As it was written this names a function it does not have, which would be the last one there is.
+        let mut wasm = wat::parse_str("(module (func $f) (func (export \"go\") (call $f)))").unwrap();
+        let at = wasm.windows(2).rposition(|two| two == [0x10, 0]).unwrap();
+        wasm[at + 1] = 2;
+        assert_eq!(limited(&wasm, MORE).unwrap_err(), "it names a function it does not have (2)");
+    }
+
+    #[test]
     fn a_name_of_its_own_for_the_counter_does_not_load() {
-        let own = limited(&wat::parse_str("(module (global (export \"$appd_left\") (mut i64) (i64.const 0)))").unwrap(), 2).unwrap();
+        let own = limited(&wat::parse_str("(module (global (export \"$appd_left\") (mut i64) (i64.const 0)))").unwrap(), USUAL).unwrap();
         assert!(wasmtime::Module::new(&Engine::default(), own).is_err());
     }
 }

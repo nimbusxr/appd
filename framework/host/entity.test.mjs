@@ -96,14 +96,17 @@ test("the version that runs answers for a record, though its object slept since 
   }
 });
 
-test("whoever is in the middle of something while the component is loaded once more asks again, and it is done once", async () => {
+for (const [when, happens] of [
+  // It is not there after three seconds (nothing is ever loaded here), and for whoever comes next it is loaded under another name.
+  ["while the component is loaded once more", () => { time.now += 4 * SECOND; }],
+  ["when the component may take more from now on", (it) => { it.at.by = { ...it.at.by, episode: { ...it.at.by.episode, limits: { steps: 5_000, memory: 1 } } }; }],
+]) test(`whoever is in the middle of something ${when} asks again, and it is done once`, async () => {
   const it = record(), begins = new Promise((on) => { begun = on; });
   let goesOn;
   rested = new Promise((on) => { goesOn = on; });
   const slow = it.asks("rests", ["a"], "one");
   await begins;
-  // It is not there after three seconds (nothing is ever loaded here), and for whoever comes next it is loaded under another name.
-  time.now += 4 * SECOND;
+  happens(it);
   assert.equal(await value(it.asks("add", ["b"], "two")), "added b");
   const { error } = await slow;
   assert.ok(away(error), `they are told: ${error?.message}`);
