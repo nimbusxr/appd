@@ -46,6 +46,7 @@ import { released } from "./builds.ts";
 import { b64, COLLECTING, ledgerOf, newWatch, published, registry, timesOf, watchOf, within } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
 import type { Node, Registry } from "./registry.ts";
+import { several } from "./several.ts";
 import type { Contacts } from "./ledger.ts";
 import { deviceIn, deviceOf, fleetOf, holdsOf, onDevice } from "./conditions.ts";
 import { isAssistantToken } from "./tools.ts";
@@ -229,7 +230,7 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     const noted = ledgerOf(env, app).contact(node.key, holder.scopes !== null, saysOf(typeof said.says === "string" ? said.says : null), has, Date.now()).catch(() => undefined);
     if (has === wanted.generation && said.listed === wanted.listed) { await noted; return json({ current: true }); }
     const known = new Set(Array.isArray(said.known) ? said.known : []);
-    const { shipped, trust, seal } = await registry(env).bundled(app, wanted.digests) as ReturnType<Registry["bundled"]>;
+    const [shipped, trust, seal] = await several<Registry>()(registry(env), [["shipped", wanted.digests], ["trustOf", app], ["sealKey"]]);
     const artifacts = await sideBySide(shipped, 8, async (one) => ({ ...one, wasm: known.has(one.digest) ? null : b64((await released(env, one.digest)).bytes) }));
     const bundle = ask({ op: "bundle", app, holder, trust: trust as any, artifacts, nodes: wanted.peers, seal });
     const [signed] = await Promise.all([registry(env).signed(bundle.message), noted]);
@@ -332,8 +333,8 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
       }
     });
     const own = copied.filter((one) => one && "vouched" in one) as { vouched: { payload: string; message: string } }[];
-    const signatures = own.length ? await registry(env).signatures(own.map(({ vouched }) => vouched.message)) : [];
-    own.forEach((one, i) => { (one as any).vouched = { payload: one.vouched.payload, signature: signatures[i] }; });
+    const signed = await several<Registry>()(registry(env), own.map(({ vouched }) => ["signed", vouched.message] as const));
+    own.forEach((one, i) => { (one as any).vouched = { payload: one.vouched.payload, signature: signed[i]!.signature }; });
     const entities = copied.filter((one) => one != null);
     refused.push(...allowed.filter((_, i) => copied[i] === null).map((copy) => copy.name));
     // An enrolled node is told, each time, which passes were withdrawn lately: if it is cut off

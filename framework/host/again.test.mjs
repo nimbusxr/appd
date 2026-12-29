@@ -8,7 +8,7 @@ const error = (message, more = {}) => Object.assign(new Error(message), more);
 test("what could not be reached is asked again, and what was refused is not", () => {
   // As workerd says it, and as it reads after it has been through a component, which hands on no more than the words.
   for (const e of [error("x", { retryable: true }), error("Network connection lost."), error("Durable Object reset because its code was updated."),
-    error("cluster: the owner is unavailable"), error("moving: the entity loan/1 is moving"), "moving: it is", error("Loans: moving: it is")])
+    error("cluster: the owner is unavailable"), new TypeError('The RPC receiver does not implement the method "lends".'), error("moving: the entity loan/1 is moving"), "moving: it is", error("Loans: moving: it is")])
     assert.ok(away(e), String(e.message ?? e));
   for (const e of [error("[409] the book is lent"), error("TypeError: x is undefined"), error("removing: nothing to remove"), error('[422] Not that room\x1e{"fields":{"room":"busy: until noon"}}'), "[404] no such loan", undefined, null])
     assert.ok(!away(e), String(e?.message ?? e));

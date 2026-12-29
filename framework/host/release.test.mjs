@@ -23,18 +23,27 @@ beforeEach(() => {
 });
 /** What is asked before whoever releases something has an answer. (That something else runs now the registry is told afterwards.) */
 const waited = () => asked.filter((what) => what !== "runs");
+/** An object that still runs in a version of appd in which there was no such question, as workerd says it. */
+const older = (object, unknown) => new Proxy({}, { get: (_, what) => async (...given) => { asked.push(what); if (unknown.includes(what)) throw new TypeError(`The RPC receiver does not implement the method "${what}".`); return structuredClone(await object[what](...given)); } });
 
 test("a release asks the registry one thing, however many components it names", async () => {
   const { ok } = await supervisor.apply(APP, { scopes: { main: { components: shelves(MANY) } } }, false);
   assert.equal(Object.keys(ok.components).length, MANY);
-  assert.deepEqual(waited(), ["named"]);
+  assert.deepEqual(waited(), ["several"]);
 });
 
 test("what a component names besides itself is in the same question", async () => {
   released("shelf-by-colour");
   const { ok } = await supervisor.apply(APP, { scopes: { main: { components: { shelf: { artifact: "shelf-1@1.0.0", variants: { colour: { artifact: "shelf-by-colour@1.0.0", audience: { percent: 10 } } } } } } } }, false);
   assert.ok(ok, "it was released");
-  assert.deepEqual(waited(), ["named"]);
+  assert.deepEqual(waited(), ["several"]);
+});
+
+test("a registry that still runs in an older appd is asked what it knows, and the release is made", async () => {
+  supervisor.env.REGISTRY = { idFromName: (name) => name, get: () => older(registry, ["several"]) };
+  const { ok } = await supervisor.apply(APP, { scopes: { main: { components: shelves(3) } } }, false);
+  assert.deepEqual(Object.keys(ok.components).length, 3);
+  assert.deepEqual(waited(), ["several", "trusted", "describe", "describe", "describe"]);
 });
 
 test("the first that cannot be released is named, and nothing of the rest runs", async () => {

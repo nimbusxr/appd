@@ -26,6 +26,7 @@ import { allRuns, allWatches, clockOf, componentOf, registry } from "./runtime.t
 import type { Env, Published } from "./runtime.ts";
 import type { Registry } from "./registry.ts";
 import { Promises, SHORTEST_MS } from "./promised.ts";
+import { several } from "./several.ts";
 
 const ALARM_MS = 1500;
 /** How long one try of an activation may take. What a component computes is limited by its steps, and all it
@@ -58,8 +59,7 @@ const REFERENCE = /^([^@]+)@(\d+\.\d+\.\d+)$/;
 /** All that an entry names as "name@1.0.0". */
 const namedBy = (input: EntryInput | null | undefined): unknown[] =>
   typeof input === "string" ? [input] : [input?.artifact, input?.web, ...Object.values(input?.variants ?? {}).map((variant) => variant?.artifact)];
-type Named = ReturnType<Registry["named"]>;
-type Artifact = NonNullable<Named["found"][number]>;
+type Artifact = NonNullable<ReturnType<Registry["describe"]>>;
 /** What a reference names. It throws a refusal where that is nothing this application may run. */
 type Finds = (ref: unknown) => Artifact;
 interface Fault { on: string; entry?: string; after?: number }
@@ -362,7 +362,7 @@ export class Supervisor extends DurableObject<Env> {
    *  all applications, and whoever asked it about one after the other stood in line there for each. */
   private async named(entries: (EntryInput | null | undefined)[]): Promise<Finds> {
     const refs = [...new Set(entries.flatMap(namedBy).map(String).filter((ref) => REFERENCE.test(ref)))];
-    const { found, trusted } = refs.length ? await registry(this.env).named(this.app, refs) as Named : { found: [], trusted: null };
+    const [trusted, ...found] = refs.length ? await several<Registry>()(registry(this.env), [["trusted", this.app], ...refs.map((ref) => ["describe", ...ref.split("@")] as unknown as ["describe", string, string])]) : [null];
     const all = new Map(refs.map((ref, i) => [ref, found[i]]));
     return (ref) => {
       if (!REFERENCE.test(String(ref ?? ""))) throw new Refusal("BAD_REFERENCE", `"${ref}" is not an artifact reference like name@1.0.0`);

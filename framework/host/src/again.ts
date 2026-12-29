@@ -8,7 +8,9 @@
 export const words = (e: any): string => String(e?.message ?? e).split("\x1e", 1)[0]!;
 /** What was asked could not be reached, or could not take it on. Nobody's fault, and nothing was done of it: it may be asked again. The words are how it is
  *  known after it has been through a component, which hands on its words. */
-export const away = (e: any): boolean => e?.retryable === true || busy(e) || crossed(e) || /\bmoving: |^(Network connection lost|Durable Object (reset|storage)|Cannot resolve Durable Object|The Durable Object|The execution context which hosts|cluster[ :])/i.test(words(e));
+export const away = (e: any): boolean => e?.retryable === true || busy(e) || crossed(e) || unknown(e) || /\bmoving: |^(Network connection lost|Durable Object (reset|storage)|Cannot resolve Durable Object|The Durable Object|The execution context which hosts|cluster[ :])/i.test(words(e));
+/** It runs in an older version of appd, which was never asked this. It is with a newer one as soon as that process has made way (several.ts). */
+export const unknown = (e: any): boolean => /^The RPC receiver does not implement the method /.test(words(e));
 /** It was reached, and has more to do than it can (workerd: `overloaded`). */
 export const busy = (e: any): boolean => e?.overloaded === true || /\bbusy: /.test(words(e));
 /** It waited for a record whose request waited for one that it had itself, and was the one to give way (entity.ts). */

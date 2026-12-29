@@ -13,6 +13,7 @@ import type { Why } from "./again.ts";
 import type { Ahead } from "./ahead.ts";
 import { Answers } from "./promised.ts";
 import type { Registry } from "./registry.ts";
+import { several } from "./several.ts";
 import { Remembered } from "./remembered.ts";
 import type { Seen } from "./watch.ts";
 
@@ -154,7 +155,8 @@ export const unb64 = (text: string): Uint8Array => Uint8Array.fromBase64(text);
 export async function withSecrets(env: Env, config: unknown): Promise<unknown> {
   const names = ask({ op: "secrets", config: config as any });
   if (!names.length) return config;
-  return ask({ op: "fill", config: config as any, values: (await registry(env).secrets(names)) as Record<string, any> });
+  const values = await several<Registry>()(registry(env), names.map((name) => ["secret", name] as const));
+  return ask({ op: "fill", config: config as any, values: Object.fromEntries(names.map((name, i) => [name, values[i] as any])) });
 }
 
 /** What an episode runs: the digest of a build of its component, and how many megabytes it may have. */

@@ -14,6 +14,7 @@ import { everywhere } from "./regions.ts";
 import type { Artifact, ArtifactRef, KnownFile, Enrolled, Problem, Signed as Envelope, TeamKey, Trust } from "./core.gen.ts";
 import type { Manifest } from "./engine.gen.ts";
 import { b64 } from "./runtime.ts";
+import { answers } from "./several.ts";
 import type { Env } from "./runtime.ts";
 
 /** A node the operator enrolled: see framework/core/src/nodes.rs. */
@@ -92,14 +93,12 @@ export class Registry extends DurableObject<Env> {
     }
   }
 
+  /** Several of these questions at once (several.ts). */
+  several(all: [string, ...unknown[]][]): Promise<unknown[]> { return answers(this, all); }
+
   describe(name: string, version: string): { artifact: ArtifactRef; manifest: Authored; signer: string | null; everywhere: boolean } | null {
     const row = this.ctx.storage.sql.exec("SELECT digest, manifest, signer FROM released WHERE name = ? AND version = ?", name, version).toArray()[0];
     return row ? { artifact: { name, version, digest: row.digest as string }, manifest: JSON.parse(row.manifest as string), signer: (row.signer as string | null) ?? null, everywhere: this.isEverywhere(row.digest as string) } : null;
-  }
-
-  /** What each of these ("name@1.0.0") is, or null, and the keys of the teams this application trusts: in one question, for a composition names many. */
-  named(app: string, refs: string[]) {
-    return { found: refs.map((ref) => { const at = ref.lastIndexOf("@"); return this.describe(ref.slice(0, at), ref.slice(at + 1)); }), trusted: this.trusted(app) };
   }
 
   /** The manifest of a web app (ADR 84), as text. Null: this is the digest of none. Anybody may put one into an address. */
@@ -114,9 +113,6 @@ export class Registry extends DurableObject<Env> {
     return digests.flatMap((digest) => this.ctx.storage.sql.exec("SELECT name, manifest, signer, signature FROM released WHERE digest = ? ORDER BY at DESC, rowid DESC LIMIT 1", digest).toArray()
       .map((row) => ({ name: row.name as string, version: JSON.parse(row.manifest as string).version as string, digest, manifest: row.manifest as string, signer: (row.signer as string | null) ?? null, signature: (row.signature as string | null) ?? null })));
   }
-
-  /** All that a node's bundle says of this place. */
-  bundled(app: string, digests: string[]) { return { shipped: this.shipped(digests), trust: this.trustOf(app), seal: this.sealKey() }; }
 
   // ------------------------------------------------------------------ what runs here
   /** What an application runs now, as its supervisor says: whoever starts here has it loaded before somebody asks for it. */
@@ -177,8 +173,6 @@ export class Registry extends DurableObject<Env> {
     const pair = this.own();
     return { signature: ask({ op: "sign", secret: pair.secret, message }), key: pair.key };
   }
-  /** The signature of each of these: in one question, for a node may take copies of hundreds of records. */
-  signatures(messages: string[]): string[] { return messages.map((message) => this.signed(message).signature); }
 
   /** Record which teams an application trusts, if the core finds the document in order. */
   trust(app: string, envelope: Envelope): { ok: Trust } | { error: Problem } {
@@ -249,7 +243,6 @@ export class Registry extends DurableObject<Env> {
 
   setSecret(name: string, value: unknown): void { (this.ctx.storage as any).kv.put(`secret:${name}`, value); }
   secret(name: string): unknown { return (this.ctx.storage as any).kv.get(`secret:${name}`) ?? null; }
-  secrets(names: string[]): Record<string, unknown> { return Object.fromEntries(names.map((name) => [name, this.secret(name)])); }
 
   list() {
     return this.ctx.storage.sql.exec("SELECT name, version, digest, bytes, manifest, signer FROM released ORDER BY name, version").toArray()
