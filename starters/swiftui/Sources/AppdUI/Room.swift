@@ -21,8 +21,9 @@ struct Room: Equatable {
 
     init(_ proxy: GeometryProxy) {
         width = proxy.size.width
-        // (Xcode 26 knows no phone that folds: an app that is built with it has none of this.)
-        #if compiler(>=6.4)
+        // (Before Xcode 27.1 nothing is known of a phone that folds: an app that is built with an older one has none of this. It has the compiler
+        // that 27.0 has, so what is asked for is the version of SwiftUI that came with it: 8.0.85, where 27.0 has 8.0.84.)
+        #if canImport(SwiftUI, _version: 8.0.85)
         guard #available(iOS 27.1, *) else { return }
         // One side kept and not the other is the strip. A phone on its side keeps both, for its
         // corners and its camera.
@@ -110,7 +111,7 @@ struct Strip: View {
 
             override func didMoveToWindow() {
                 super.didMoveToWindow()
-                #if compiler(>=6.4)
+                #if canImport(SwiftUI, _version: 8.0.85)
                 guard #available(iOS 27.1, *), guide == nil else { return }
                 guide = layoutGuide(for: .bar(onEdge: NSDirectionalRectEdge.trailing, extent: 48))
                 #endif

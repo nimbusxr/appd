@@ -137,13 +137,14 @@ jobs:
           npm ci --no-audit --no-fund
           mise run build
           mise exec -- cargo build --release --quiet -p appd-edge
-      # (Not the app with Flutter: that has to be installed, and here is only what mise keeps in its own folder. And one app in React Native is for Android.)
+      # (Not the app with Flutter: that has to be installed, and here is only what mise keeps in its own folder. Nor what this machine's Xcode has no
+      # simulator for (acceptance/README.md). And one app in React Native is for Android.)
       - name: axx run
         working-directory: acceptance
         run: |
           rm -rf .axx/logs .axx/mobile build/axx
           echo $$ > "$RUNNER_TEMP/axx.pid"
-          exec axx run --tags "@ios and not @flutter" --workers 3 --set packs.mobile-ios.devices=3 --set packs.mobile-ios.keep=false \
+          exec axx run --tags "@ios and not @flutter and not @duo and not @ios-18" --workers 3 --set packs.mobile-ios.devices=3 --set packs.mobile-ios.keep=false \
             --set services.react-native-android-app.enabled=false --set packs.mobile-core.traces=failed --set packs.mobile-core.videos=failed \
             --format progress --format junit:build/axx/junit.xml --format messages:build/axx/messages.ndjson
       - if: failure()

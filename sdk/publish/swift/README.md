@@ -6,7 +6,7 @@ For an app that shows the screens which the components of an [appd](https://appd
 .package(url: "https://github.com/nimbusxr/appd-swift", .upToNextMinor(from: "0.1.0"))
 ```
 
-It takes Xcode 26.6 or newer, but not 27.0, and is for iOS 17 and later. An app that is built with Xcode 26 makes nothing special of a phone that folds.
+It takes Xcode 26.6 or newer, and is for iOS 17 and later. An app that is built with an Xcode older than 27.1 makes nothing special of a phone that folds.
 
 A whole app for one application, and the only line it needs, is in `AppdUI`:
 

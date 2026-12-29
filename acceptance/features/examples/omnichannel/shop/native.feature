@@ -93,6 +93,7 @@ Feature: The same screens in a native app
     And the "Map of Hartwell Mission Street" element is shown in the shop app
     And the "Scan a shelf tag" button is shown in the shop app
 
+  @duo
   Scenario: On a folding phone that is opened, all of the sheet that scans a code is in sight
     Given a PUT request to /_admin/apps/ios-opened/composition
     And a request payload using an application/json compositions/retail.json resource
@@ -111,6 +112,7 @@ Feature: The same screens in a native app
     And the "Code" field is shown in the handheld app
     And the handheld app shows "Point the camera at the code, or type it."
 
+  @ios-18
   Scenario: A sale is rung up at the register in the iOS app, on a tablet
     Given a PUT request to /_admin/apps/ios-pos/composition
     And a request payload using an application/json compositions/retail.json resource
