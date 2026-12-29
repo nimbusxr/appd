@@ -247,6 +247,8 @@ jobs:
           git clone --quiet --depth 1 --branch "$FLUTTER" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics --version
+          # (dart:ui is no part of what was cloned, and without it nothing that needs Flutter can be published.)
+          "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics precache --no-android --no-ios --no-web --no-linux
       # What may be missing is asked for before anything is public.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app
@@ -267,6 +269,16 @@ jobs:
           if [[ "$WHICH" == starters ]] && ! npm view "@nimbusxr/appd-web@$SDK" version > /dev/null; then
             echo "::error::The starters lean on the SDKs of $SDK, which are not published. Publish sdk-v$SDK first, then run this job again."; exit 1
           fi
+      # What npm and pub.dev were given nobody can take back. Maven Central looks at all of it first, and it is the only one that says no to something that was tried.
+      - name: Maven Central looks at it
+        id: central
+        env:
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
+          MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
+          MAVEN_SIGNING_KEY_PASSWORD: ${{ secrets.MAVEN_SIGNING_KEY_PASSWORD }}
+        run: |
+          id=$(bash sdk/publish/central.sh "out/$WHICH/maven" "appd $WHICH $VERSION")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
       - name: npm
         run: |
           for one in "out/$WHICH/npm"/*.tgz; do
@@ -284,12 +296,13 @@ jobs:
             [[ -d "out/$WHICH/pub/$name" ]] || continue
             if curl -fsS -o /dev/null "https://pub.dev/api/packages/$name/versions/$VERSION" 2> /dev/null; then echo "$name is there"; else (cd "out/$WHICH/pub/$name" && dart pub publish --force); fi
           done
-      - name: Maven Central
+      - name: Maven Central publishes it
+        id: publishes
+        if: steps.central.outputs.id
         env:
           MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
-          MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
-          MAVEN_SIGNING_KEY_PASSWORD: ${{ secrets.MAVEN_SIGNING_KEY_PASSWORD }}
-        run: bash sdk/publish/central.sh "out/$WHICH/maven" "appd $WHICH $VERSION"
+          ID: ${{ steps.central.outputs.id }}
+        run: bash sdk/publish/central.sh --publish "$ID"
       # The edge host for Swift goes on the release that release-please made, before the package names it. One that is there stays: a second build has
       # another checksum, and nobody could install a version that named the first.
       - if: env.WHICH == 'sdk'
@@ -324,3 +337,16 @@ jobs:
             || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/sdk/go/v$VERSION" -f sha="$GITHUB_SHA" --silent
           # (Whoever asks the proxy first has it fetch the tag.)
           curl -fsS --retry 5 --retry-all-errors "https://proxy.golang.org/github.com/nimbusxr/appd/sdk/go/@v/v$VERSION.info"
+      # npm looks at what it was given before it shows it, which takes minutes. The starters lean on the SDKs, and whoever runs this again would send them twice.
+      - name: npm shows them
+        run: |
+          for one in "out/$WHICH/npm"/*.tgz; do
+            name=$(tar -xzOf "$one" package/package.json | jq -r .name)
+            until npm view "$name@$VERSION" version --prefer-online > /dev/null 2>&1; do sleep 15; done; echo "$name $VERSION"
+          done
+      - name: Maven Central keeps nothing that is not published
+        if: failure() && steps.central.outputs.id && steps.publishes.outcome == 'skipped'
+        env:
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
+          ID: ${{ steps.central.outputs.id }}
+        run: bash sdk/publish/central.sh --drop "$ID"

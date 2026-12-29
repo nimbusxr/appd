@@ -15,6 +15,8 @@ android {
 
 dependencies {
     api(project(":appd-blocks"))
+    // (Maven Central wants each package to say its versions itself, or what they are from, and not to lean on what another one says.)
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.foundation:foundation")
     testImplementation("junit:junit:4.13.2")
 }
