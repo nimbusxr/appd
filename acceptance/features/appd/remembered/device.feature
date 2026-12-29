@@ -74,10 +74,8 @@ Feature: What an app on a phone says again is what it would have said
     And the 2nd ordered request is executed on phone
     And the helper command is run with 'until http://127.0.0.1:8772/_edge/nodes/again-left-127-0-0-1-8787 "remembers.answers>0"'
     And a 3rd ordered POST request to /_edge/nodes/again-left-127-0-0-1-8787/leave on phone
-    And a 4th ordered GET request to /_edge/nodes/again-left-127-0-0-1-8787 on phone
     When the 3rd ordered request is executed on phone
-    And the 4th ordered request is executed on phone
-    Then the response payload properties for 4th ordered response on phone are:
+    Then the response payload properties for 3rd ordered response on phone are:
       | remembers.answers | 0 |
       | remembers.bytes   | 0 |
 

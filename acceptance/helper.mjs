@@ -9,7 +9,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, sta
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_URL, api, kept, newKey, readKey } from "./host.mjs";
-import { forge, heldUp, meshSaid, nodeHeaders, picture, replayHeaders, sealed } from "./as-a-node.mjs";
+import { forge, heldUp, meshSaid, nodeHeaders, picture, replayHeaders, sealed, simctl, simulators } from "./as-a-node.mjs";
 import { qr } from "../starters/web/src/qr.ts";
 import { cloudOf, meanwhile } from "./cloud/meanwhile.mjs";
 
@@ -84,9 +84,8 @@ const USAGE = `usage: node acceptance/helper.mjs <command>        (files are nam
 The host is at ${DEFAULT_URL} (set APPD_URL to change it).`;
 
 const [command, ...rest] = process.argv.slice(2), flags = {}, args = [];
-const simctl = (...words) => { try { return execFileSync("xcrun", ["simctl", ...words], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
 /** The iPhones of the simulator that run for scenarios. */
-const iphones = () => Object.values(JSON.parse(simctl("list", "devices", "booted", "-j")).devices).flat().filter(({ name }) => name.startsWith("axx "));
+const iphones = () => simulators().filter(({ name }) => /^axx[ -]/.test(name));
 const adb = (...words) => { try { return execFileSync("adb", words, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
 /** The same for Android. */
 const androids = () => adb("devices").split("\n").filter((line) => line.endsWith("\tdevice")).map((line) => line.split("\t")[0]).filter((name) => adb("-s", name, "emu", "avd", "name").startsWith("appd-phone"));
@@ -265,9 +264,9 @@ async function main() {
     case "signal": {
       const [app, said] = args, off = said === "off";
       // (Once it is over the app may be gone. Whichever says that it has none was told so here.)
-      const phones = iphones().filter(({ udid }) => (off ? simctl("spawn", udid, "launchctl", "list").includes(`UIKitApplication:${app}[`) : simctl("status_bar", udid, "list").includes("DataNetworkType: 0")));
+      const phones = iphones().filter((phone) => (off ? simctl(phone, "spawn", "launchctl", "list").includes(`UIKitApplication:${app}[`) : simctl(phone, "status_bar", "list").includes("DataNetworkType: 0")));
       if (off && !phones.length) throw new Error(`${app} runs on none of the scenarios' iPhones`);
-      for (const { udid } of phones) simctl("status_bar", udid, ...(off ? ["override", "--dataNetwork", "hide", "--cellularMode", "failed", "--cellularBars", "0"] : ["clear"]));
+      for (const phone of phones) simctl(phone, "status_bar", ...(off ? ["override", "--dataNetwork", "hide", "--cellularMode", "failed", "--cellularBars", "0"] : ["clear"]));
       return print({ signal: said, on: phones.map(({ name }) => name) });
     }
     case "backup": {
@@ -281,7 +280,7 @@ async function main() {
       });
       // The same app is on several of them, each for another scenario, and where one installs it again just now its folder goes while
       // it is read here. That is not the phone that is asked about, whose app stays: nothing is said of it.
-      const apple = () => iphones().map(({ udid }) => simctl("get_app_container", udid, app, "data")).filter(Boolean).flatMap((root) => {
+      const apple = () => iphones().map((phone) => simctl(phone, "get_app_container", app, "data")).filter(Boolean).flatMap((root) => {
         let files;
         try { files = below(root).map((path) => [path, readFileSync(join(root, path))]); } catch (e) { if (existsSync(root)) throw e; return words.map(() => []); }
         return words.map((word) => files.filter(([, all]) => all.includes(word)).map(([path]) => path));
@@ -300,23 +299,23 @@ async function main() {
     case "again": {
       const [app, about] = args, copy = mkdtempSync(join(tmpdir(), "appd-again-"));
       // (The same app may be on another of them, for another scenario.)
-      const asked = ({ udid }) => { const at = join(simctl("get_app_container", udid, app, "data"), "Library/Application Support/edge"); return Math.max(0, ...(existsSync(at) ? readdirSync(at) : []).filter((file) => file.startsWith(`${about}-`)).map((file) => statSync(join(at, file)).mtimeMs)); };
+      const asked = (phone) => { const at = join(simctl(phone, "get_app_container", app, "data"), "Library/Application Support/edge"); return Math.max(0, ...(existsSync(at) ? readdirSync(at) : []).filter((file) => file.startsWith(`${about}-`)).map((file) => statSync(join(at, file)).mtimeMs)); };
       const [on] = iphones().map((phone) => ({ ...phone, asked: asked(phone) })).filter((phone) => phone.asked).sort((a, b) => b.asked - a.asked);
       if (!on) throw new Error(`${app} was asked about ${about} on none of the scenarios' iPhones`);
       try {
         const its = join(copy, "It.app");
-        cpSync(simctl("get_app_container", on.udid, app, "app"), its, { recursive: true, verbatimSymlinks: true });
-        simctl("uninstall", on.udid, app);
-        if (simctl("get_app_container", on.udid, app, "data")) throw new Error(`${on.name} still has ${app}`);
-        simctl("install", on.udid, its);
-        if (!simctl("get_app_container", on.udid, app, "data")) throw new Error(`${on.name} does not install ${app}`);
+        cpSync(simctl(on, "get_app_container", app, "app"), its, { recursive: true, verbatimSymlinks: true });
+        simctl(on, "uninstall", app);
+        if (simctl(on, "get_app_container", app, "data")) throw new Error(`${on.name} still has ${app}`);
+        simctl(on, "install", its);
+        if (!simctl(on, "get_app_container", app, "data")) throw new Error(`${on.name} does not install ${app}`);
       } finally { rmSync(copy, { recursive: true, force: true }); }
       return print({ again: app, on: on.name });
     }
     case "changes": {
       // (What an iPhone of the simulator has on its disk is a folder on this Mac.)
       const [app, folder] = args, phones = iphones();
-      const at = phones.map(({ udid }) => join(simctl("get_app_container", udid, app, "data"), folder)).find(existsSync);
+      const at = phones.map((phone) => join(simctl(phone, "get_app_container", app, "data"), folder)).find(existsSync);
       if (!at) throw new Error(`${app} has no ${folder} on any of ${phones.map(({ name }) => name).join(", ") || "no phones"}`);
       const files = readdirSync(at);
       for (const file of files) {

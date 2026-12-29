@@ -3,7 +3,7 @@
 // framework/core/src/{sign,present}.rs; this says the same a second time, so that a change to either shows.
 import { createCipheriv, createHash, createPublicKey, diffieHellman, encapsulate, generateKeyPairSync, hkdfSync } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateRawSync, deflateSync, inflateRawSync } from "node:zlib";
@@ -111,12 +111,22 @@ export function forge(code, { change = {}, agrees, key = null } = {}) {
   return writeCode(shown);
 }
 
+/** The simulators that are on, each with where it is: with Xcode's own, or in the folder where axx has those that it takes away again after the run. */
+export const simulators = () => [[], ["--set", join(homedir(), "Library/Caches/axx/mobile/simulators")]].flatMap((set) => {
+  if (set.length && !existsSync(set[1])) return [];
+  return Object.values(JSON.parse(simctl({ set }, "list", "devices", "booted", "-j") || '{"devices":{}}').devices).flat().map(({ udid, name }) => ({ udid, name, set }));
+});
+/** Asks one of them for something (`xcrun simctl <what> <its number> …`). Nothing, where it cannot. */
+export function simctl({ set, udid }, what, ...words) {
+  try { return execFileSync("xcrun", ["simctl", ...set, what, ...(udid ? [udid] : []), ...words], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
+}
+
 /** What the phones that run on this machine have on their screens for a camera to read: the text of each code. */
 export function heldUp() {
   const at = mkdtempSync(join(tmpdir(), "appd-held-up-")), run = (program, args, more = {}) => { try { return execFileSync(program, args, { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 26, ...more }); } catch { return Buffer.from(""); } };
   try {
     const adb = join(process.env.ANDROID_HOME ?? join(homedir(), "Library/Android/sdk"), "platform-tools/adb");
-    const phones = Object.values(JSON.parse(String(run("xcrun", ["simctl", "list", "devices", "booted", "-j"])) || '{"devices":{}}').devices).flat().map(({ udid }) => [udid, (file) => run("xcrun", ["simctl", "io", udid, "screenshot", file])]);
+    const phones = simulators().map((phone) => [phone.udid, (file) => simctl(phone, "io", "screenshot", file)]);
     for (const [, serial] of String(run(adb, ["devices"])).matchAll(/^(emulator-\d+)\tdevice$/gm)) phones.push([serial, (file) => writeFileSync(file, run(adb, ["-s", serial, "exec-out", "screencap", "-p"]))]);
     return phones.flatMap(([name, shows]) => { const file = join(at, `${name}.png`); shows(file); return String(run("osascript", ["-l", "JavaScript", "-e", READS, file])).split("\n").filter(Boolean); });
   } finally { rmSync(at, { recursive: true }); }
