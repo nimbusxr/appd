@@ -103,7 +103,8 @@ pub fn hosting(args: &Args, besides: &[(&str, &str)], then: impl FnOnce(String) 
         let it = Command::new(&program).args(&told_it).arg("-I").arg(own).arg(host.join("framework/host/workerd.capnp")).arg("-d").arg(format!("state={}", data.display()))
             .envs(besides.iter().copied()).env("APPD_OPERATORS", operators_here()?).spawn().map_err(|e| format!("{} did not start: {e}", program.display()))?;
         *child = Some(it.id());
-        let _ = fs::write(kept("host.pid"), it.id().to_string());
+        // (One that was given a port of its own runs beside another, which has this name.)
+        let _ = fs::write(kept(&args.flag("port").map_or_else(|| "host.pid".into(), |port| format!("host-{port}.pid"))), it.id().to_string());
         let news = news.clone();
         std::thread::spawn(move || {
             // (Nobody else has this number until somebody asks how it ended, which is done where it may be killed.)

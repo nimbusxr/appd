@@ -120,7 +120,7 @@ fn a_host_whose_command_failed_has_let_go_of_its_port_though_a_page_is_still_ope
 fn a_host_that_dies_is_started_again_and_ends_with_the_command() {
     let mut it = Appd::run(&folder(), &["serve", "--threads", "1"]);
     it.said("host ready");
-    let pid = fs::read_to_string(it.at.join(".appd/host.pid")).unwrap();
+    let pid = fs::read_to_string(it.at.join(format!(".appd/host-{}.pid", it.port))).unwrap();
     assert!(Command::new("kill").args(["-9", &pid]).status().unwrap().success());
     it.said("host exited (SIGKILL); restarting");
     it.until(Appd::page);
