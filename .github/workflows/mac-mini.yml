@@ -72,9 +72,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$REPO/statuses/$SHA" -f state=pending -f context=mac-mini -f description="The scenarios on iPhones run" -f target_url="$RUN" > /dev/null
 
+  # The shop's photos in three widths. That needs ffmpeg and cwebp, which are not on the Mac mini.
+  photos:
+    needs: which
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.which.outputs.sha }}
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg webp > /dev/null
+          node examples/omnichannel/media.mjs make
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: photos
+          path: dist/media
+          compression-level: 0
+          retention-days: 1
+
   # As they run on anybody's Mac (acceptance/README.md). What was built stays on the machine, in the checkout, and what the tools fetch stays beside it.
   ios:
-    needs: which
+    needs: [which, photos]
     runs-on: [self-hosted, macOS, ARM64, mac-mini]
     timeout-minutes: 60
     env:
@@ -104,6 +125,12 @@ jobs:
       - uses: nimbusxr/setup-axx@cfc1e87f950e75986c4909a8501c4bf332081ef9 # v0.1.1
         with:
           version: ${{ steps.axx.outputs.version }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: photos
+          path: dist/media
+      # (Those that are older than what they were made from would be made again.)
+      - run: find dist/media -type f -exec touch {} +
       # (All that axx would build when the run starts: in a checkout with nothing in it that takes longer than a service may.)
       - name: appd and the components
         run: |
@@ -151,7 +178,7 @@ jobs:
 
   # (On a machine of GitHub's: on the Mac mini no job has a token that writes.)
   told:
-    needs: [which, ios]
+    needs: [which, photos, ios]
     if: always() && needs.which.outputs.sha != ''
     runs-on: ubuntu-26.04
     timeout-minutes: 5
