@@ -67,6 +67,7 @@ none to match. When appd moves to another minor, the same release PR releases al
 the parts whose files it changes, and the SDKs too where it changes the edge host or what that is built from (`built-from` in
 `release-please-config.json`), as apps on phones carry it. `.github/release-please` holds the plugin that gives release-please these
 versions, with its tests.
+For now that file names appd alone: the SDKs and the starters join it once there are accounts to publish them with, and are released for the first time then.
 
 **A release of appd** is built, tried and published by `release.yml`: a download for each system, `install.sh`, checksums and an
 attestation on the release, a formula in `nimbusxr/homebrew-tap`, and `ghcr.io/nimbusxr/appd`. Every release begins as a
