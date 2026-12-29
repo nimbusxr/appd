@@ -8,5 +8,6 @@ pub mod home;
 pub mod http;
 pub mod key;
 pub mod relay;
+pub mod room;
 pub mod rules;
 pub mod upload;

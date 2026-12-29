@@ -6,6 +6,7 @@ use std::time::Duration;
 use appd_relay::copy::{Bucket, copy, log_key, snapshot_key};
 use appd_relay::gone::{Left, gone, who_is_left};
 use appd_relay::key::{May, may_start};
+use appd_relay::room::may_leave;
 use appd_relay::relay::{Begin, Relay};
 use appd_relay::rules::{Alarm, Answer, Place, first_epoch};
 use appd_relay::upload::{self, Region, everywhere};
@@ -504,6 +505,33 @@ async fn of_several_with_different_keys_that_start_at_once_one_key_wins() {
     let here = region("here");
     let all = futures::future::join_all([("10.0.0.1:7000", "one"), ("10.0.0.2:7000", "two"), ("10.0.0.3:7000", "three")].map(|(address, key)| may_start(&here, address, key.as_bytes(), 100_000))).await;
     assert_eq!(all.into_iter().filter(|may| *may.as_ref().unwrap() == May::Start).count(), 1);
+}
+
+#[tokio::test]
+async fn where_the_machine_is_short_of_memory_one_leaves_after_another() {
+    let here = region("here");
+    let (first, second, third) = ("10.0.0.1:7000", "10.0.0.2:7000", "10.0.0.3:7000");
+    let may = async |address, now| may_leave(&here, address, now).await.unwrap();
+    let signed_in = async |name: &str, address: &str, until| here.create(&format!("nodes/{name}.json"), node(name, address, until, 1)).await.unwrap();
+    assert!(!may(first, 100_000).await, "nobody said that it started here");
+    assert_eq!(may_start(&here, first, b"one", 100_000).await.unwrap(), May::Start);
+    assert!(!may(second, 159_999).await, "somebody started a moment ago");
+    // All of them at once, and one goes.
+    let all = futures::future::join_all([first, second, third].map(|address| may_leave(&here, address, 160_000))).await;
+    assert_eq!(all.into_iter().filter(|may| *may.as_ref().unwrap()).count(), 1);
+    let left = serde_json::from_slice::<serde_json::Value>(&read(&here, "key.json").await.unwrap()).unwrap()["left"].as_str().unwrap().to_owned();
+    let others: Vec<_> = [first, second, third].into_iter().filter(|at| *at != left).collect();
+    assert!(!may(others[0], 219_999).await);
+    // Its place is still empty. Another one that starts meanwhile is not the one that is waited for.
+    signed_in("other", others[0], 900_000).await;
+    assert!(!may(others[0], 220_000).await);
+    assert_eq!(may_start(&here, others[0], b"one", 230_000).await.unwrap(), May::Start);
+    assert!(!may(others[1], 300_000).await);
+    signed_in("back", &left, 900_000).await;
+    assert!(may(others[1], 300_000).await);
+    // That one never comes back: somebody took it away. After ten minutes nobody waits for it any more.
+    assert!(!may(others[0], 899_999).await);
+    assert!(may(others[0], 900_000).await);
 }
 
 /// A bucket in which a renewal that the dead had sent arrives before each of the first writes.

@@ -20,6 +20,8 @@
 #                     ends as soon as it has signed out, and what it had is in the bucket (ADR 111).
 #   It grows too big  a workerd process never gives back the memory of components it has loaded
 #                     (docs/limitations.md). Past LIMIT_MB it leaves, and an empty one takes its place.
+#   The machine is short  where nobody set a limit, several on one machine each have three quarters of it for LIMIT_MB. So one that
+#   of memory         has grown leaves before the machine has none left, and only one at a time (framework/relay/src/room.rs).
 #   The cell moves    a cell is at home in one of its two regions, which its followers remember
 #                     (framework/relay/src/home.rs). Each keeper asks them every second. In the region it is
 #                     not in, a keeper waits. When it has moved here, and its bucket here has
@@ -56,7 +58,9 @@ read -r quota period 2>/dev/null < /sys/fs/cgroup/cpu.max || quota=max
 cores=$(nproc)
 [ "$quota" = max ] || [ $((quota / period)) -ge "$cores" ] || cores=$((quota / period))
 memory=$(awk '/^MemTotal/ { print int($2 / 1024) }' /proc/meminfo); held=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
-[ "$held" = max ] || [ $((held / 1048576)) -ge "$memory" ] || memory=$((held / 1048576))
+# Its limit is a guess where nobody set one: whatever else runs on the machine is not in it.
+guessed=; [ -n "$LIMIT_MB" ] || guessed=1
+[ "$held" = max ] || [ $((held / 1048576)) -ge "$memory" ] || { memory=$((held / 1048576)); guessed=; }
 : "${LIMIT_MB:=$((memory * 3 / 4))}"
 # Each thread loads the host and the components it runs for itself: 400 MB with those of a large application, and some room for what goes on in it.
 threads=$(((LIMIT_MB - 500) / 500))
@@ -91,10 +95,12 @@ over() { appd-relay gone "$me:7000" "s3://$BUCKET/appd"; }
 last() { appd-relay last "$me:7000" "s3://$BUCKET/appd" 2>/dev/null; }
 # Whether those that are signed in have the same key. Where that is not known, workerd starts all the same.
 same_key() { why=$(appd-relay key "$me:7000" "s3://$BUCKET/appd"); [ $? != 3 ]; }
+# Whether this one is to leave because the machine is short of memory: what it holds, what it held at first, and for how long it has run.
+room() { appd-relay room "$me:7000" "s3://$BUCKET/appd" "$1" "$2" "$3" 2>/dev/null; }
 
 # Whether it may stay, every second, until it may not.
 look() {
-  lost=0
+  lost=0 first=0 asked=0
   while sleep 1; do
     at=$(home)
     case $at in "here $term "*) lost=0 ;; unknown) lost=$((lost + 1)) ;; *) lost=99 ;; esac
@@ -102,6 +108,13 @@ look() {
     if [ "$lost" -ge 3 ]; then say "$at. $child is killed"; kill -KILL "$child"; return; fi
     mb=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$child/status" 2>/dev/null)
     if [ "${mb:-0}" -gt "$LIMIT_MB" ]; then say "$child holds $mb MB, more than $LIMIT_MB: it leaves, and another starts"; leave "$child"; return; fi
+    # What it has a minute after its start is what the applications here take. From then on it is asked about every ten seconds.
+    ran=$(($(date +%s) - began))
+    [ "$first" -gt 0 ] || [ "$ran" -lt 60 ] || first=${mb:-0}
+    if [ -n "$guessed" ] && [ "$first" -gt 0 ] && [ $((ran - asked)) -ge 10 ]; then
+      asked=$ran
+      if room "$mb" "$first" "$ran"; then say "the machine is short of memory, and $child holds $mb MB, $first at first: it leaves, and another starts"; leave "$child"; return; fi
+    fi
   done
 }
 

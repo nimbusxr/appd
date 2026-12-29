@@ -12,7 +12,7 @@ use crate::copy::Bucket;
 use crate::gone::signed_in;
 
 /// Where the fingerprint is, and when somebody last started with that key.
-const AT: &str = "key.json";
+pub(crate) const AT: &str = "key.json";
 /// Several may start at once, and only one of them writes at a time.
 const TRIES: usize = 4;
 /// How long whoever said that it starts may take until it is signed in, in milliseconds.
@@ -54,7 +54,12 @@ pub async fn may_start<B: Bucket>(bucket: &B, address: &str, key: &[u8], now: u6
                 return Ok(May::NotYet);
             }
         }
-        if bucket.swap(AT, json!({ "key": mine, "started_ms": now }).to_string().into_bytes(), version).await? {
+        // Who left last because its machine was short of memory (room.rs) is still waited for.
+        let mut says = json!({ "key": mine, "started_ms": now });
+        if said["left"].is_string() {
+            says["left"] = said["left"].clone();
+        }
+        if bucket.swap(AT, says.to_string().into_bytes(), version).await? {
             return Ok(May::Start);
         }
     }

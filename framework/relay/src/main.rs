@@ -17,6 +17,9 @@
 //!   appd-relay key <host:port> <bucket>
 //!                      whether one may start at that address with this WORKERD_CLUSTER_KEY (key.rs). If not it ends with 3, and
 //!                      says why
+//!   appd-relay room <host:port> <bucket> <MB> <MB at first> <seconds>
+//!                      whether whoever runs at that address, holds that much, held that much right after its start and has run for so
+//!                      long is to leave now, because the machine is short of memory (room.rs). This ends well for one at a time
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,6 +30,7 @@ use appd_relay::home::{Cell, Where};
 use appd_relay::http::{Follower, serve, signature};
 use appd_relay::key::{May, may_start};
 use appd_relay::relay::Relay;
+use appd_relay::room::{Process, may_leave, would_help};
 use appd_relay::upload::{self, Placed, Region};
 
 type Any = Box<dyn std::error::Error>;
@@ -50,7 +54,8 @@ async fn main() {
         Some("gone") => sign_out().await,
         Some("last") => last().await,
         Some("key") => same_key().await,
-        Some(other) => Err(format!("appd-relay, or appd-relay home, gone, last or key; not {other}").into()),
+        Some("room") => room().await,
+        Some(other) => Err(format!("appd-relay, or appd-relay home, gone, last, key or room; not {other}").into()),
     };
     if let Err(e) = ran {
         eprintln!("[relay] {e}");
@@ -74,7 +79,7 @@ const SOON: Duration = Duration::from_secs(3);
 
 /// Which process is meant, and the bucket it is signed in at.
 fn meant() -> Result<(String, Region), Any> {
-    let (Some(address), Some(bucket)) = (std::env::args().nth(2), std::env::args().nth(3)) else { return Err("appd-relay gone, last or key <host:port> <bucket>".into()) };
+    let (Some(address), Some(bucket)) = (std::env::args().nth(2), std::env::args().nth(3)) else { return Err("appd-relay gone, last, key or room <host:port> <bucket>".into()) };
     Ok((address, Region::open("here", &bucket)?))
 }
 
@@ -130,6 +135,17 @@ async fn same_key() -> Result<(), Any> {
     };
     println!("{why}");
     std::process::exit(NOT)
+}
+
+async fn room() -> Result<(), Any> {
+    let (address, bucket) = meant()?;
+    let mut said = std::env::args().skip(4).map(|n| n.parse::<u64>());
+    let (Some(Ok(holds)), Some(Ok(began_with)), Some(Ok(ran))) = (said.next(), said.next(), said.next()) else { return Err("appd-relay room <host:port> <bucket> <MB> <MB at first> <seconds>".into()) };
+    if !would_help(&std::fs::read_to_string("/proc/meminfo")?, &Process { holds, began_with, ran }) {
+        return Err("it stays".into());
+    }
+    let may = tokio::time::timeout(SOON, may_leave(&bucket, &address, now()?)).await.map_err(|_| "the bucket did not answer: whether another one leaves is not known")??;
+    if may { Ok(()) } else { Err("another one left or started a moment ago".into()) }
 }
 
 async fn run() -> Result<(), Any> {
