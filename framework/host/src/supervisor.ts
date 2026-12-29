@@ -22,7 +22,7 @@ import { ask } from "./core.ts";
 import type { SteerAsked, Steerer } from "./core.gen.ts";
 import { away, words } from "./again.ts";
 import { says } from "./logs.ts";
-import { allRuns, allWatches, clockOf, componentOf, registry } from "./runtime.ts";
+import { allRuns, allWatches, clockOf, componentOf, FINISHING_MS, registry } from "./runtime.ts";
 import type { Env, Published } from "./runtime.ts";
 import type { Registry } from "./registry.ts";
 import { Promises, SHORTEST_MS } from "./promised.ts";
@@ -71,6 +71,20 @@ interface Line { at: number; type: string; fiber: string | null; detail: string 
  *  asked. Some thread found out (remembered.ts). */
 interface Unlike { build: string; artifact: string; component: string; asked: string; how: string }
 
+/** What was published before, and until when changes go by it that began then. Only what was another way in it than in what took its place: the
+ *  rest is there already, in what is published now, and a release writes no whole composition more for it. */
+interface Before { was: Was; until: number }
+/** Of each part of a composition what is to be put back, and what was not there. */
+type Was = Record<string, { back: Record<string, unknown>; not: string[] }>;
+const wasIn = (old: Published, now: Published): Was => Object.fromEntries(Object.keys(old).filter((part) => part !== "generation").map((part) => {
+  const [had, has] = [old, now].map((one) => (one as any)[part] ?? {}) as [Record<string, unknown>, Record<string, unknown>];
+  return [part, { back: Object.fromEntries(Object.entries(had).filter(([key, it]) => JSON.stringify(it) !== JSON.stringify(has[key]))), not: Object.keys(has).filter((key) => !(key in had)) }];
+}));
+const putBack = (now: Published, was: Was): Published => ({ ...now, generation: now.generation - 1, ...Object.fromEntries(Object.entries(was).map(([part, { back, not }]) => {
+  const all = { ...(now as any)[part], ...back };
+  for (const key of not) delete all[key];
+  return [part, all];
+})) });
 /** How long a departed episode's in-flight work may still reach its capabilities. */
 const GRACE_MS = 10_000;
 /** How long what another application asked is known by its name: as long as it may ask again. */
@@ -141,6 +155,18 @@ export class Supervisor extends DurableObject<Env> {
   }
 
   // ------------------------------------------------------------------ data path
+
+  /** What was published then, for a change that began by it, and for how long it goes by that still. Null: it goes by what is
+   *  published now. */
+  before(generation: number): { old: Published; holds: number } | null {
+    let old = this.published, holds = 0;
+    while (old.generation > generation) {
+      const last = (this.ctx.storage as any).kv.get(`before:${old.generation - 1}`) as Before | undefined;
+      if (!last) return null;
+      old = putBack(old, last.was); holds = last.until - Date.now();
+    }
+    return holds > 0 ? { old, holds } : null;
+  }
 
   /** The published composition, or null if the caller already has this generation; and for how long it stays so,
    *  if whoever asks would go by it for `long`. `unlike`: the builds of components whose answers nobody is to say again. */
@@ -537,7 +563,9 @@ export class Supervisor extends DurableObject<Env> {
     this.save([]);
     await this.publish();
     await this.wind();
-    await this.ctx.storage.deleteAlarm();
+    // (What changes that had begun go by is gone in time, whether anything is ever released again or not.)
+    const ends = this.tidied(Date.now()).map(([, { until }]) => until);
+    if (ends.length) await this.ctx.storage.setAlarm(Math.min(...ends), { allowUnconfirmed: true }); else await this.ctx.storage.deleteAlarm();
   }
 
   /** Tell the clock what is to be run every so often, when that has changed. It is written down
@@ -630,6 +658,12 @@ export class Supervisor extends DurableObject<Env> {
     for (const part of allWatches(this.env, this.app)) this.ctx.waitUntil(part.published(this.published.generation).catch(() => {}));
     this.ctx.waitUntil(registry(this.env).runs(this.app, allRuns(this.published)).catch(() => { /* it is told with the next */ }));
   }
+  /** What was published before and changes still go by. What none does any more is gone. */
+  private tidied(now: number): [string, Before][] {
+    const kv = (this.ctx.storage as any).kv, all = [...kv.list({ prefix: "before:" })] as [string, Before][];
+    for (const [key, { until }] of all) if (until <= now) kv.delete(key);
+    return all.filter(([, { until }]) => until > now);
+  }
   private replacing(snap: Results["snapshot"], prev: Published): void {
     const now = Date.now();
     const grace: Published["grace"] = {};
@@ -639,7 +673,15 @@ export class Supervisor extends DurableObject<Env> {
       grace[key] = { ...ep, expiresAt: now + GRACE_MS, registered };
     }
     this.published = { generation: prev.generation + 1, ...snap, grace };
-    (this.ctx.storage as any).kv.put("published", this.published);
+    const kv = (this.ctx.storage as any).kv;
+    kv.put("published", this.published);
     this.ctx.storage.sql.exec("INSERT INTO journal (at, type, fiber, detail) VALUES (?, 'publish', NULL, ?)", now, JSON.stringify(this.published.generation));
+    // What changes went by until now they go by to their end, and by those before it to theirs. By none of them once one of the components is
+    // another version, nor if that is taken back later, or two runs of one change would each go by another.
+    this.tidied(now);
+    if (!prev.generation) return;
+    const was = wasIn(prev, this.published), other = wasIn(this.published, prev), none = { generation: 0, routes: {}, tables: {}, splits: {}, grace: {}, follows: prev.follows };
+    if (ask({ op: "still", old: { ...none, episodes: was.episodes!.back as Published["episodes"] }, now: { ...none, episodes: other.episodes!.back as Published["episodes"] } })) kv.put(`before:${prev.generation}`, { was, until: now + FINISHING_MS } satisfies Before);
+    else for (const [key] of kv.list({ prefix: "before:" })) kv.delete(key);
   }
 }

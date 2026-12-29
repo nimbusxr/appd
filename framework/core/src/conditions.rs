@@ -68,7 +68,7 @@ fn used<'a>(p: &'a Published, from: Vec<&'a EpisodeView>, now: u64) -> BTreeMap<
 
 /// The conditions a request to a scope may come to depend on: those of the scope's components,
 /// of what they use, and of whoever registered something with any of these.
-fn of_requests(p: &Published, scope: &str, now: u64) -> BTreeSet<String> {
+pub fn of_requests(p: &Published, scope: &str, now: u64) -> BTreeSet<String> {
     let mut reached = used(p, p.snapshot.episodes.values().filter(|ep| ep.scope == scope).collect(), now);
     loop {
         let tables = reached.values().flat_map(|ep| ep.provides.keys().map(move |name| cap_key(&ep.scope, name)));
@@ -111,7 +111,11 @@ pub fn scopes(p: &Published, now: u64) -> Vec<String> {
 /// What to ask next, given what was answered. Empty: there is nothing more to ask, and what was
 /// not answered with a yes does not hold. `node`: also what decides what a node holds.
 pub fn next(p: &Published, scope: &str, node: bool, answered: &BTreeMap<String, bool>, now: u64) -> Vec<Ask> {
-    let mut todo: Vec<String> = of_requests(p, scope, now).into_iter().collect();
+    next_with(p, scope, node, BTreeSet::new(), answered, now)
+}
+/// The same, and `more` are asked for too.
+pub fn next_with(p: &Published, scope: &str, node: bool, more: BTreeSet<String>, answered: &BTreeMap<String, bool>, now: u64) -> Vec<Ask> {
+    let mut todo: Vec<String> = of_requests(p, scope, now).into_iter().chain(more).collect();
     if node {
         todo.extend(of_nodes(p, scope));
     }

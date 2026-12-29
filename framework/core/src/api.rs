@@ -43,7 +43,7 @@ use appd_engine::{EntrySpec, Json, Room, Share};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use ts_rs::TS;
 
 /// Everything the origin's host can ask of the core.
@@ -52,6 +52,8 @@ use ts_rs::TS;
 pub enum Request {
     /// Show the core an application's published composition.
     Publish { app: String, published: Published },
+    /// What a change goes by that began when `old` was published, now that `now` is. None: what is published now.
+    Still { old: Published, now: Published },
     /// How much a request to this address may carry.
     Carries { path: String },
     /// What a request with this method may do, and has with it.
@@ -82,8 +84,18 @@ pub enum Request {
     Follower { app: String, subject: Option<String>, from: String },
     OneMore { room: Room, mine: u32, all: u32 },
     /// Which conditions to ask next for whoever asks something of a scope, given what was
-    /// answered; none: that was all. `node`: also those that decide what a node holds.
-    Asks { app: String, scope: String, node: bool, answered: BTreeMap<String, bool>, now: u64 },
+    /// answered; none: that was all. `node`: also those that decide what a node holds. `within`: also those that what was published
+    /// then depends on (`Still`), for a change that goes by that.
+    Asks {
+        app: String,
+        scope: String,
+        node: bool,
+        answered: BTreeMap<String, bool>,
+        now: u64,
+        #[serde(default)]
+        #[ts(optional)]
+        within: Option<u64>,
+    },
     /// The scopes in which anything depends on a condition.
     Conditional { app: String, now: u64 },
     /// What is to be run in this composition with nobody asking, and how often.
@@ -92,11 +104,30 @@ pub enum Request {
     Turns { app: String, due: Vec<data::Due>, now: u64 },
 
     // ---- a business request
-    Route { app: String, asked: Asked, asking: Asking, from: Entered, now: u64 },
+    /// `within`: it goes by what was published then, not by what is now (`Still`).
+    Route {
+        app: String,
+        asked: Asked,
+        asking: Asking,
+        from: Entered,
+        now: u64,
+        #[serde(default)]
+        #[ts(optional)]
+        within: Option<u64>,
+    },
     Answer { out: Json, served: BTreeMap<String, String>, changes: bool },
     Refusal { message: String, served: BTreeMap<String, String> },
     /// One request a running component made of the world.
-    Context { app: String, episode: String, request: Json, who: Option<Who>, now: u64 },
+    Context {
+        app: String,
+        episode: String,
+        request: Json,
+        who: Option<Who>,
+        now: u64,
+        #[serde(default)]
+        #[ts(optional)]
+        within: Option<u64>,
+    },
     /// An episode wants to operate on an entity: may it, and whose is the entity then?
     Own { owner: Option<Owner>, by: Claimant },
     /// Somebody waits for an entity, from within others: does whoever they wait for wait for them? `seen`: who waits at
@@ -323,6 +354,7 @@ pub enum Request {
 #[allow(dead_code)]
 pub struct Results {
     publish: (),
+    still: Option<Published>,
     carries: Carries,
     means: Means,
     browsers: Vec<(String, String)>,
@@ -603,9 +635,15 @@ fn with<T>(app: &str, f: impl FnOnce(&Published) -> T) -> Result<T, CoreError> {
     })
 }
 
+/// What was published before is shown (`Publish`) under a name of its own, which no application has.
+fn at(app: &str, within: Option<u64>) -> String {
+    within.map_or_else(|| app.to_string(), |generation| format!("{app}@{generation}"))
+}
+
 pub fn run(request: Request) -> Result<Json, CoreError> {
     Ok(match request {
         Request::Publish { app, published } => answer(|r| &r.publish, publish(app, published)),
+        Request::Still { old, now } => answer(|r| &r.still, data::still(&old, &now)),
         Request::Carries { path } => answer(|r| &r.carries, carries::carries(&path)),
         Request::Means { method } => answer(|r| &r.means, method::means(&method)),
         Request::Together { body } => answer(|r| &r.together, together::read(&body)),
@@ -624,15 +662,18 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::Assigned { app, who } => answer(|r| &r.assigned, with(&app, |p| data::assigned(p, who.as_ref()))?),
         Request::Follower { app, subject, from } => answer(|r| &r.follower, with(&app, |p| follows::follower(p.snapshot.follows, subject.as_deref(), "", &from))?),
         Request::OneMore { room, mine, all } => answer(|r| &r.one_more, follows::one_more(room, mine, all)),
-        Request::Asks { app, scope, node, answered, now } => answer(|r| &r.asks, with(&app, |p| conditions::next(p, &scope, node, &answered, now))?),
+        Request::Asks { app, scope, node, answered, now, within } => {
+            let more = if within.is_some() { with(&at(&app, within), |p| conditions::of_requests(p, &scope, now))? } else { BTreeSet::new() };
+            answer(|r| &r.asks, with(&app, |p| conditions::next_with(p, &scope, node, more, &answered, now))?)
+        }
         Request::Due { published } => answer(|r| &r.due, data::due(&published)),
         Request::Turns { app, due, now } => answer(|r| &r.turns, due.iter().map(|due| data::turn(&app, due, now)).collect()),
         Request::Conditional { app, now } => answer(|r| &r.conditional, with(&app, |p| conditions::scopes(p, now))?),
 
-        Request::Route { app, asked, asking, from, now } => answer(|r| &r.route, with(&app, |p| data::route(p, &app, &asked, &asking, from, now))?),
+        Request::Route { app, asked, asking, from, now, within } => answer(|r| &r.route, with(&at(&app, within), |p| data::route(p, &app, &asked, &asking, from, now))?),
         Request::Answer { out, served, changes } => answer(|r| &r.answer, data::answer(&out, &served, changes, "")),
         Request::Refusal { message, served } => answer(|r| &r.refusal, data::refusal(&message, &served)),
-        Request::Context { app, episode, request, who, now } => match with(&app, |p| context::step(p, &app, &episode, who.as_ref(), &request, now))? {
+        Request::Context { app, episode, request, who, now, within } => match with(&at(&app, within), |p| context::step(p, &app, &episode, who.as_ref(), &request, now))? {
             Ok(step) => answer(|r| &r.context, step),
             Err(message) => return fail("REFUSED", message),
         },

@@ -234,6 +234,88 @@ test("what is refused is a person's only where an earlier run may have got furth
   assert.match(it.begin("offline:s", "p").run, /^offline:s#0\./);
 });
 
+test("what is refused by another composition than it began in may be done already: nothing is undone until a person has looked, and whoever sent it hears so", async () => {
+  const moved = { within: 2, moved: true, served }, unsure = async (id, status = 409, told = moved, last = it.begin(id, "p").run) => [last, await it.ended(last, { ...said(), status }, [back(id, 0, "b")], { at: time.now, ...told })];
+  // Its first run was stopped, and said what it had promised. Of another nothing was heard.
+  for (const [id, sends] of [["once:m", sent], ["unnamed:m", sent], ["offline:m", null]]) {
+    const first = dies(id, sends, sends ? null : { generation: 1 }), silent = first;
+    await it.ended(it.begin(id, "p").run, null, [back(id, 0, "a")], { at: time.now, within: 1, served });
+    const [last, { stands, half }] = await unsure(id);
+    assert.deepEqual([stands.status, JSON.parse(stands.answer).error.code, half, count("undos")], [409, "HALF_DONE", "stays", 0], id);
+    // Whoever asks again hears the same.
+    assert.deepEqual([it.begin(id, "p").status, JSON.parse(it.begin(id, "p").answer).error.code], [409, "HALF_DONE"]);
+    // (What a node sent is a claim by index.ts.)
+    if (!sends) it.record({ ...made(id, "refused"), reason: "no" });
+    const claim = it.claims().at(-1);
+    assert.equal(claim.id, id);
+    if (sends) assert.match(claim.reason, /^it was answered with 409\. The application had been changed, and an earlier run of it did not get to its end.*nothing is undone before somebody has looked/);
+    // The one that was silent is heard of now. That waits as well.
+    await it.ended(silent, null, [back(id, 0, "a"), back(id, 0, "c")], { at: time.now, within: 1, served });
+    await passes(2 * HOUR);
+    await again();
+    assert.equal(count("undos"), 0);
+    undoes = () => {};
+    // Settled without a word of which it is to be, nothing happens, and it is said what would be undone.
+    const waiting = ["b", "a", "c"].map(() => ({ component: back(id, 0, "a").by, entrypoint: back(id, 0, "a").entrypoint }));
+    assert.deepEqual([claim.undoes.length, it.settle(id, "maya").not.undoes, it.settle(id, "maya").not.code, it.claims().at(-1).settledAt, count("undos")], [2, waiting, "SAY_HOW", null, 0]);
+    assert.equal(it.settle(id, "maya", "undo").settledBy, "maya");
+    // (Said once more, it is settled already.)
+    assert.deepEqual([it.settle(id, "grace", "undo").settledBy, it.claim(id).claim.undoes], ["maya", undefined]);
+    assert.deepEqual(kept.db.prepare("SELECT id FROM undos ORDER BY id").all().map((u) => u.id), ["a", "b", "c"].map((what) => `${id}~0~${what}.0`));
+    UNDONE(id);
+    assert.ok(last);
+  }
+  // Nor is it settled by itself where only the last of many is kept.
+  dies("after:m:1", sent);
+  await unsure("after:m:1");
+  it.slept("after:m:", "after:m:2");
+  it.settle("after:m:1", "maya", "undo");
+  assert.equal(count("undos"), 1);
+  UNDONE("after:m:1");
+  // Or they see that all of it was done: it stays, and so does what a run did that is heard of afterwards.
+  const quiet = dies("once:s", sent);
+  await unsure("once:s");
+  assert.equal(it.settle("once:s", "maya", "stands").settledBy, "maya");
+  await it.ended(quiet, null, [back("once:s", 0, "a")], { at: time.now, within: 1, served });
+  await passes(2 * HOUR);
+  assert.deepEqual([count("undos"), it.claims().some((one) => one.id === "once:s"), it.begin("once:s", "p").status], [0, false, 409]);
+  // Of any other claim that is not to be said: nothing of it waits.
+  it.record({ ...made("offline:z", "refused"), reason: "no" });
+  assert.deepEqual([it.settle("offline:z", "maya", "stands").not.code, it.claim("offline:z").claim.settledAt], ["NOTHING_TO_UNDO", null]);
+  assert.equal(it.settle("offline:z", "maya").settledBy, "maya");
+  // Somebody has it carried out again: it is undone first.
+  dies("offline:n", null, { generation: 1 });
+  await unsure("offline:n");
+  it.record(made("offline:n", "refused"), { url: "", headers: [], as: null });
+  assert.deepEqual([it.begin("offline:n", "p", null, null, null, true).state, count("undos")], ["running", 1]);
+  UNDONE("offline:n");
+  // (And nobody can be running the one that was never heard of.)
+  time.now += MINUTE;
+  assert.match(it.begin("offline:n", "p", null, { generation: 3 }, null, true).run, /^offline:n#1\./);
+  // As ever: nobody ran it before; it went well; it broke down for the last time; it was not let in; and by the composition it began in.
+  for (const [id, first, status, told, left] of [["once:1", false, 409, moved, 1], ["once:2", true, 201, moved, 0], ["once:3", true, 403, moved, 1], ["once:4", true, 409, { within: 1, served }, 1]]) {
+    if (first) dies(id, sent);
+    const [, { stands }] = await unsure(id, status, told, it.begin(id, "p", sent).run);
+    assert.deepEqual([stands, count("undos")], ["this", left], id);
+    UNDONE(id);
+  }
+});
+
+test("each run of an attempt is told what was published when that began", async () => {
+  const begins = (id, sends, ran) => { const { run, within } = it.begin(id, "p", sends, ran); time.now += 1_100; return [run, within]; };
+  assert.equal(begins("once:w", sent)[1], 1);
+  // Whoever sends it again, or finishes it, says what is published now.
+  assert.equal(begins("once:w", { ...sent, generation: 2 })[1], 1);
+  const [run, within] = begins("once:w", null, { generation: 3 });
+  assert.equal(within, 1);
+  assert.equal(it.over(run), "this");
+  UNDONE("once:w");
+  time.now += MINUTE;
+  assert.equal(begins("once:w", { ...sent, generation: 4 })[1], 4);
+  // What a node made hours ago, and sends now, begins here now.
+  assert.equal(begins("offline:w", null, { generation: 9 })[1], 9);
+});
+
 test("what waits until somebody signs in, and is settled instead, is undone", async () => {
   const first = dies("offline:u", null, { generation: 1 });
   assert.equal(it.over(it.begin("offline:u", "p").run, [], "held"), "next");

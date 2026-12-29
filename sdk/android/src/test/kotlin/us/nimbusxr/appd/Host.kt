@@ -51,6 +51,7 @@ internal class Host : Wire {
         data object Again : Fault
         data object Offline : Fault
         data object Broken : Fault
+        data object Unknown : Fault
     }
 
     // What is in the book, and what was asked for.
@@ -186,6 +187,7 @@ internal class Host : Wire {
         is Fault.Stranger -> Reply(fault.status, mapOf("retry-after" to "1").toHeaders(), JsonNull)
         Fault.Again -> reply(503, error("In a moment", "code" to "ASK_AGAIN"), "retry-after" to "$moment")
         Fault.Offline -> reply(503, error("This needs a connection", "code" to "OFFLINE"))
+        Fault.Unknown -> reply(409, error("How far it got is not known", "code" to "HALF_DONE"))
         Fault.Broken -> reply(502, error("It broke down", "code" to "COMPONENT_ERROR"))
         Fault.SilentOnceDone, null -> null
     }

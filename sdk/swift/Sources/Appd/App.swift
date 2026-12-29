@@ -597,7 +597,7 @@ public final class AppdApp {
     private func came(_ press: Press, _ answer: Answer, _ request: URLRequest?, of talk: Talk, on: Screen?, _ read: Int, seen: Bool = false) {
         let action = press.action
         talk.over(press)
-        if let key = press.key { talk.keys.over(key, kept: answer.kept) }
+        if let key = press.key { talk.keys.over(key, kept: answer.kept || answer.answer.isUnknown) }
         if answer.kept {
             keep(press, answer, request, press.key, of: talk)
             if let on { if answer.then.isNull { on.load() } else { on.take(answer.then, read, by: talk, alone: answer.alone) } }
@@ -663,7 +663,8 @@ public final class AppdApp {
             let came = if let changes { await changes.settled(id, action) } else { await ask(request, again: action, of: talk) }
             decided.keep(came)
             guard talk === self.talk else { return }
-            if let key { talk.keys.over(key) }
+            // (Where only that is said of it that nobody knows how far it got, it is still this change.)
+            if let key { if case .unreachable(said: .some) = came {} else { talk.keys.over(key) } }
             press.doing.decided(press.number, came, at: clock, shown: press.screen.shown)
             guard press.screen.shown else { return }
             tell(came)

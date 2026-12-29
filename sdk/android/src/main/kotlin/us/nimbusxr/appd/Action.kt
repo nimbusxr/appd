@@ -120,7 +120,10 @@ sealed interface Outcome {
     /** This device has written it down, and sends it as soon as there is a connection. */
     data class Kept(override val change: Change) : Outcome
 
-    /** Nobody answered: nobody knows whether it was done. Pressed again it is still that one change, never a second one. */
+    /**
+     * Nobody answered: nobody knows whether it was done. Or appd says so itself, in `said`, where whatever did it died over it and a person
+     * has to look. Pressed again it is still that one change, never a second one.
+     */
     data class Unreachable(override val said: String? = null) : Outcome
 
     // Without asking which it is.
@@ -175,10 +178,14 @@ internal class Press(val action: JsonElement, val body: JsonElement?, val doing:
     }
 }
 
+/** It was begun, and nobody knows how far it got: that is no refusal, and a second change beside it may do all of it twice. */
+internal val JsonElement.isUnknown get() = this["error"]["code"].text == "HALF_DONE"
+
 /** What an action's answer comes to. */
 internal fun outcome(action: JsonElement, status: Int, answer: JsonElement, change: Change? = null): Outcome {
     val some = { text: String -> text.ifEmpty { null } }; val error = answer["error"]
     if (status !in 200..299) {
+        if (answer.isUnknown) return Outcome.Unreachable(some(error["message"].text))
         // Two parts that one input filled: what is said of the first of them.
         val fields = (error["fields"] as? JsonObject).orEmpty().toSortedMap().entries.groupBy({ action["body"].input(it.key) }, { it.value.text }).mapValues { it.value.first() }
         return Outcome.Refused(some(error["message"].text), some(error["why"].text), fields, status)

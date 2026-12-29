@@ -22,7 +22,7 @@
 import { browser } from "./browser.ts";
 import type { Device } from "./device.ts";
 import { looks } from "./looks.ts";
-import { filled, inputs, Presses, told, type Change, type Outcome, type Said } from "./press.ts";
+import { filled, inputs, Presses, told, unknown, type Change, type Outcome, type Said } from "./press.ts";
 import { kept, Screen, type Release } from "./screen.ts";
 import { Hands, handed, type Sign } from "./signed.ts";
 
@@ -338,13 +338,13 @@ export class App {
     }
     return noted ? this.unanswer(all) : undefined;
   }
-  /** These have their answers. One that a device kept and has not done yet (202), asked for again, is still that change; and what was asked
+  /** These have their answers. One that a device kept and has not done yet (202), or of which nobody knows how far it got, asked for again, is still that change; and what was asked
    *  for before one of them, at the same path, is over either way. */
   private told(sends: Sends[], answers: Answered[]): void {
     const all = this.unanswered();
     let less = false;
-    answers.forEach(({ away, status }, n) => {
-      const { path, key, lasts } = sends[n]!, had = all.get(path) ?? [], i = lasts && !away ? had.findIndex((one) => one.key === key) : -1, left = had.slice(status === 202 ? i : i + 1);
+    answers.forEach(({ away, status, answer }, n) => {
+      const { path, key, lasts } = sends[n]!, had = all.get(path) ?? [], i = lasts && !away ? had.findIndex((one) => one.key === key) : -1, left = had.slice(status === 202 || unknown(answer) ? i : i + 1);
       if (i < 0 || left.length === had.length) return;
       less = true; if (left.length) all.set(path, left); else all.delete(path);
     });
@@ -431,6 +431,7 @@ export class App {
         if (session !== this.session) continue;
         if (said && !it && said.status < 500) return { what: "unreachable" };
         if (it?.state === "applied" || it?.state === "settled") return { what: "done", answer: it.answer };
+        if (it?.state === "refused" && unknown(it.answer)) return { what: "unreachable", said: it.answer.error.message };
         if (it?.state === "refused") return { what: "refused", said: it.reason ?? undefined, why: it.answer?.error?.why, status: it.status, fields: inputs(it.answer, body) };
         await new Promise((over) => setTimeout(over, wait));
       }

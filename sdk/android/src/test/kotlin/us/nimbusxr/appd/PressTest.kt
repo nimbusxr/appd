@@ -109,6 +109,18 @@ class PressTest {
         assertNotEquals(phone.host.changes[0].key, phone.host.changes[1].key)
     }
 
+    @Test fun `whatever did it died over it, and nobody knows how far it got, which is said, and no refusal, and it is not sent again by itself`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows(); val said = "How far it got is not known"
+        phone.host.faults = listOf(Fault.Unknown)
+        assertEquals(Outcome.Unreachable(said), home.action(sign).press(ada).await())
+        assertTrue(home.action(sign).outcome == Outcome.Unreachable(said) && !home.action(sign).underway)
+        val notice = phone.app.view.value.notice; assertEquals(listOf(Notice.What.Unreachable, said), listOf(notice?.what, notice?.said))
+        delay(100)
+        assertEquals(1, phone.host.changes.size)
+        assertTrue("pressed again it is that change", home.action(sign).press(ada).await().isDone)
+        assertEquals(phone.host.changes[0].key, phone.host.changes[1].key)
+    }
+
     @Test fun `a component that breaks down has answered, and pressed again it is another change`() = onMain {
         val phone = Phone(this); val (home) = phone.shows()
         phone.host.faults = listOf(Fault.Broken)

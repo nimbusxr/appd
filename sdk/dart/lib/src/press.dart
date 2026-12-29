@@ -24,7 +24,11 @@ final class Done extends Outcome { const Done(this.answer, {super.said, this.go,
 final class Refused extends Outcome { const Refused(this.status, {super.said, this.why, this.fields = const {}}); final int status; @override final String? why; @override final Map<String, String> fields; }
 /// This device has it, and sends it when there is a connection. What becomes of it [change] says.
 final class Kept extends Outcome { const Kept(this.change); @override final Change change; }
-/// Nobody answered, and nobody knows whether it is done. Pressed again, it is still that one change. (What only looks is this too when the
+/// It was begun, and nobody knows how far it got: that is no refusal, and a second change beside it may do all of it twice.
+bool isUnknown(Json answer) => answer['error']['code'].text == 'HALF_DONE';
+
+/// Nobody answered, and nobody knows whether it is done; or appd says so itself, in `said`, where whatever did it died over it and a person has to
+/// look. Pressed again, it is still that one change. (What only looks is this too when the
 /// person has left the screen: nobody waits for it any more.)
 final class Unreachable extends Outcome { const Unreachable({super.said}); }
 
@@ -301,11 +305,12 @@ class Presses {
     final answer = r.answer, pending = r.pending, error = answer['error'];
     final outcome = r.ok
       ? Done(answer, said: action['done'].isNull ? null : told(action['done'].text, answer), go: action['go'].isNull ? null : _app.to(action['go'].place ?? _app.home, answer), change: pending == null ? null : _app.agreed(pending, action['body']))
+      : isUnknown(answer) ? Unreachable(said: error['message'].word)
       : Refused(r.status, said: error['message'].word, why: error['why'].word, fields: inputs(answer, action['body']));
     // (Nothing is known of the buttons for whoever comes now, but of the one that let them in.)
     if (r.ok && !action['session'].isNull) { final name = action['session'].text; await _app.signed(name.isEmpty ? '' : answer[name].text); _known[of.key] = of; }
     // What went well without a word of its own is no longer refused, or out of reach.
-    if (!r.ok || outcome.said != null) { _app.tell(r.ok ? Told.done : Told.refused, outcome.said); } else if (!only) { _app.hush({Told.refused, Told.unreachable}); }
+    if (!r.ok || outcome.said != null) { _app.tell(r.ok ? Told.done : outcome is Unreachable ? Told.unreachable : Told.refused, outcome.said); } else if (!only) { _app.hush({Told.refused, Told.unreachable}); }
     if (of.last == one) of.outcome = outcome;
     _look(of);
     // (The screen that comes with it shows it, and whatever had been answered before it was sent.)

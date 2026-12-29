@@ -84,7 +84,8 @@ public enum Outcome: Equatable, Sendable {
     case refused(Refused)
     /// This device has written it down, and sends it as soon as there is a connection.
     case kept(Change)
-    /// Nobody answered: nobody knows whether it was done. Pressed again it is still that one change, never a second one.
+    /// Nobody answered: nobody knows whether it was done. Or appd says so itself, in `said`, where whatever did it died over it and a person
+    /// has to look. Pressed again it is still that one change, never a second one.
     case unreachable(said: String?)
 
     public struct Done: Equatable, Sendable {
@@ -328,11 +329,17 @@ extension JSON {
     }
 }
 
+extension JSON {
+    /// It was begun, and nobody knows how far it got: that is no refusal, and a second change beside it may do all of it twice.
+    var isUnknown: Bool { self["error"]["code"].text == "HALF_DONE" }
+}
+
 extension Outcome {
     /// What an action's answer comes to.
     static func of(_ action: JSON, status: Int, answer: JSON, change: Change? = nil) -> Self {
         let some = { (text: String) in text.isEmpty ? nil : text }
         guard (200..<300).contains(status) else {
+            if answer.isUnknown { return .unreachable(said: some(answer["error"]["message"].text)) }
             var fields: [String: String] = [:]
             if case .object(let wrong) = answer["error"]["fields"] {
                 // Two parts that one input filled: what is said of the first of them.

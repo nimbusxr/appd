@@ -103,7 +103,7 @@ export async function undo(env: Env, ctx: Pick<ExecutionContext, "waitUntil">, u
     // Whichever version of the component is there by now.
     const there = Object.values(now.episodes).filter((e) => e!.entry === u.by).sort((a, b) => b!.seq - a!.seq)[0];
     if (!there) throw new Error(`${u.by} is no longer installed`);
-    await call(env, ctx, u.app, episodeOf(u.app, there.key), u.entrypoint, u.method, u.args, { ...u.who, replay: run, undoes: u.undoes });
+    await call(env, ctx, u.app, episodeOf(u.app, there.key), u.entrypoint, u.method, u.args, { ...ask({ op: "assigned", app: u.app, who: u.who }), replay: run, undoes: u.undoes });
     await changesOf(env, u.app, u.id).undone(u.id);
   } finally { running.delete(run); }
 }

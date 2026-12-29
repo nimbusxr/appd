@@ -21,13 +21,13 @@ import type { Answer, Asking, Closed, Opened, Presenter, Ran, SteerAsked } from 
 import { away, nap, why } from "./again.ts";
 import type { Why } from "./again.ts";
 import { says } from "./logs.ts";
-import { allChanges, changesOf, COLLECTING, ledgerOf, looks, newFollow, newWatch, note, originKey, published, reading, ready, registry, remembered, running, stopped, supervisor, watchOf, within } from "./runtime.ts";
+import { allChanges, changesOf, COLLECTING, goesBy, ledgerOf, looks, moved, newFollow, newWatch, note, originKey, published, reading, ready, registry, remembered, running, stopped, supervisor, watchOf, within } from "./runtime.ts";
 import type { Env, Handing } from "./runtime.ts";
 import { answer, became, json, misdirected, moving, notAStep, pack, packing, parted, sentBefore, shown, unfinished, UNTOLD, written } from "./answers.ts";
 import { beginsAfter, piece, shared } from "./builds.ts";
 import { DEVICE, deviceIn, deviceOf, fleetOf, holdsOf, onDevice } from "./conditions.ts";
 import { edge, VOUCH, vouched } from "./edge.ts";
-import { added, halfKnown, TIMED, TRIED_MS, UNNAMED } from "./changes.ts";
+import { added, halfKnown, stays, TIMED, TRIED_MS, UNNAMED } from "./changes.ts";
 import type { Brought, Replayed, Said, Sent, Tally } from "./changes.ts";
 import type { Contacts } from "./ledger.ts";
 import { owed, undo } from "./outside.ts";
@@ -201,12 +201,12 @@ class Untold extends Error {
 }
 const untold = (e: unknown): Asking => { if (e instanceof Untold) return e.asking; throw e; };
 /** The same, and which of the application's conditions hold for them, on the device they ask from
- *  (conditions.ts). An assistant asks as the person who let it in, and is not handed their session. */
-async function subjectOf(request: Request, env: Env, ctx: ExecutionContext, app: string, scope: string, as?: As): Promise<Asking> {
+ *  (conditions.ts). An assistant asks as the person who let it in, and is not handed their session. `within`: as in `holdsOf`. */
+async function subjectOf(request: Request, env: Env, ctx: ExecutionContext, app: string, scope: string, as?: As, within?: number): Promise<Asking> {
   const signed = await signedIn(request, env, ctx, app, scope), who = as ? { ...signed, subject: as.subject } : signed;
   if (who.refused) return who;
   const token = tokenOf(request);
-  const holds = await holdsOf(env, ctx, app, scope, { session: token && !isAssistantToken(token) ? token : null, subject: who.subject, device: deviceIn(request) });
+  const holds = await holdsOf(env, ctx, app, scope, { session: token && !isAssistantToken(token) ? token : null, subject: who.subject, device: deviceIn(request) }, false, within);
   return holds.length ? { ...who, holds } : who;
 }
 /** Whoever made a claim, where that is carried out again (`Finisher.again`): the request comes with no session, and is theirs. */
@@ -359,7 +359,7 @@ const EVERY = "/_every/", AFTER = "/_after/";
 /** One run of such a request. `at`: when it was made. `promised`: an enrolled node waits to hear
  *  which of the numbers it promised were used. `since`: when somebody began to wait for it, which
  *  is before this run where another died; none: nobody waits. `kept`: should nobody ask again, it is finished from here. */
-async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, id: string, { run, base, given, first, carried }: { run: string; first: number | null } & Handing, at: number, promised: boolean, since: number | null, made: Opened | null = null, kept = true): Promise<Response> {
+async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, id: string, { run, base, given, first, carried, within }: { run: string; first: number | null } & Handing, at: number, promised: boolean, since: number | null, made: Opened | null = null, kept = true): Promise<Response> {
   const changes = changesOf(env, app, id), from = Date.now();
   running.set(run, { handing: { base, given }, heard: from, counts: new Map(), arms: made?.arms });
   note({ run, place: env.PLACE });
@@ -367,7 +367,7 @@ async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: U
   try {
     const presented = await presentedOf(request, env, app, at, id);
     if (presented.refused) { closed = true; await changes.over(run); return new Response(notPresented(presented.refused), { status: 403, headers: { "content-type": "application/json" } }); }
-    const response = await serve(request, env, ctx, url, app, scope, path, { replay: run, carried: carried ?? [], followed: made?.followed, presented: presented.presenter, away: !!made });
+    const response = await serve(request, env, ctx, url, app, scope, path, { replay: run, within, carried: carried ?? [], followed: made?.followed, presented: presented.presenter, away: !!made });
     if (unfinished(response)) return response;
     const answer = await response.text(), headers = Object.fromEntries(response.headers), again = running.get(run)?.again;
     if (again !== undefined) headers[AGAIN] = String(again);
@@ -407,7 +407,7 @@ async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: U
   }
 }
 /** What is counted of a run, and what happened in it, to be kept with the news that it is over. */
-const tallyOf = (app: string, run: string, at: number): Tally => { const mine = running.get(run); return { at, within: mine?.varies ? undefined : mine?.within, line: mine?.line, served: mine?.served, said: mine?.said, events: mine?.events && { app, all: mine.events } }; };
+const tallyOf = (app: string, run: string, at: number): Tally => { const mine = running.get(run); return { at, within: mine?.varies ? undefined : mine?.within, moved: mine?.moved, line: mine?.line, served: mine?.served, said: mine?.said, events: mine?.events && { app, all: mine.events } }; };
 const servedBy = (run: string): Served => { const mine = running.get(run); return { counted: mine?.served, address: mine?.address }; };
 /** For less than this after it began, a run is the only one there is (framework/core/src/once.rs leaves
  *  it alone for longer). */
@@ -587,7 +587,7 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
       running.set(known.run, { handing: { base: known.base, given: known.given }, heard: Date.now(), counts: new Map(), arms: opened.arms ?? undefined });
       try {
         // (Of one that is carried out again nothing comes later: what the node ran after it was dropped when it was refused.)
-        const response = await serve(new Request(request.url, { method: request.method, headers, body: body || undefined }), env, ctx, url, app, scope, path, { replay: known.run, carried: opened.carried, followed: again ? [] : opened.followed, presented: presented.presenter, away: true, as });
+        const response = await serve(new Request(request.url, { method: request.method, headers, body: body || undefined }), env, ctx, url, app, scope, path, { replay: known.run, within: known.within, carried: opened.carried, followed: again ? [] : opened.followed, presented: presented.presenter, away: true, as });
         if (unfinished(response)) return response;
         served = servedBy(known.run);
         said = { status: response.status, answer: await response.text(), headers: Object.fromEntries(response.headers) };
@@ -601,7 +601,7 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
         if (!stands || (stands === "next" && end.state !== "held")) return moving();
         if (stands === "this") await undoAll(env, ctx, back);
         else if (stands !== "next") end = closed(said = stands);
-        if (half || stands === "next") end = { ...end, reason: halfKnown(end.reason) };
+        if (half || stands === "next") end = { ...end, reason: half === "stays" ? stays(end.reason) : halfKnown(end.reason) };
       } finally {
         const promises = over ? [] : owed(app, known.run), tally = tallyOf(app, known.run, madeAt);
         stopped.delete(known.run);
@@ -644,8 +644,8 @@ const WHOLE_MS = 45_000;
 
 /** One request through the composition: the core says what serves it, this runs that, and
  *  the core says what the answer looks like. `served`: is told which component served it. */
-async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, entered: { replay: string | null; carried: string[]; followed?: string[]; presented: Presenter | null; away: boolean; as?: As } | null = null, served: Served = {}): Promise<Response> {
-  const { generation } = await published(env, app, !entered?.replay);
+async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, entered: { replay: string | null; within?: number | null; carried: string[]; followed?: string[]; presented: Presenter | null; away: boolean; as?: As } | null = null, served: Served = {}): Promise<Response> {
+  const now = await published(env, app, !entered?.replay), old = entered?.replay ? await goesBy(env, app, entered.within, now) : null, { generation } = old ?? now;
   // Made here, now, for someone whose device showed who they are: checked the same way.
   if (!entered) {
     const presented = await presentedOf(request, env, app, Date.now(), `direct:${crypto.randomUUID()}`);
@@ -658,11 +658,11 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL
   // A read may be for a watch: then every entity it reads is noted, and the watcher hears
   // when one of them is written.
   const watch = look && request.method !== "HEAD" ? request.headers.get("x-watch") : null;
-  const asking = heldTo(request, await subjectOf(request, env, ctx, app, scope, entered.as).catch(untold));
+  const asking = heldTo(request, await subjectOf(request, env, ctx, app, scope, entered.as, old?.generation).catch(untold));
   const body = means(request).carries ? await request.text() : "";
   // (A slash at its end changes nothing but where a page finds its files.)
   const address = path !== "/" && url.pathname.endsWith("/") ? `${path}/` : path;
-  const routed = ask({ op: "route", app, asked: { method: request.method, scope, path: address, query: url.search.slice(1), body, accept: request.headers.get("accept") ?? undefined, contentType: request.headers.get("content-type") ?? undefined, follows: request.headers.get(FOLLOWS) ?? undefined }, asking, from: { watch, replay, look: look ?? undefined, carried, followed, presented: entered.presented ?? undefined, away: entered.away }, now: Date.now() });
+  const routed = ask({ op: "route", app, asked: { method: request.method, scope, path: address, query: url.search.slice(1), body, accept: request.headers.get("accept") ?? undefined, contentType: request.headers.get("content-type") ?? undefined, follows: request.headers.get(FOLLOWS) ?? undefined }, asking, from: { watch, replay, look: look ?? undefined, carried, followed, presented: entered.presented ?? undefined, away: entered.away }, now: Date.now(), within: old?.generation });
   if (routed.do === "respond") return send(routed.answer);
   if (routed.do === "page") {
     const head = request.method === "GET" ? headOf(env, ctx, request, url, app, scope, path) : Promise.resolve(null);
@@ -684,9 +684,10 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL
   };
   const mine = replay ? running.get(replay) : undefined;
   if (mine) Object.assign(mine, { served: { ...routed.counted, arms: { ...routed.counted.arms, ...mine.arms } }, address: routed.address, within: generation });
+  if (replay && entered.within != null && entered.within !== generation) moved(replay);
   if (replay) begins(env, (p) => ctx.waitUntil(p), replay, `${app}|${routed.episode}|${routed.entrypoint}`, routed.who);
   try {
-    const said = await called(env, ctx, app, episodeOf(app, routed.episode), routed.entrypoint, "fetch", routed.args, routed.who);
+    const said = await called(env, ctx, app, episodeOf(app, routed.episode, old ?? undefined), routed.entrypoint, "fetch", routed.args, routed.who);
     const was = cut();
     if (was) return moving(was);
     return sends(env, said, routed.served, !!replay);

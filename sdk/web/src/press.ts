@@ -18,7 +18,8 @@ export type Outcome = { said?: string } & (
   | { what: "refused"; status: number; why?: string; fields: Record<string, string | undefined>; answer?: undefined; go?: undefined; change?: undefined }
   /** This device has it, and sends it when there is a connection. What becomes of it `change` says. */
   | { what: "kept"; change: Change; answer?: undefined; why?: undefined; fields?: undefined; go?: undefined; status?: undefined }
-  /** Nobody answered, and nobody knows whether it is done. Pressed again, it is still that one change. (What only looks is this too
+  /** Nobody answered, and nobody knows whether it is done; or appd says so itself, in `said`, where whatever did it died over it and a person has to
+   *  look. Pressed again, it is still that one change. (What only looks is this too
    *  when the person has left the screen: nobody waits for it any more.) */
   | { what: "unreachable"; answer?: undefined; why?: undefined; fields?: undefined; go?: undefined; change?: undefined; status?: undefined });
 
@@ -108,6 +109,9 @@ export const inputs = (answer: any, body: unknown): Record<string, string> => Ob
 /** One press. `who` pressed it. `sent`: its body, as it is sent. `gives`: how it is given up, where it only looks. `goes`: the request that
  *  it is in, and `send` what it is there; `alone`: it goes in one of its own. */
 interface One { of: Known; who: number; panel: Panel; action: Said; body: any; sent: string; outcome: Promise<Outcome>; gives?: AbortController; goes?: Goes; send?: Sends; alone?: boolean }
+/** It was begun, and nobody knows how far it got: that is no refusal, and a second change beside it may do all of it twice. @internal */
+export const unknown = (answer: any): boolean => answer?.error?.code === "HALF_DONE";
+
 /** A request with what was pressed, one or several. `by`: when it was sent. `answers`: one for each, null where nobody answered; what has none
  *  was not begun. */
 interface Goes { all: One[]; by: number; answers: Promise<(Answered | null)[]> }
@@ -291,6 +295,7 @@ export class Presses {
     }
     const { answer, ok, status, pending } = r, outcome: Outcome = ok
       ? { what: "done", said: action.done && told(action.done, answer), answer, go: action.go ? app.to(action.go, answer) : undefined, change: pending ? app.agreed(pending, action.body) : undefined }
+      : unknown(answer) ? { what: "unreachable", said: answer.error.message }
       : { what: "refused", said: answer?.error?.message, why: answer?.error?.why, status, fields: inputs(answer, action.body) };
     // (Nothing is known of the buttons for whoever comes now, but of the one that let them in.)
     if (ok && action.session !== undefined) { await app.signed(action.session ? answer?.[action.session] : ""); this.known.set(of.key, of); }

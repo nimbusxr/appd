@@ -6,9 +6,9 @@ import SHIM from "./shim.js.txt";
 import LIMITS from "../../edge/src/inside/limits.js" with { type: "text" };
 import { tooMuch } from "./answers.ts";
 import { codeOf, shared } from "./builds.ts";
-import { ask, show } from "./core.ts";
+import { ask, before, forget, show, showBefore } from "./core.ts";
 import type { Counted, EpisodeView, Event, Published, Who } from "./core.gen.ts";
-import { away, nap } from "./again.ts";
+import { away, nap, unknown } from "./again.ts";
 import type { Why } from "./again.ts";
 import type { Ahead } from "./ahead.ts";
 import { Answers } from "./promised.ts";
@@ -113,8 +113,8 @@ export const looks = new Map<string, Why | null>();
 
 /** What was kept of a request when it was begun, for every run of it to be handed the same: the
  *  time it was made, and a seed for its ids. `given`: what it was given where it ran before. `carried`: that was a node
- *  enrolled for these scopes (framework/core/src/data.rs, `Who`). */
-export interface Handing { base: { at: number; seed: string }; given: Record<"now" | "uuid", Record<string, unknown[]>>; carried?: string[] }
+ *  enrolled for these scopes (framework/core/src/data.rs, `Who`). `within`: what was published when its attempt began (`goesBy`). */
+export interface Handing { base: { at: number; seed: string }; given: Record<"now" | "uuid", Record<string, unknown[]>>; carried?: string[]; within?: number | null }
 /** The nth of them, for `by`. Nothing has to be asked or kept for it. */
 export const nth = ({ base, given }: Handing, kind: "now" | "uuid", by: string, n: number): unknown =>
   given[kind][by]?.[n] ?? (kind === "now" ? base.at : ask({ op: "promisedId", seed: base.seed, at: base.at, by, n }));
@@ -126,9 +126,9 @@ export const SILENT_MS = 8_000 + 800 + 5_000 + 4_000;
  *  components counted in it, `events`: what they said happened, `served`: which of them serves it, `address`: where, and `arms`: which versions it was
  *  given, where it ran at a node before (framework/core/src/counts.rs). `again`: in how many seconds it wants to be followed by
  *  another run (framework/core/src/after.rs). `heard`: when it was last known where the change is kept that this run goes on.
- *  `within`: the composition it runs in. `varies`: it was told something outside that another run may be told
+ *  `within`: the composition it runs in. `moved`: not that of its attempt, or not all of it. `varies`: it was told something outside that another run may be told
  *  otherwise. `line`: it was connected to a system of which appd cannot say that anything is done there once (ADR 115). */
-export const running = new Map<string, { handing: Handing; heard?: number; within?: number; varies?: true; line?: true; counts: Map<string, number>; again?: number; said?: { name: string; amount: number; counted: Counted }[]; events?: Event[]; served?: Counted; address?: string; arms?: Counted["arms"]; undo?: { by: string; entrypoint: string; method: string; args: unknown; who: Who }[]; ahead?: Ahead }>();
+export const running = new Map<string, { handing: Handing; heard?: number; within?: number; moved?: true; varies?: true; line?: true; counts: Map<string, number>; again?: number; said?: { name: string; amount: number; counted: Counted }[]; events?: Event[]; served?: Counted; address?: string; arms?: Counted["arms"]; undo?: { by: string; entrypoint: string; method: string; args: unknown; who: Who }[]; ahead?: Ahead }>();
 
 /** What components said to whoever only looked, and what they were told before they did (remembered.ts). Each thread
  *  keeps what it heard itself. */
@@ -313,6 +313,40 @@ export const published = (env: Env, app: string, alone = false): Promise<Publish
     // What somebody waits for now is loaded first.
     waitUntil(nap(REST_MS).then(() => loadAhead(env, allRuns(value))));
   });
+
+/** What was published before, by its name, as far as somebody here asked for it. `now`: what was published when they did. */
+const earlier = new Map<string, { now: number; until: number; old: Promise<Published | null> }>();
+/** What a change goes by that began when `within` was published, now that this is: that, for a minute after another took its place, so that
+ *  each run of it does what the first did (ADR 149). Null: this. Each thread asks for it once after each release. */
+export async function goesBy(env: Env, app: string, within: number | null | undefined, { generation }: Published): Promise<Published | null> {
+  if (within == null || within < 1 || within >= generation) return null;
+  const name = before(app, within), asked = Date.now();
+  let had = earlier.get(name);
+  if (!had || had.now < generation) {
+    for (const [gone, { until }] of earlier) if (until <= asked) { earlier.delete(gone); forget(gone); }
+    const mine = had = { now: generation, until: Infinity, old: Promise.resolve<Published | null>(null) };
+    earlier.set(name, mine);
+    mine.old = (async () => {
+      try {
+        const said = await supervisor(env, app).before(within);
+        mine.until = asked + (said?.holds ?? FINISHING_MS);
+        return said && showBefore(app, said.old);
+      } catch (e) {
+        // (One that runs in an older appd keeps nothing of it, and nobody goes by it until the next release.)
+        if (!unknown(e)) { if (earlier.get(name) === mine) earlier.delete(name); throw e; }
+        mine.until = asked + FINISHING_MS;
+        return null;
+      }
+    })();
+  }
+  const old = await had.old;
+  return Date.now() < had.until ? old : null;
+}
+/** This run goes by another composition than its attempt began in: what it is refused for may not have been so for the one before it. */
+export function moved(run: string): void { const mine = running.get(run); if (mine) mine.moved = true; }
+/** For how long after another composition took the place of one the changes go by it that had begun: as long as whoever sent one asks again what
+ *  became of it (`patience` in the SDKs for apps). Who cannot be reached asks no longer, and until then the clock has finished what they left. */
+export const FINISHING_MS = 60_000;
 
 /** What was written here in the last moment, by application. */
 const written = new Map<string, Map<string, Seen>>();

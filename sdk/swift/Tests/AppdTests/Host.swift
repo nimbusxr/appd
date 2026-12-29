@@ -9,7 +9,7 @@ import Foundation
         /// What whoever asks says that they have.
         var has: [String] { URLComponents(string: path)?.queryItems?.first { $0.name == "have" }?.value?.split(separator: "|").map(String.init) ?? [] }
     }
-    enum Fault { case silent, silentOnceDone, cut, stranger(Int), again, offline, broken }
+    enum Fault { case silent, silentOnceDone, cut, stranger(Int), again, offline, broken, unknown }
     /// What was asked for together, each time: what each of these was, as if it had come by itself, and what came with all of them. An
     /// older host knows nothing of it. And how many of them are done before it says how far it is.
     private(set) var lists: [(all: [Asked], then: String?)] = []
@@ -136,6 +136,7 @@ import Foundation
         case .stranger(let status): return ("<h1>Back soon</h1>", HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["retry-after": "1"])!)
         case .again: return reply(503, ["error": ["code": "ASK_AGAIN", "message": "In a moment"]], ["retry-after": "\(moment)"], request)
         case .offline: return reply(503, ["error": ["code": "OFFLINE", "message": "This needs a connection"]], [:], request)
+        case .unknown: return reply(409, ["error": ["code": "HALF_DONE", "message": "How far it got is not known"]], [:], request)
         case .broken: return reply(502, ["error": ["code": "COMPONENT_ERROR", "message": "It broke down"]], [:], request)
         case .silentOnceDone, nil: return nil
         }

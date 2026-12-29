@@ -176,5 +176,6 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 146 | [What people build with is named after nimbusxr, and comes from where its tools look](0146-what-people-build-with-is-named-after-nimbusxr-and-comes-from-where-its-tools-look.md) | accepted |
 | 147 | [What is asked together is made of questions an older appd knows](0147-what-is-asked-together-is-made-of-questions-an-older-appd-knows.md) | accepted |
 | 148 | [A component that was given more steps lets others go first while it computes](0148-a-component-that-was-given-more-lets-others-go-first.md) | accepted, supersedes a part of 89 |
+| 149 | [A change goes by the composition it began in, for a minute](0149-a-change-goes-by-the-composition-it-began-in.md) | accepted, adds to 134 |
 | 151 | [A node tells the origin many changes in one request, and an origin that is slow is told as well](0151-a-node-tells-many-changes-at-once-and-a-slow-origin-too.md) | accepted, changes 50 and 51 |
 | 152 | [The composition says how a system is told a password](0152-the-composition-says-how-a-system-is-told-a-password.md) | accepted, supersedes a part of 121 |

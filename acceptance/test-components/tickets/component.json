@@ -1,0 +1,11 @@
+{
+  "name": "tickets",
+  "version": "1.0.0",
+  "entities": { "ticket": { "schema": 1 }, "board": { "schema": 1 } },
+  "sequences": { "tickets": {} },
+  "routes": [
+    { "method": "POST", "path": "/tickets", "entrypoint": "Give" },
+    { "method": "GET", "path": "/tickets/:id", "entrypoint": "Look" },
+    { "method": "GET", "path": "/board", "entrypoint": "Board" }
+  ]
+}

@@ -552,7 +552,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     private fun came(press: Press, answer: Answer, request: Request?, talk: Talk, on: Screen?, read: Int, seen: Boolean = false) {
         val action = press.action; val key = press.key.orEmpty(); val changes = changes
         talk.over(press)
-        talk.keys.over(key, answer.kept)
+        talk.keys.over(key, answer.kept || answer.answer.isUnknown)
         if (answer.kept) {
             keep(press, answer, request, key, talk)
             if (on != null) { if (answer.then.isNull) on.load() else on.take(answer.then, read, talk, answer.alone) }
@@ -601,7 +601,8 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
             // A node on another machine says what it keeps to nobody: there the same is asked for again, which does nothing twice.
             val came = changes?.settled(id, action) ?: ask(request, action, talk)
             if (talk === this@AppdApp.talk) {
-                talk.keys.over(key)
+                // (Where only that is said of it that nobody knows how far it got, it is still this change.)
+                if ((came as? Outcome.Unreachable)?.said == null) talk.keys.over(key)
                 press.doing.decided(press.number, came, clock, press.screen.stays)
                 if (press.screen.stays) {
                     tell(came)

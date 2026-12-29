@@ -59,6 +59,7 @@ These are programs that somebody lets in to act for them, over MCP.
 
 - **Signing in.** appd has no accounts. You write the component that says who somebody is, or take one from an example. An application without one believes the header `x-subject`, whoever sends it. Nothing slows down whoever tries one password after another.
 - **Who may use what.** Put a condition (`when`) on each component that is not for everybody. appd checks what you say, and does not notice what you forgot.
+- **What you take away at once.** A release ends nothing that is under way: what you change in a configuration, or take out, goes on for up to 60 seconds in changes that had begun. If you cannot wait, have a condition say no: within three seconds nothing begins any more, and nothing is taken up again.
 - **Nothing changes on a `GET` or a `QUERY`.** appd does not check that yours keep to it.
 - **Secrets are named, not written down.** Set them with `appd secret` and name them in the configuration. A component that needs one stays at the origin.
 - **What a device may hold.** Whoever has the device can read the components on it and its copies of records, which appd does not encrypt. A phone keeps them encrypted until somebody unlocks it for the first time after it was switched on, and not after that. So allow a copy (`embed`, `copy`) only of what may be lost with the device. One that you enrolled keeps its copies when somebody signs out, because whoever comes next may have no connection.

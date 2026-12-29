@@ -17,7 +17,7 @@ import { ask, episodeOf, once } from "./core.ts";
 import type { EpisodeView, Step } from "./core.gen.ts";
 import { away, why, WORD } from "./again.ts";
 import { says } from "./logs.ts";
-import { changesOf, componentOf, ledgerOf, looks, note, nth, published, reading, remembered, running, stopped, supervisor, sweeps, traced, watchOf } from "./runtime.ts";
+import { changesOf, componentOf, goesBy, ledgerOf, looks, moved, note, nth, published, reading, remembered, running, stopped, supervisor, sweeps, traced, watchOf } from "./runtime.ts";
 import { Lines } from "./lines.ts";
 import { outside, promise, silent, stillCounts, varies } from "./outside.ts";
 import { gave, reached } from "./ahead.ts";
@@ -127,8 +127,8 @@ const sideOf = (who: Who): string => {
   if (side === undefined) sides.set(who, side = JSON.stringify([who.chosen, who.holds]));
   return side;
 };
-function stepOf(app: string, now: Published, episode: string, known: Known, who: Who | null): Step {
-  const request = known.asks, asked = (): Step => ask({ op: "context", app, episode, request, who, now: Date.now() });
+function stepOf(app: string, now: Published, episode: string, known: Known, who: Who | null, within?: number): Step {
+  const request = known.asks, asked = (): Step => ask({ op: "context", app, episode, request, who, now: Date.now(), within });
   // One that has left goes by the time as well.
   if (!SAME.has(request.op) || who?.generation !== now.generation || !now.episodes[episode]) { known.request = undefined; return asked(); }
   const side = sideOf(who), stays = (step: Step) => step.do === "value" || (step.do === "invoke" && !!now.episodes[step.episode]);
@@ -158,7 +158,8 @@ async function dispatched(env: Env, ctx: Later, app: string, episode: string, as
   }
 }
 async function done(env: Env, ctx: Later, app: string, episode: string, asked: Known, from: Who | null, lines: Lines | null): Promise<Told> {
-  const run = from?.replay, now = await published(env, app, !run);
+  const run = from?.replay, now = await published(env, app, !run), old = run ? await goesBy(env, app, from!.generation, now) : null;
+  if (run && !old && from!.generation !== now.generation) moved(run);
   const later = (p: Promise<unknown>) => ctx.waitUntil(p);
   /** Which time this is in this run, of something it may ask for more than once. */
   const nthOf = (what: string): number => {
@@ -166,7 +167,7 @@ async function done(env: Env, ctx: Later, app: string, episode: string, asked: K
     counts.set(what, n + 1);
     return n;
   };
-  const step = stepOf(app, now, episode, asked, from);
+  const step = stepOf(app, old ?? now, episode, asked, from, old?.generation);
   note({ component: episode, does: step.do, to: "episode" in step && step.do === "invoke" ? `${step.episode} ${step.entrypoint}.${step.method}` : step.do === "entity" ? `${step.name} ${step.method}` : undefined, run: from?.replay, place: env.PLACE });
   if (run && ["entity", "outside", "connect"].includes(step.do) && silent(run)) await stillCounts(env, app, run);
   switch (step.do) {
@@ -174,7 +175,7 @@ async function done(env: Env, ctx: Later, app: string, episode: string, asked: K
       // (What the core said of a composition is there once: so is this.)
       return ((step as { told?: Told }).told ??= ok(step.value));
     case "invoke": {
-      const { told } = await called(env, ctx, app, episodeOf(app, step.episode), step.entrypoint, step.method, step.args, step.who, asked);
+      const { told } = await called(env, ctx, app, episodeOf(app, step.episode, old ?? undefined), step.entrypoint, step.method, step.args, step.who, asked);
       if (run && told.startsWith('{"ok":"') && running.has(run)) {
         const call = `${step.episode} ${step.entrypoint}.${step.method}`;
         gave(env, later, run, "answer", call, nthOf(`answer|${call}`), JSON.parse(told).ok);
@@ -184,7 +185,7 @@ async function done(env: Env, ctx: Later, app: string, episode: string, asked: K
     case "entity": {
       if (run) reached(run, app, step);
       const stub = env.ENTITY.get(env.ENTITY.idFromName(step.name)), { watch, look } = step.who;
-      const by = { app, episode: episodeOf(app, step.episode), kind: step.kind, live: step.live, merge: step.merge ?? null, carried: step.carried };
+      const by = { app, episode: episodeOf(app, step.episode, old ?? undefined), kind: step.kind, live: step.live, merge: step.merge ?? null, carried: step.carried };
       if (!watch) return ok(await stub.invoke(by, step.id, step.method, step.args, step.who));
       // A request that reads for a watch leaves a note of every entity it touches, and how much of it it has seen: with
       // whoever began it, who tells of all of them at the end, or, where that is another process, there.

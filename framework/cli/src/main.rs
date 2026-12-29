@@ -153,7 +153,10 @@ fn run(args: &Args) -> Done<ExitCode> {
         }
         "shut-out" => return answered("DELETE", &of(&format!("/steerers/{}", word(1)?))?, None),
         "claims" => return claims(args),
-        "settle" => return answered("POST", &of(&format!("/claims/{}/settle", word(1)?))?, Some(&map([("by", text("by"))]))),
+        "settle" => {
+            let how = match (args.is("stands"), args.is("undo")) { (true, true) => return Err("either --stands or --undo".into()), (true, _) => say("stands"), (_, true) => say("undo"), _ => None };
+            return answered("POST", &of(&format!("/claims/{}/settle", word(1)?))?, Some(&map([("by", text("by")), ("how", how)])));
+        }
         "withdraw" => return answered("POST", &of("/passes/withdraw")?, Some(&map([("subject", text("subject")), ("node", text("node")), ("by", text("by"))]))),
         // A composition file as the management API takes it: YAML's short form written out.
         "composition" => return print(&composition::read(word(0)?).map_err(|e| format!("{}: {}", args.rest[0], e.message))?),

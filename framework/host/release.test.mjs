@@ -1,17 +1,17 @@
-// What a release asks of others: node --test framework/host/release.test.mjs
+// What a release asks of others, and what it leaves to changes that had begun: node --test framework/host/release.test.mjs
 //
 // An application's supervisor and the registry as the host has them (src/supervisor.ts, src/registry.ts). There is one registry for every
 // application, so whoever asks it for something waits until it is done with whoever came before.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { load, stored } from "./test-object.mjs";
+import { clock, load, stored } from "./test-object.mjs";
 
-const { Registry, Supervisor } = await load(["registry.ts", "supervisor.ts"]);
+const { FINISHING_MS, goesBy, Registry, show, Supervisor } = await load(["registry.ts", "supervisor.ts", "runtime.ts", "core.ts"]);
 const MANY = 50, APP = "library";
 let asked, supervisor, registry, halls = 0;
-const object = (Of, env, { storage } = stored()) => new Of({ id: Of.name, storage: { ...storage, put: async (key, value) => storage.kv.put(key, value) }, waitUntil: () => {}, blockConcurrencyWhile: (does) => does(), abort: (why) => { throw new Error(why); } }, env);
+const object = (Of, env, { storage } = stored()) => new Of({ id: Of.name, storage: { ...storage, put: async (key, value) => { for (const [k, v] of typeof key === "object" ? Object.entries(key) : [[key, value]]) storage.kv.put(k, v); } }, waitUntil: () => {}, blockConcurrencyWhile: (does) => does(), abort: (why) => { throw new Error(why); } }, env);
 /** Something that was released: by a team with this key, or by nobody who said who they are. */
-const released = (name, signer = null) => registry.ctx.storage.sql.exec("INSERT INTO released (name, version, digest, manifest, signer, at) VALUES (?, '1.0.0', ?, ?, ?, 0)", name, `digest-of-${name}`, JSON.stringify({ name, version: "1.0.0" }), signer);
+const released = (name, signer = null, version = "1.0.0") => registry.ctx.storage.sql.exec("INSERT INTO released (name, version, digest, manifest, signer, at) VALUES (?, ?, ?, ?, ?, 0)", name, version, `digest-of-${name}-${version}`, JSON.stringify({ name, version }), signer);
 const shelves = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`shelf-${i}`, `shelf-${i}@1.0.0`]));
 beforeEach(() => {
   asked = [];
@@ -116,4 +116,67 @@ test("where an application says whom it trusts, only what one of them signed run
   assert.ok((await release("signed@1.0.0")).ok);
   assert.match((await release("strange@1.0.0")).error.message, /signed by a key this application does not trust/);
   assert.match((await release("shelf-1@1.0.0")).error.message, /is not signed/);
+});
+
+// What was published before is there for the changes that had begun (ADR 149).
+
+/** The library runs with this loan period, in this version. */
+const runs = async (days, version = "1.0.0") => { assert.ok((await supervisor.apply(APP, { scopes: { main: { components: { "shelf-1": { artifact: `shelf-1@${version}`, config: { days } } } } } }, false)).ok); return supervisor.published; };
+const daysOf = (published) => published && Object.values(published.episodes).map(({ config }) => config.days);
+const earlier = () => [...supervisor.ctx.storage.kv.list({ prefix: "before:" })].map(([key]) => key);
+
+test("what was published before is kept for a minute, and then it is gone though nothing is released any more", async (t) => {
+  const time = clock();
+  t.after(time.stop);
+  const all = [structuredClone(await runs(14))];
+  assert.deepEqual([earlier(), supervisor.before(1)], [[], null]);
+  all.push(structuredClone(await runs(7)));
+  time.now += FINISHING_MS / 2;
+  await runs(3);
+  const [first, second] = [supervisor.before(1), supervisor.before(2)];
+  assert.deepEqual([daysOf(first.old), first.holds, daysOf(second.old), second.holds, supervisor.before(3)], [[14], FINISHING_MS / 2, [7], FINISHING_MS, null]);
+  // Each is as it was, though only what was another way in it is written down.
+  assert.deepEqual([first.old, second.old], all);
+  // (Its alarm is played here: nobody does anything any more.)
+  const kept = supervisor.ctx.storage, wakes = async () => { time.now = await kept.getAlarm(); await supervisor.alarm(); };
+  await wakes();
+  assert.deepEqual([earlier(), supervisor.before(1)], [["before:2"], null]);
+  await wakes();
+  assert.deepEqual([earlier(), await kept.getAlarm()], [[], null]);
+});
+
+test("where a component was replaced by another version, what was published before is not kept, nor once that is taken back", async (t) => {
+  const time = clock();
+  t.after(time.stop);
+  released("shelf-1", null, "2.0.0");
+  await runs(14);
+  await runs(7);
+  assert.deepEqual(earlier(), ["before:1"]);
+  await runs(7, "2.0.0");
+  assert.deepEqual(earlier(), []);
+  // Of two runs of one change the first would go by another composition than the second.
+  await runs(14);
+  assert.deepEqual([supervisor.before(1), supervisor.before(2)], [null, null]);
+});
+
+test("a change goes by what was published when it began, for a minute, and each thread asks for that once", async (t) => {
+  const time = clock(), questions = [], days = async (app, within, now) => { show(app, now); return daysOf(await goesBy(env(), app, within, now)); };
+  let answers = (within) => supervisor.before(within);
+  const env = () => ({ SUPERVISOR: { idFromName: (name) => name, get: () => ({ before: async (within) => { questions.push(within); return structuredClone(await answers(within)); } }) } });
+  t.after(time.stop);
+  const first = structuredClone(await runs(14));
+  assert.equal(await days("a", first.generation, first), null);
+  const second = structuredClone(await runs(7));
+  // (Null: what is published now. That is what one goes by of which nobody knows when it began.)
+  assert.deepEqual([await days("a", 1, second), await days("a", 1, second), await days("a", 2, second), await days("a", null, second), questions], [[14], [14], null, null, [1]]);
+  const third = structuredClone(await runs(3));
+  assert.deepEqual([await days("a", 1, third), await days("a", 2, third), questions], [[14], [7], [1, 1, 2]]);
+  time.now += FINISHING_MS;
+  assert.deepEqual([await days("a", 1, third), await days("a", 2, third), questions.length], [null, null, 3]);
+  // The application's supervisor cannot be reached: nor is it known then what the change goes by. It is asked again.
+  answers = () => { throw new Error("Network connection lost."); };
+  await assert.rejects(days("b", 1, third), /Network connection lost/);
+  // It runs in an older appd still, which keeps nothing of it.
+  answers = () => { throw new TypeError('The RPC receiver does not implement the method "before".'); };
+  assert.equal(await days("b", 1, third), null);
 });

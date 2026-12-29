@@ -60,6 +60,29 @@ impl Published {
     }
 }
 
+/// What a change goes by that began when `old` was published, now that another composition is (ADR 149): the old one, so that each
+/// run of it does what the first did. None: a component was replaced by another version since. What is stored may be in that one's
+/// form by now, so the change goes by what is published now. Whoever may use a component is today's to say: what it asks for now
+/// (`when`) holds too.
+pub fn still(old: &Published, now: &Published) -> Option<Published> {
+    let mut there: BTreeMap<&str, &EpisodeView> = BTreeMap::new();
+    for ep in now.snapshot.episodes.values() {
+        there.entry(&ep.entry).and_modify(|had| if had.seq < ep.seq { *had = ep }).or_insert(ep);
+    }
+    let mut still = old.clone();
+    for ep in still.snapshot.episodes.values_mut() {
+        let Some(today) = there.get(ep.entry.as_str()) else { continue };
+        if today.artifact.digest != ep.artifact.digest {
+            return None;
+        }
+        // (What the one that is there now changed in a record is no reason to keep this one from it: they are the same code.)
+        ep.seq = today.seq;
+        let more: Vec<String> = today.when.iter().filter(|key| !ep.when.contains(key)).cloned().collect();
+        ep.when.extend(more);
+    }
+    Some(still)
+}
+
 /// Who a request is for, and which arm of every split component it has been given. It is made
 /// where the request enters and handed on with every call the request causes, so each
 /// component along the way sees the same side. Components never see or touch it.
@@ -808,6 +831,34 @@ mod tests {
         }
         assert!(!answer(&json!({ "body": [] }), &BTreeMap::new(), false, "").headers.contains_key(FOLLOWS));
         assert_eq!(answer(&json!({ "text": "", "follows": "x".repeat(4097) }), &BTreeMap::new(), false, "").status, 502);
+    }
+
+    /// What a change goes by that began before a release (ADR 149).
+    #[test]
+    fn a_change_goes_by_what_it_began_in_unless_a_version_was_replaced() {
+        let ep = |entry: &str, seq: u64, digest: &str, config: Value, when: Value| {
+            let (scope, name) = entry.split_once('/').unwrap();
+            json!({ "key": format!("{entry}#{seq}"), "entry": entry, "scope": scope, "name": name, "family": entry, "arm": entry, "seq": seq, "state": "active",
+                "artifact": { "name": name, "version": "1.0.0", "digest": digest }, "config": config, "view": {}, "provides": {}, "entities": {}, "when": when })
+        };
+        let published = |generation: u64, all: &[Value]| -> Published {
+            let episodes: serde_json::Map<String, Value> = all.iter().map(|ep| (ep["key"].as_str().unwrap().to_string(), ep.clone())).collect();
+            serde_json::from_value(json!({ "episodes": episodes, "routes": {}, "tables": {}, "splits": {}, "generation": generation, "grace": {} })).unwrap()
+        };
+        let old = published(4, &[ep("main/loans", 1, "a", json!({ "days": 14 }), json!(["main/cap:member"])), ep("main/fines", 2, "b", json!(null), json!([]))]);
+
+        // Another configuration and another condition, one component gone, and one more.
+        let now = published(5, &[ep("main/loans", 3, "a", json!({ "days": 7 }), json!(["main/cap:member", "main/cap:open"])), ep("main/holds", 4, "c", json!(null), json!([]))]);
+        let still = still(&old, &now).unwrap();
+        assert_eq!((still.generation, still.snapshot.episodes.keys().map(String::as_str).collect::<Vec<_>>()), (4, vec!["main/fines#2", "main/loans#1"]));
+        let loans = &still.snapshot.episodes["main/loans#1"];
+        assert_eq!(serde_json::to_value(&loans.config).unwrap(), json!({ "days": 14 }));
+        // Who may use it is said now, and what the one of now stored is no reason to keep this one out.
+        assert_eq!((loans.when.clone(), loans.seq), (vec!["main/cap:member".to_string(), "main/cap:open".to_string()], 3));
+
+        // Another version of a component, whatever else is as it was.
+        let replaced = published(5, &[ep("main/loans", 3, "a2", json!({ "days": 14 }), json!([])), ep("main/fines", 2, "b", json!(null), json!([]))]);
+        assert!(super::still(&old, &replaced).is_none());
     }
 
     #[test]

@@ -36,6 +36,18 @@ void main() {
     expect([outcome.said, outcome.why, outcome.status, outcome.fields], ['That does not work', 'held', 422, {'book': 'Nobody has it', 'reader': 'Who is that?', 'due': 'Not before today'}]);
     expect([drawn(home), app.view.notice?.what], ['Somebody was quicker', Told.refused]);
   });
+  test('whatever did it died over it, and nobody knows how far it got: that is said, and no refusal; it is not sent again by itself, and pressed again it is that change', () async {
+    const said = 'How far it got is not known';
+    final (app, home, device) = await opened(); final pressed = button(home).press({'book': 'Emma', 'reader': 'Ada'}); await soon();
+    await device.changes.single.answers({'error': {'code': 'HALF_DONE', 'message': said}}, desk('As it is'), 409);
+    final outcome = await pressed;
+    expect([outcome is Unreachable, outcome.said, button(home).outcome is Unreachable, button(home).underway, drawn(home)], [true, said, true, false, 'As it is']);
+    expect([app.view.notice?.what, app.view.notice?.said], [Told.unreachable, said]);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(device.changes.length, 1);
+    unawaited(button(home).press({'book': 'Emma', 'reader': 'Ada'})); await soon();
+    expect([device.changes.length, device.changes.last.key], [2, device.changes.first.key]);
+  });
   test('kept: whoever pressed hears so at once, and later what the origin decided', () async {
     final (app, home, device) = await opened(); final pressed = button(home).press({'book': 'Emma', 'reader': 'Ada'}); await soon();
     await device.changes.first.answers({'pending': true, 'id': 'c1'}, desk(), 202, {'x-appd-pending': 'c1'});

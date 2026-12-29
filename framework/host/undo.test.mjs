@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clock, dice, load, stored, unlessCancelled } from "./test-object.mjs";
 
-const { Changes, Clock, changesOf, owed, running, SILENT_MS, halfKnown } = await load(["changes.ts", "clock.ts", "outside.ts", "runtime.ts"]);
+const { Changes, Clock, changesOf, FINISHING_MS, owed, running, SILENT_MS, halfKnown, stays } = await load(["changes.ts", "clock.ts", "outside.ts", "runtime.ts"]);
 const SEEDS = Number(process.env.SEEDS ?? 600), FROM = Number(process.env.FROM ?? 1);
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
 /** Nobody hands over what an overtaken run did. */
@@ -19,7 +19,13 @@ class Unwaited extends Changes { unsettled() { return false; } }
 /** A run that breaks down ends the attempt, whether an earlier one was heard of or not. */
 class Ends extends Changes { goesOn() { return false; } unknown() {} }
 
+/** Each run goes by what is published when it begins, not by what its attempt began in. */
+class Anew extends Changes { static keeps = false; }
+/** What is refused is undone at once, whichever composition refuses it. */
+class Undoes extends Changes { static tells = false; }
+
 async function history(seed, Is = Changes) {
+  const { keeps = true, tells = true } = Is;
   const roll = dice(seed), one = (of) => of[Math.floor(roll() * of.length)], chance = (p) => roll() < p, some = (from, to) => from + Math.floor(roll() * (to - from));
   const time = clock(), kept = stored(), winds = stored(), started = time.now + HOUR, log = [], due = [];
   const at = () => `${((time.now - started) / 1000).toFixed(1)} s`, says = (...what) => log.push(`${at()} ${what.join(" ")}`);
@@ -40,6 +46,7 @@ async function history(seed, Is = Changes) {
   const undo = (u) => {
     if (time.now >= away.from && time.now < away.until) throw new Error("nobody there");
     UNDOES[u.method](u.id, u.args);
+    undone.add(u.id.slice(0, u.id.lastIndexOf("~")).replace("~", "#"));
     says("undone", u.id.slice(-24), u.method, u.args.join(" "));
     if (chance(0.1)) throw new Error("done, and nobody heard so");
     it.undone(u.id);
@@ -68,23 +75,40 @@ async function history(seed, Is = Changes) {
   // Whatever a run is told is what the one before it was told, so in one composition it is refused where that one would have been. Not
   // where a system outside tells it how things are ("looks"), or what it says to whoever deletes something for the second time ("second").
   // On a line nothing is known to be done once ("line").
-  let within = 1, deleted = false, repeated = false;
+  let within = 1, deleted = false, repeated = false, own = 0;
+  // Another composition is one with another configuration, or with another version of what serves this. By the one before it goes what had
+  // begun, for a minute, but only in the first case (`goesBy` in src/runtime.ts). What a run creates is there already if one before it did
+  // that by another composition: it asks for something else under the same name.
+  const over = new Map(), undone = new Set(), open = new Set(), mixed = new Set(), still = (one) => keeps && over.has(one) && time.now - over.get(one) < FINISHING_MS;
+  const releases = () => { over.set(within++, time.now); const replaced = chance(0.5); if (replaced) over.clear(); says(replaced ? "another version runs" : "another configuration runs"); return replaced; };
   const way = chance(0.25) ? one(["looks", "second", "line"]) : null, there = some(0, 4), looked = way === "looks", places = new Map(), refused = (within, place) => {
     if (looked) return chance(kind.no / 6);
     if (!places.has(within)) places.set(within, chance(kind.no) ? some(0, 6) : -1);
     return places.get(within) === place;
   };
-  if (chance(0.2)) later(some(0, MINUTE), () => { within++; says("another composition runs"); });
+  if (chance(0.4)) for (let n = some(1, 3); n--; ) later(some(0, chance(0.5) ? 5 * SECOND : MINUTE), releases);
   // It is sent by a node, or by a person's page: a node sends again what broke down. And some break down at the same place each time.
   const node = chance(0.5), broken = chance(0.1) ? some(0, 6) : -1;
   /** How long a step takes. */
   const takes = () => (chance(kind.late) ? some(SECOND, chance(0.15) ? MINUTE : 16 * SECOND) : some(1, 60));
   /** One run of it. What it does is the same each time; how far it gets is not. */
-  async function begins({ run, first, failed = 0 }) {
+  async function begins({ run, first, failed = 0, within: from }) {
     const attempt = run.slice(0, run.lastIndexOf(".")), who = `run ${++runs} (${attempt.split("#")[1]})`;
     const waits = (ms) => new Promise((on) => later(ms, on)), did = (what) => of(done, attempt).add(what);
     running.set(run, { handing: { base: { at: started, seed: "s" }, given: {} }, counts: new Map(), undo: [] });
-    const tally = { at: started, served: { by: "main/loans", version: "1.0.0", arms: {} }, ...(!looked && { within }) }, runsIn = within;
+    const tally = { at: started, served: { by: "main/loans", version: "1.0.0", arms: {} }, ...(!looked && { within }) };
+    let runsIn = within, moved = false;
+    /** By which composition is it now? */
+    const goes = () => { const was = still(from) ? from : within; if (tally.within) tally.within = was; if (was !== runsIn) says(who, "goes by composition", was); runsIn = was; if (from !== was) { moved = true; if (tells) tally.moved = true; } };
+    goes();
+    /** Was this made by another composition before? Then it is refused, for what the change itself did. */
+    const exists = async (what) => {
+      if (!moved || !by.has(what) || by.get(what) === runsIn) { by.set(what, runsIn); return false; }
+      says(who, "is told that it is there already:", what);
+      if (over.has(from) && time.now - over.get(from) < FINISHING_MS) own++;
+      await answers(409);
+      return true;
+    };
     const promise = (method, ...args) => running.get(run).undo.push({ by: "main/loans", entrypoint: "Desk", method, args, who: null });
     let noted = false;
     const all = () => { const back = owed("library", run); if (noted) of(told, attempt).add("wrote loan-1 0"); for (const u of back) of(told, attempt).add(`${u.method} ${u.args.join(" ")} ${u.id.split(".").at(-1)}`); return back; };
@@ -101,8 +125,9 @@ async function history(seed, Is = Changes) {
     /** Does it end here, and how? */
     const ends = async () => {
       await waits(takes());
-      if (chance(kind.dies)) { says(who, "dies"); return true; }
-      if (chance(kind.stops)) { says(who, "is stopped"); await it.ended(run, null, all(), tally); return true; }
+      goes();
+      if (chance(kind.dies)) { says(who, "dies"); open.add(attempt); return true; }
+      if (chance(kind.stops)) { says(who, "is stopped"); open.add(attempt); await it.ended(run, null, all(), tally); return true; }
       const second = way === "second" && place === there && deleted;
       if (way && place === there) { delete tally.within; deleted = true; if (way === "line") tally.line = true; }
       if (second || refused(runsIn, place)) { await answers(409); return true; }
@@ -115,9 +140,11 @@ async function history(seed, Is = Changes) {
     };
     const answers = async (status) => {
       const back = all(), { stands, half } = await it.ended(run, { status, answer: "{}", headers: {} }, back, tally);
-      says(who, `answers ${status},`, stands === "this" ? "which stands" : stands === "next" ? "and another is to go on" : stands ? `and ${stands.status} stood` : "and it no longer counts");
+      if (status === 409 && moved && open.has(attempt) && (stands === "this" || half)) mixed.add(attempt);
+      says(who, `answers ${status},`, half === "stays" ? "and it is said that nobody knows how far it got" : stands === "this" ? "which stands" : stands === "next" ? "and another is to go on" : stands ? `and ${stands.status} stood` : "and it no longer counts");
       repeated ||= stands === "next" && !!tally.line;
       if (stands === "this" && status < 400 && node) it.record({ ...claim(status, null), state: "applied" });
+      if (half === "stays") { if (node) it.record(claim(409, stays("no"))); return; }
       if (stands !== "this" || status < 400) return;
       await undoes(back);
       // What a node sent is a claim (src/index.ts).
@@ -154,19 +181,22 @@ async function history(seed, Is = Changes) {
       if (answer < 8 * SECOND && !chance(kind.lost)) { answered = true; break; }
       await waits(nap);
     }
-    if (!answered) { says(who, "hears nothing of the deposit"); await it.ended(run, null, all(), tally); return; }
+    if (!answered) { says(who, "hears nothing of the deposit"); open.add(attempt); await it.ended(run, null, all(), tally); return; }
     promise("repay", "loan-1", deposit);
     if (await ends()) return;
+    if (await exists(`${attempt} note`)) return;
     // (The loan has the same id in every attempt: it is given the same.)
     once(`${attempt} note`, () => { notes.set("loan-1", { deposit, back: false }); did("wrote loan-1 0"); });
     noted = true;
     if (await ends()) return;
+    if (await exists(`${attempt} loan`)) return;
     once(`${attempt} loan`, () => { loans.set("loan-1", "out"); did("forget loan-1 0"); });
     promise("forget", "loan-1");
     if (await ends()) return;
     await answers(201);
   }
 
+  const by = new Map();
   let known, heardOf = false, dealt = false;
   const claim = (status, reason) => ({ id, state: status < 500 ? "refused" : "failed", subject: null, counted: null, scope: "main", method: "POST", path: "/loans", body: "{}", madeAt: started, node: "n", receivedAt: time.now, status, answer: "", reason });
   const send = (again = false) => {
@@ -186,11 +216,15 @@ async function history(seed, Is = Changes) {
     if (known.state === "done" && known.status >= 400 && chance(0.5)) {
       if (!it.claim(id)) it.record(claim(known.status, "no"));
       hears();
+      mixed.clear();
       known = send(true);
     }
-    if (["run", "running"].includes(known.state) || (known.state === "done" && time.now - started < MINUTE && chance(0.5))) later(chance(0.5) ? some(10, SECOND) : some(SECOND, time.now - started > 5 * MINUTE ? 2 * MINUTE : 20 * SECOND), asks);
+    if (["run", "running"].includes(known.state) || (known.state === "done" && time.now - started < MINUTE && chance(0.5))) later(chance(0.03) ? some(HOUR, 3 * HOUR) : chance(0.5) ? some(10, SECOND) : some(SECOND, time.now - started > 5 * MINUTE ? 2 * MINUTE : 20 * SECOND), asks);
   };
+  // What a node was asked for with no connection it may send hours later: it begins here then, by what is published by then.
+  if (node && chance(0.1)) { releases(); time.now += some(MINUTE, 5 * HOUR); }
   known = send();
+  assert.ok(known.within === within, `seed ${seed}: it begins by ${known.within}, and ${within} is published`);
   later(some(10, 5 * SECOND), asks);
   if (chance(0.3)) for (let n = some(1, 4); n--; ) later(some(0, MINUTE), async () => { await again(); says("the object is another"); });
 
@@ -204,14 +238,24 @@ async function history(seed, Is = Changes) {
     await turns();
   }
   // Everybody is done: what is still to be undone is, in time.
-  for (let n = 0; n < 200 && kept.db.prepare("SELECT 1 FROM undos").all().length; n++) await time.passesFor(MINUTE, objects);
-  time.stop();
+  const all = async () => { for (let n = 0; n < 200 && kept.db.prepare("SELECT 1 FROM undos").all().length; n++) await time.passesFor(MINUTE, objects); };
+  await all();
   hears();
+  // What was refused by another composition than an earlier run of it went by waits for a person as it is. They look. Where all of it
+  // is done, and once, they may say that it stands; and else it is undone.
+  const was = kept.db.prepare("SELECT attempt, status FROM changes").get(), last = `${id}#${was.attempt}`, touched = was.status >= 400 && !dealt && mixed.has(last) && undone.has(last);
+  const waited = it.claims().some((c) => c.id === id && c.undoes), paid = [...deposits].filter(([, d]) => !d.back).map(([name]) => name);
+  const whole = loans.get("loan-1") === "out" && paid.length === 1 && notes.get("loan-1")?.deposit === paid[0] && ["emma", "ulysses"].every((book) => -shelf[book] === books.filter((b) => b === book).length);
+  const stood = waited && whole && chance(0.7);
+  if (waited) { it.settle(id, "maya", stood ? "stands" : "undo"); says(`it is settled, and ${stood ? "stands" : "undone"}`); await all(); }
+  time.stop();
 
   // What is wrong now, by what would undo it.
-  const is = kept.db.prepare("SELECT attempt, status FROM changes").get(), stands = is.status !== null && is.status < 400, wrong = [], note = notes.get("loan-1"), standing = `${id}#${is.attempt}`;
+  const is = kept.db.prepare("SELECT attempt, status FROM changes").get(), stands = stood || (is.status !== null && is.status < 400), wrong = [], note = notes.get("loan-1"), standing = `${id}#${is.attempt}`;
   const had = [...deposits].filter(([, d]) => !d.back).map(([name]) => `repay loan-1 ${name}`);
   if (!stands && loans.get("loan-1") === "out") wrong.push("forget loan-1");
+  if (touched) wrong.push("it was refused by another composition than it began in, and some of it was undone before anybody had looked");
+  if (own) wrong.push("it was refused for what it had done itself, though what it began in was still kept");
   if (repeated) wrong.push("a run that broke down is followed by another that says all of it once more on a line");
   for (const book of ["emma", "ulysses"]) {
     const missing = (stands ? -books.filter((b) => b === book).length : 0) - shelf[book];
@@ -233,12 +277,12 @@ async function history(seed, Is = Changes) {
     had.splice(right, 1);
   }
   wrong.push(...had);
-  return { wrong: less(less(wrong, claimed), heardOf ? unknown : []), claims: it.claims().filter((c) => c.method === "UNDO").map((c) => `${c.path} ${c.body}: ${c.reason}`), heardOf, unknown: less(wrong, claimed).length, attempts: done.size, known: known.state, stands, log };
+  return { wrong: less(less(wrong, claimed), heardOf ? unknown : []), claims: it.claims().filter((c) => c.method === "UNDO").map((c) => `${c.path} ${c.body}: ${c.reason}`), heardOf, unknown: less(wrong, claimed).length, attempts: done.size, waited, stood, known: known.state, stands, log };
 }
 
 /** How many of so many histories end how, and the first of those in which something is wrong and nobody says so. */
 async function tried(t, Is, seeds) {
-  const said = { histories: seeds, "made anew": 0, "stands": 0, "something to undo is a person's": 0, "it is said that nobody knows how far a run got": 0, "and that it had got further": 0, "wrong": 0 };
+  const said = { histories: seeds, "made anew": 0, "stands": 0, "something to undo is a person's": 0, "it is said that nobody knows how far a run got": 0, "and that it had got further": 0, "nothing was undone before a person had looked": 0, "and they said that it stands": 0, "wrong": 0 };
   let first = null;
   for (let seed = FROM; seed < FROM + seeds; seed++) {
     await unlessCancelled(t);
@@ -247,6 +291,8 @@ async function tried(t, Is, seeds) {
     if (h.stands) said.stands++;
     if (h.claims.length) said["something to undo is a person's"]++;
     if (h.heardOf) said["it is said that nobody knows how far a run got"]++;
+    if (h.waited) said["nothing was undone before a person had looked"]++;
+    if (h.stood) said["and they said that it stands"]++;
     if (h.wrong.length) { said.wrong++; first ??= { seed, ...h }; } else if (h.unknown) said["and that it had got further"]++;
   }
   return { said, first };
@@ -259,7 +305,7 @@ test("what came to nothing is undone, and what stands is not", async (t) => {
   assert.ok(!first, first && shows(first));
 });
 // These show that the histories find what they are for.
-for (const [Is, how] of [[Ends, "a run that breaks down ends the attempt whatever an earlier one did"], [Unsaid, "nobody says what an overtaken run did"], [Unwaited, "nobody waits until the last attempt is undone"]])
+for (const [Is, how] of [[Ends, "a run that breaks down ends the attempt whatever an earlier one did"], [Unsaid, "nobody says what an overtaken run did"], [Unwaited, "nobody waits until the last attempt is undone"], [Anew, "each run goes by what is published when it begins"], [Undoes, "what another composition refuses is undone at once"]])
   test(`where ${how}, they find it`, async (t) => {
     const { said, first } = await tried(t, Is, SEEDS);
     t.diagnostic(JSON.stringify(said));

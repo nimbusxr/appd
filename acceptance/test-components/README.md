@@ -30,6 +30,7 @@ No application uses any of these. The real ones are in `examples/*/components`.
 | `chain-letter` | Passes a letter from desk to desk: requests that come back to where they are, and two that go opposite ways |
 | `lender` | Lends books and refuses some, to a desk that asks it (`lending-desk`): what becomes of a refusal between two components |
 | `two-steps` | Changes two things with a wait between them, so that a test can interrupt it halfway |
+| `tickets` | Gives out numbered tickets that say what the composition says at the time, and waits before and after it makes one: what a change goes by whose host dies while the application is changed |
 | `dominoes` | A row of them. Tipping the first is all that anybody does (or a hundred in one moment): what runs after a record was changed, and what somebody hears who watches. `patient-dominoes` (another manifest of it) leaves what runs to the origin |
 | `turns` | Hands out turns. No two people may ever get the same one, whatever is cut off |
 | `heartbeat` | Is run every so often, and writes down that it was |

@@ -251,13 +251,13 @@ final class AppdApp {
     }
     return noted ? Future.sync(() => _unanswer(all)) : null;
   }
-  /// These have their answers. One that a device kept and has not done yet (202), asked for again, is still that change; and what was asked for
+  /// These have their answers. One that a device kept and has not done yet (202), or of which nobody knows how far it got, asked for again, is still that change; and what was asked for
   /// before one of them, at the same path, is over either way.
   void _told(List<Sends> sends, List<Answered> answers) {
     final all = _unanswered(); var less = false;
     for (final (n, r) in answers.indexed) {
       final one = sends[n], had = all[one.path] ?? const <Json>[], i = one.lasts && !r.away ? had.indexWhere((it) => it['key'].text == one.key) : -1;
-      final left = i < 0 ? had : had.skip(r.status == 202 ? i : i + 1).toList();
+      final left = i < 0 ? had : had.skip(r.status == 202 || isUnknown(r.answer) ? i : i + 1).toList();
       if (left.length == had.length) continue;
       less = true; if (left.isEmpty) { all.remove(one.path); } else { all[one.path] = left; }
     }
@@ -336,6 +336,7 @@ final class AppdApp {
       if (said != null && it == null && said.status < 500) return const Unreachable();
       switch (it?['state'].text) {
         case 'applied' || 'settled': return Done(it!['answer']);
+        case 'refused' when isUnknown(it!['answer']): return Unreachable(said: it['answer']['error']['message'].word);
         case 'refused': return Refused(it!['status'].whole ?? 0, said: it['reason'].word, why: it['answer']['error']['why'].word, fields: inputs(it['answer'], body));
       }
       await Future<void>.delayed(Duration(milliseconds: wait.round()));

@@ -26,18 +26,18 @@ const held = new Map<string, { at: number; holds: Promise<string[]> }>();
 /** The conditions that hold in a scope for whoever asks, by key. Asked at once for all that a
  *  request there may come to depend on, and remembered for as long as who a session is: a
  *  condition that no longer holds stops being believed within that time. `node`: also what
- *  decides what a node holds. */
-export async function holdsOf(env: Env, ctx: ExecutionContext, app: string, scope: string, asker: Asker, node = false): Promise<string[]> {
+ *  decides what a node holds. `within`: also what that depends on which was published then, for a change that goes by it. */
+export async function holdsOf(env: Env, ctx: ExecutionContext, app: string, scope: string, asker: Asker, node = false, within?: number): Promise<string[]> {
   const { generation } = await published(env, app, true);
-  const first = always({ op: "asks", app, scope, node, answered: {}, now: Date.now() });
+  const first = always({ op: "asks", app, scope, node, answered: {}, now: Date.now(), within });
   if (!first.length) return [];
-  const key = JSON.stringify([app, generation, scope, node, asker]), hit = held.get(key);
+  const key = JSON.stringify([app, generation, scope, node, asker, within]), hit = held.get(key);
   if (hit && Date.now() - hit.at < HOLDS_MS) return hit.holds;
   if (held.size > 5000) held.clear();
   const holds = (async () => {
     const answered: Record<string, boolean> = {};
     const yes = () => Object.keys(answered).filter((key) => answered[key]).sort();
-    for (let asks = first; asks.length; asks = ask({ op: "asks", app, scope, node, answered, now: Date.now() })) {
+    for (let asks = first; asks.length; asks = ask({ op: "asks", app, scope, node, answered, now: Date.now(), within })) {
       const who = ask({ op: "assigned", app, who: { subject: asker.subject, chosen: {}, generation: -1, holds: yes() } });
       await Promise.all(asks.map(async (one) => {
         const about = { condition: one.name, scope, ...asker };

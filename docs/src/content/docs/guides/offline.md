@@ -221,6 +221,8 @@ appd claims library
 
 `appd settle library <id>` says that somebody has. What was done by somebody who is no longer signed in when it arrives is kept there too, until they sign in again. An application with screens would show its claims to whoever is on duty.
 
+A claim may also say that an earlier run did not get to its end, because a server died while you were releasing something. Then nobody knows how much of it was done, and appd undoes nothing before you have looked. Such a claim lists under `undoes` what would be undone. When you settle it, say which it is to be: `--stands` where all of it was done, and it stays as it is, or `--undo`, and appd undoes what the components had said how to undo.
+
 The same goes for a request that a component breaks down over. The device sends it again, eight times in two minutes, and what has nothing to do with it goes on meanwhile. If that does not help, the origin keeps it as a claim whose `state` is `failed`, and whose `reason` names the component and says how it broke. Only then does the device let go of it.
 
 Nobody has to do their work twice for that. Release a version of the component without the fault, and have everything that the broken one could not do carried out after all, in the order it was done:

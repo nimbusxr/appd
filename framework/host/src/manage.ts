@@ -116,9 +116,9 @@ async function theirs(env: Env, app: string, claims: Replayed[], team: string | 
   const by = ask({ op: "serving", app, asked: claims.map(({ subject, scope, method, path }) => ({ subject, scope, method, path })), now: Date.now() });
   const signers = team ? await registry(env).signers([...new Set(by.flatMap((it) => (it ? [it.digest] : [])))]) : {};
   return claims.map((claim, i) => {
-    const component = by[i]?.component ?? null, { id, state, status, reason, madeAt, receivedAt } = claim;
+    const component = by[i]?.component ?? null, { id, state, status, reason, madeAt, receivedAt, undoes } = claim;
     if (!team) return { not: null, told: { ...claim, component } };
-    return { not: ask({ op: "notTheirClaim", key: team, state, signer: signers[by[i]?.digest ?? ""] ?? null }), told: { id, state, component, status, reason, madeAt, receivedAt } };
+    return { not: ask({ op: "notTheirClaim", key: team, state, signer: signers[by[i]?.digest ?? ""] ?? null }), told: { id, state, component, status, reason, madeAt, receivedAt, undoes } };
   });
 }
 
@@ -290,7 +290,10 @@ async function managed(request: Request, body: any, manager: Manager, env: Env, 
       return json((await theirs(env, app, [(await part.claim(rest[1]))!.claim], team))[0].told);
     }
     if (rest[0] === "claims" && rest[1] && rest[2] === "settle" && method === "POST") {
-      const settled = await changesOf(env, app, rest[1]).settle(rest[1], String(body.by ?? manager.who));
+      const { by = manager.who, how } = body;
+      if (how !== undefined && how !== "stands" && how !== "undo") return json({ error: { code: "BAD_CLAIM", message: '"how" is "stands" or "undo"' } }, 400);
+      const settled = await changesOf(env, app, rest[1]).settle(rest[1], String(by), how);
+      if (settled && "not" in settled) { const { undoes, ...error } = settled.not; return json({ error, undoes }, 409); }
       return settled ? json(settled) : json({ error: { code: "NOT_FOUND", message: `no claim ${rest[1]}` } }, 404);
     }
     if (rest[0] === "faults" && method === "POST") { await sup.injectFault(app, body); return json({ armed: true }); }

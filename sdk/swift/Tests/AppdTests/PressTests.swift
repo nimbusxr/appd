@@ -103,6 +103,19 @@ import Testing
         #expect(phone.app.notice == nil)
     }
 
+    @Test("whatever did it died over it, and nobody knows how far it got: that is said, and no refusal; it is not sent again by itself, and pressed again it is that change")
+    func unknown() async throws {
+        let phone = Phone(), (home, _) = await phone.shows(), said = "How far it got is not known"
+        phone.host.faults = [.unknown]
+        #expect(await home.action(Host.sign).press(["name": "Ada"]).value == .unreachable(said: said))
+        #expect(home.action(Host.sign).outcome == .unreachable(said: said) && !home.action(Host.sign).underway)
+        #expect(phone.app.notice?.what == .unreachable && phone.app.notice?.said == said)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(phone.host.changes.count == 1)
+        #expect(await home.action(Host.sign).press(["name": "Ada"]).value.isDone)
+        #expect(phone.host.changes.count == 2 && phone.host.changes[0].key == phone.host.changes[1].key)
+    }
+
     @Test("a component that breaks down has answered: pressed again, it is another change")
     func broken() async {
         let phone = Phone(), (home, _) = await phone.shows()

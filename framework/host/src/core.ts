@@ -78,9 +78,19 @@ export function show(app: string, published: Published): void {
   exchange({ op: "publish", app, published });
 }
 
+/** The name of what was published before (`within` in framework/core/src/api.rs). */
+export const before = (app: string, generation: number): string => `${app}@${generation}`;
+/** What a change goes by that began when `old` was published: that, if it still can. Then it is shown to the core as well. */
+export function showBefore(app: string, old: Published): Published | null {
+  const still = ask({ op: "still", old, now: shown.get(app)! });
+  if (still) show(before(app, old.generation), still);
+  return still;
+}
+/** Nobody goes by it any more. */
+export const forget = (name: string): void => void shown.delete(name);
+
 /** An episode the core named, in the composition it decided against. */
-export function episodeOf(app: string, key: string): EpisodeView {
-  const p = shown.get(app);
+export function episodeOf(app: string, key: string, p = shown.get(app)): EpisodeView {
   const found = p?.episodes[key] ?? p?.grace[key];
   if (!found) throw new Error(`revoked: ${key} is no longer part of the composition`);
   return found;
@@ -123,9 +133,10 @@ export function means({ method }: { method: string }): Results["means"] {
 /** Ask the core. A refusal is raised as an error with the core's message and code. */
 export function ask<R extends Request>(request: R): Results[R["op"]] {
   let answer = exchange(request);
-  if (answer.error?.code === "UNLOADED" && "app" in request && shown.has(request.app)) {
-    exchange({ op: "publish", app: request.app, published: shown.get(request.app) });
-    answer = exchange(request);
+  if (answer.error?.code === "UNLOADED" && "app" in request) {
+    const names = [request.app, ..."within" in request && request.within !== undefined ? [before(request.app, request.within)] : []].filter((name) => shown.has(name));
+    for (const app of names) exchange({ op: "publish", app, published: shown.get(app) });
+    if (names.length) answer = exchange(request);
   }
   if (answer.error) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
   return answer.ok;

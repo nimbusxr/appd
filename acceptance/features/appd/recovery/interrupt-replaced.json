@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/once-replaced/main/tickets",
+  "headers": { "idempotency-key": "once-replaced-1" },
+  "body": { "after": 4000 }
+}

@@ -44,6 +44,22 @@ test("refused: in words, as a word, and a reason for each input by the name it w
   assert.equal(lend(home).outcome, undefined, "pressed again, what was said of the last time is gone");
 });
 
+test("whatever did it died over it, and nobody knows how far it got: that is said, and no refusal; it is not sent again by itself, and pressed again it is that change", async () => {
+  const said = "this was begun, and how far it got is not known: a person has to look", answer = { error: { code: "HALF_DONE", message: said } }, posts = () => asked.filter((a) => a.method === "POST");
+  const { app, home } = await opened(desk());
+  await hurried(async () => {
+    const pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+    await asked[0].with(answer, desk("As it is"), 409);
+    assert.deepEqual(await pressed, { what: "unreachable", said });
+    assert.deepEqual([lend(home).outcome, lend(home).sending, lend(home).underway, drawn(home)], [{ what: "unreachable", said }, false, false, "As it is"]);
+    assert.deepEqual([app.view.notice.what, app.view.notice.said], ["unreachable", said]);
+    await soon(); await soon();
+    assert.equal(posts().length, 1);
+  });
+  void lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  assert.deepEqual([posts().length, posts()[1].key], [2, posts()[0].key]);
+});
+
 test("a component that breaks down has answered: pressed again, it is another change", async () => {
   const { home } = await opened(desk()), pressed = lend(home).press(); await soon();
   await asked[0].with({ error: { code: "COMPONENT_ERROR", message: "it broke" } }, null, 502);

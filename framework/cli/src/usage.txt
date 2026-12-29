@@ -46,7 +46,10 @@ usage: appd <command>
                                                   what was done at a node while it was cut off and could not be applied here; --again: carry one
                                                   of them out after all, or everything that this component broke down over, now that it is
                                                   repaired: once, as whoever made it, in the order they were made
-  settle <app> <claim id> [--by <who>]            say a claim has been dealt with: it stays on record and is no longer waiting
+  settle <app> <claim id> [--stands | --undo] [--by <who>]
+                                                  say a claim has been dealt with: it stays on record and is no longer waiting. Where nobody
+                                                  knows how much was done (`undoes` in the claim), say which: --stands: it stays as it is;
+                                                  --undo: what the components had said how to undo is undone
   withdraw <app> (--subject <account> | --node <device's key>) [--by <who>]
                                                   withdraw the passes of an account, or of a lost device
   apply [<composition.yaml|json>] [--as <app>] [--stop <a,b>] [--force] [--json]

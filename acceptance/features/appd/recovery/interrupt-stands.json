@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/once-stands/main/tickets",
+  "headers": { "idempotency-key": "once-stands-1" },
+  "body": { "after": 4000 }
+}
