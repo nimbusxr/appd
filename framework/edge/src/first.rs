@@ -521,7 +521,8 @@ impl Node {
 
     /// This node's copies of what another's reads touch, as the origin gives them (framework/host/src/edge.ts,
     /// `replica`): by the same rule, and only what this one has. What it does not have it says
-    /// nothing of, so that nobody lets go of a record because of it.
+    /// nothing of, so that nobody lets go of a record because of it. And it says which changes are in them that the origin has
+    /// yet to hear of, by their names: whoever is handed one of those does not do it again on top (`has` in runtime.rs).
     fn copies_for(&self, node: Enrolled, body: &Value) -> Response {
         let Some(exec) = self.exec.read().unwrap().clone() else { return away("this node has nothing to run yet") };
         let asker = Asker { grant: None, promised: None, via: Value::Null, node, followed: Vec::new() };
@@ -551,10 +552,10 @@ impl Node {
         let entities: Vec<Value> = copies.allowed.into_iter().filter_map(|copy| {
             let schema = db.holds(&copy.name)?;
             if copy.merge.is_some() {
-                return Some(json!({ "name": copy.name, "schema": schema, "doc": db.doc(&copy.name)? }));
+                return Some(json!({ "name": copy.name, "schema": schema, "doc": db.doc(&copy.name)?, "unsent": db.unsent(&copy.name) }));
             }
             let state: Vec<Value> = db.state_list(&copy.name, "").ok()?.into_iter().map(|(key, value)| json!({ "key": key, "value": value })).collect();
-            Some(json!({ "name": copy.name, "schema": schema, "state": state, "owed": db.owed(&copy.name).filter(|owed| owed.brought.is_none()).and_then(|owed| owed.at) }))
+            Some(json!({ "name": copy.name, "schema": schema, "state": state, "unsent": db.unsent(&copy.name), "owed": db.owed(&copy.name).filter(|owed| owed.brought.is_none()).and_then(|owed| owed.at) }))
         }).collect();
         Response::json(200, &json!({ "entities": entities }))
     }
@@ -607,8 +608,9 @@ impl Node {
         let headers: BTreeMap<&str, &str> = incoming.headers.iter().filter(|(name, _)| name != HOPPED).map(|(name, value)| (name.as_str(), value.as_str())).collect();
         let asker = Asker { grant: self.granted_to(&node, &scope, &session, incoming.header("x-appd-grant")), promised: None, via: json!({ "node": node, "made": { "path": whole, "headers": headers } }), node, followed: opened.followed.clone() };
         // What follows a change that was brought here before: it is made here as the run that waits for it. If none does, this
-        // node has made its own, and that one counts. (Where such a thing is not run here at all it is the origin's to say.)
-        let after = opened.after.as_ref().map(|(kind, one)| format!("{}/{scope}/{kind}/{one}", self.config.app)).filter(|name| exec.follows(name));
+        // node has made its own, and that one counts. (Where such a thing is not run here at all it is the origin's to say. And one that
+        // is in this node's copy of the record is made at the origin as it was there.)
+        let after = opened.after.as_ref().map(|(kind, one)| format!("{}/{scope}/{kind}/{one}", self.config.app)).filter(|name| exec.follows(name) && !self.db.lock().having(&id).contains_key(name));
         if let Some(name) = &after {
             let db = self.db.lock();
             match after::brings(db.owed(name).as_ref(), &id, false, self.time()) {

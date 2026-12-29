@@ -212,10 +212,48 @@ Feature: A node asks another node before it asks the origin
     When the building command is run with 'spare first-spare'
     Then the building command's output has the following properties:
       | told    | 1 a, 2 a, 3 b, 4 a |
+      | heard   | 1 a, 2 a, 3 b, 4 a |
       | spare   | 5 b                |
       | settled | 5                  |
       | rung    | 5                  |
       | same    | true               |
+
+  Scenario: What one machine did is in the copies of the others, and is not done there a second time
+    Given a PUT request to /_admin/apps/first-copied/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.turns.artifact | turns@1.0.0 |
+    And the request is executed
+    When the building command is run with 'copied first-copied'
+    # Nobody who is there can say which turn was the one that nobody heard of. That it was given is certain.
+    Then the building command's output has the following properties:
+      | second     | 1 a, 2 a, 3 b, 4 a, 5 b, 6 b, 7 a      |
+      | third      | 1 a, 2 a, 3 b, 4 a, 5 b, 6 b, 7 a, 8 b |
+      | rings      | 7, 8                                   |
+      | after      | 9 a                                    |
+      | settled    | 9                                      |
+      | rung       | 9                                      |
+      | same       | true                                   |
+      | later      | applied, true                          |
+      | everywhere | true                                   |
+
+  Scenario: The first machine was only out of reach, and goes on with what the second one had from it
+    Given a PUT request to /_admin/apps/first-apart/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.turns.artifact | turns@1.0.0 |
+    And the request is executed
+    When the building command is run with 'apart first-apart'
+    Then the building command's output has the following properties:
+      | second     | 1 a, 2 a, 3 b, 4 a, 5 b, 6 b, 7 a      |
+      | first      | 1 a, 2 a, 3 b, 4 a, 5 b, 6 b, 7 a, 8 b |
+      | rings      | 7, 8                                   |
+      | after      | 9 a                                    |
+      | settled    | 9                                      |
+      | rung       | 9                                      |
+      | same       | true                                   |
+      | later      | applied, true                          |
+      | everywhere | true                                   |
 
   Scenario: The machine breaks while the way out is there, and the handhelds ask the origin
     Given a PUT request to /_admin/apps/first-direct/composition

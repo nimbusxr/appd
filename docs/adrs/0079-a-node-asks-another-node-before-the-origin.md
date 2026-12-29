@@ -50,6 +50,19 @@ decide (it runs what is embedded): the only new thing is whom it asks.
   its own back. Where the machine and the origin say different things, the origin's word is the last,
   and what was taken back stands again. Until two that did the same have reached each other, or the
   origin, each counts it: the number is one too many for that long.
+- **A copy says which changes are in it** that the origin has yet to hear of: their names, and which node
+  carried each out (`unsent`, beside the record). A second machine has copies of what the first one
+  decided, and goes on from there when that one breaks. Then the same changes come to it once more, from
+  the handhelds that asked for them, or from the first machine when that was only silent. Done again on
+  copies that have them, three turns would be six. So a change that is in a copy is kept for the origin
+  and writes nothing in that record, whichever of the two came first, and by whichever way; a record that
+  lacks it gets it. That is one rule, for a machine, a third one that copies from the second, and a
+  handheld (`has` in `framework/edge/src/runtime.rs`). Whoever asks for such a change hears that it was
+  done, and what came of it once the origin has said so (202): what the machine that has it only from a
+  copy would answer is what is there now, and not what they were given. The names go with the copy: the
+  origin's has none. In a record settled by merge, which is never replaced, they go when the origin was
+  told, or after thirty days. A node of an earlier version neither says them nor asks for them, and with
+  one of those it is as it was.
 - **Whoever asks says how long the answer may take.** What a node says to another carries it, sealed with
   the rest: `"within": [60000, 15000]`, in milliseconds, for the whole answer and for how long the origin
   may say nothing of it. Whoever asked waits four seconds longer than the first of the two. The node that

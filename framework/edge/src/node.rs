@@ -44,7 +44,7 @@ use crate::first::{counted_by, moving, Asker, First, CHANGES_HANDS, MEANWHILE, S
 use crate::present::{self, Done, Shows};
 use crate::runtime::{now_ms, Exec, Inputs, Response};
 use crate::sign::{self, Key};
-use crate::store::{at_once, Counts, Db, Grant, Queued, Shared, CARRIED_BYTES, TRIES};
+use crate::store::{at_once, Counts, Db, Grant, Queued, Shared, Unsent, CARRIED_BYTES, TRIES};
 use crate::times::{Measuring, Served};
 use crate::waits::{Awaited, Within, WAITS};
 use crate::machine;
@@ -165,6 +165,8 @@ impl Config {
 /// How often a node that is on its own asks for a newer version of what it runs, while its program does. Nobody waits for one,
 /// and there may be very many of them.
 const NEWER: Duration = Duration::from_secs(60);
+/// What whoever asks for a change is told that another node did, of which no more is known here than that.
+const DONE_THERE: &str = "This was done already, where it cannot be asked for now. It is kept on this device as well, and what came of it is known when it is back online.";
 
 /// An HTTP request as the node is handed it.
 pub struct Incoming {
@@ -1372,9 +1374,10 @@ impl Node {
             state: "pending".into(), status: None, answer: None, attempts: 0, inputs: String::new(), presented: shows.map(|s| s.text.clone()).unwrap_or_default(), touched: None, via: on.map(|on| on.via.clone()), counted: Counts::new(),
         };
         // Kept without being run: the person is told it is waiting, not that it happened.
-        let wait = |entry: &str| {
+        let waits = |id: &str, message: &str| Response::json(202, &json!({ "pending": true, "id": id, "message": message }));
+        let wait = |message: &str| {
             let q = queued("queue");
-            let response = Response::json(202, &json!({ "pending": true, "id": q.id, "message": format!("This is kept on this device and will be sent when it is back online. {entry} decides then.") }));
+            let response = waits(&q.id, message);
             let db = self.db.lock();
             if let Err(e) = db.enqueue(&q) {
                 return offline(format!("this could not be kept here: {e}"));
@@ -1392,7 +1395,7 @@ impl Node {
             Err(response) => return if response.status == 401 || asking.untold && asking.alone { response.with("x-appd-offline", "true") } else { response },
         };
         match (chosen.here, chosen.offline.as_deref()) {
-            (_, Some("queue")) if changes && keep => return wait(&chosen.entry),
+            (_, Some("queue")) if changes && keep => return wait(&format!("This is kept on this device and will be sent when it is back online. {} decides then.", chosen.entry)),
             (false, _) => return offline(format!("{} does not run on this node, and the origin cannot be reached", chosen.entry)),
             (true, Some("never")) => return offline(format!("{} does not answer {method} {path} without the origin", chosen.entry)),
             _ => {}
@@ -1402,16 +1405,20 @@ impl Node {
         if let Some(shows) = shows {
             self.hold_shown(&exec, shows);
         }
+        // Another node did it already, and this one took a copy with that in it. So it is not done there a second time, whoever comes
+        // with it now: who hands on what was done there, who never heard the answer, or this node, on a copy that came later.
+        let has = named.filter(|_| changes).map(|(id, _)| self.db.lock().having(id)).unwrap_or_default();
         // What a request writes, what it counted and its place among what is sent to the origin
         // are stored together: something taken off a count with no request to say why would be
         // off it for good. (A component may write something for somebody who only looks, too.)
-        let (response, wrote) = {
+        let known = keep && !has.is_empty();
+        let (response, wrote, refused) = {
             let db = self.db.lock();
             let all = match db.whole() {
                 Ok(all) => all,
                 Err(e) => return offline(format!("nothing can be stored here: {e}")),
             };
-            let (mut response, mut wrote, made) = exec.serve(&chosen, changes, given, promised);
+            let (mut response, mut wrote, made) = exec.serve(&chosen, changes, given, promised, &has);
             // (What it did for nobody before it refused them is taken back with it: they are somebody.)
             if let Some(unplaced) = data::unplaced(&asking, response.status) {
                 response = unplaced.into();
@@ -1419,7 +1426,7 @@ impl Node {
             // What is to be run after what was changed is noted with it, and that this run is over with what it did.
             if keep && (self.config.enrolled() || self.config.on_its_own()) {
                 let (now, followed) = (self.time(), on.map(|on| on.followed.as_slice()).unwrap_or_default());
-                if let Some((name, owed)) = record.as_ref().filter(|_| response.status < 400).and_then(|name| Some((name, db.owed(name)?))) {
+                if let Some((name, owed)) = record.as_ref().filter(|name| response.status < 400 && !has.contains_key(*name)).and_then(|name| Some((name, db.owed(name)?))) {
                     db.owe(name, Some(&after::ran(&owed, Ran::Done { again: exec.again() }, followed.contains(name), now)));
                 }
                 for name in wrote.iter().filter(|name| exec.follows(name)) {
@@ -1429,8 +1436,17 @@ impl Node {
                 }
             }
             // What it wrote is a guess until the origin has run the same request.
-            if changes && keep && response.status < 400 && !wrote.is_empty() && !self.config.on_its_own() {
-                let mut q = queued("run");
+            let kept_as = (changes && keep && response.status < 400 && (known || !wrote.is_empty()) && !self.config.on_its_own()).then(|| queued("run"));
+            // Whoever is given a copy of what it wrote hears that it is in there.
+            if let Some(id) = kept_as.as_ref().map(|q| q.id.as_str()).or(named.map(|(id, _)| id)).filter(|_| changes && response.status < 400 && self.config.enrolled()) {
+                let these = Unsent::from([(made.counted.clone().unwrap_or_else(|| self.key.public()), BTreeMap::from([(id.to_string(), now_ms())]))]);
+                wrote.iter().for_each(|name| db.has_now(name, &these, false));
+            }
+            if let Some(mut q) = kept_as {
+                // (Its component saw what came of it, and perhaps of others after it: it is no answer to who asked for it.)
+                if known {
+                    response = waits(&q.id, DONE_THERE);
+                }
                 q.inputs = serde_json::to_string(&made).unwrap_or_default();
                 let mut touched = exec.touched();
                 // (Whatever it looked at, it comes after the change it follows.)
@@ -1459,14 +1475,19 @@ impl Node {
             // done here. What a component refused is as it left it, at the origin too (a wrong PIN
             // counts).
             let unsaid = keep && response.status >= 400 && response.status != 401 && named.is_some_and(|(id, _)| db.was_passed(id));
-            let kept = if response.status >= 500 || unsaid { all.rollback().map(|()| false) } else { all.commit().map(|()| true) };
+            let refused = known && response.status >= 400 && response.status != 401;
+            let kept = if response.status >= 500 || unsaid || refused { all.rollback().map(|()| false) } else { all.commit().map(|()| true) };
             match kept {
                 Ok(true) => {}
                 Ok(false) => wrote.clear(),
                 Err(e) => return offline(format!("what this changed could not be stored here: {e}")),
             }
-            (response, wrote)
+            (response, wrote, refused)
         };
+        // (It was done, so a no is none, whatever its component says now that it was.)
+        if refused {
+            return wait(DONE_THERE);
+        }
         if !wrote.is_empty() && keep {
             self.tell();
         }
@@ -1754,11 +1775,11 @@ impl Node {
     /// team's to say, which a new composition can change: then it asks that of everything.
     pub fn pull(&self) -> Result<(), String> {
         let (left, sent) = (self.left.load(Ordering::SeqCst), self.sent.load(Ordering::SeqCst));
-        let (sessions, mut reads, held, docs, all) = {
+        let (sessions, mut reads, held, docs, all, unheard) = {
             let db = self.db.lock();
             let enrolled = self.config.enrolled();
             let asked = db.meta("held_as").is_some_and(|had| had == self.runs(&db));
-            (db.sessions(), db.reads(), db.kept(enrolled.then_some(ANEW)), db.docs(), if enrolled && !asked { db.kept(None) } else { Vec::new() })
+            (db.sessions(), db.reads(), db.kept(enrolled.then_some(ANEW)), db.docs(), if enrolled && !asked { db.kept(None) } else { Vec::new() }, if enrolled { db.to_be_heard(now_ms()) } else { BTreeMap::new() })
         };
         // And what the components embedded here said to read ahead, as whoever is using this node.
         let exec = self.exec.read().unwrap().clone();
@@ -1812,6 +1833,7 @@ impl Node {
         let (merged, plain): (Vec<Value>, Vec<Value>) = entities.into_iter().partition(|e| e["doc"].is_object());
         // What the origin is to run after a while: should it be out of reach by then, this node does.
         let owed: Vec<(String, Option<Owed>)> = plain.iter().map(|e| (e["name"].as_str().unwrap_or("").to_string(), e["owed"].as_u64().map(|at| Owed::new(at, at)))).collect();
+        let in_plain: Vec<(String, Unsent)> = plain.iter().map(|e| (e["name"].as_str().unwrap_or("").to_string(), unsent(e))).collect();
         let entities: Vec<(String, Option<u32>, Vec<(String, Value)>)> = plain.into_iter().map(|e| {
             let state = e["state"].as_array().cloned().unwrap_or_default().into_iter().map(|kv| (kv["key"].as_str().unwrap_or("").to_string(), kv["value"].clone())).collect();
             (e["name"].as_str().unwrap_or("").to_string(), e["schema"].as_u64().map(|s| s as u32), state)
@@ -1839,8 +1861,14 @@ impl Node {
                     let (Some(name), Ok(theirs)) = (e["name"].as_str(), serde_json::from_value::<Doc>(e["doc"].clone())) else { continue };
                     let joined = merge::join_from(&db.doc(name).unwrap_or_default(), &theirs, &self.key.public());
                     db.put_doc(name, newest(&db, e), &joined);
+                    db.has_now(name, &unsent(e), false);
+                }
+                // The origin's word, and not another node's: it has all of these now.
+                if said["generation"].is_u64() {
+                    unheard.iter().for_each(|(id, names)| db.heard_of(id, names));
                 }
                 let emptied = db.take_copy(&entities, now_ms());
+                in_plain.iter().for_each(|(name, these)| db.has_now(name, these, true));
                 // (Of what was changed here and is still to be sent the origin knows nothing yet.)
                 let (waiting, exec) = (db.waiting(), self.exec.read().unwrap().clone());
                 let runs: BTreeSet<String> = self.followed(&waiting).into_iter().flatten().collect();
@@ -1864,7 +1892,7 @@ impl Node {
                 // With the clock readings and ids it had the first time: what it made then
                 // (a session's token, say) is what it makes now.
                 let on = q.via.as_ref().and_then(|via| serde_json::from_value(via["node"].clone()).ok()).map(|node| Asker { node, grant: None, promised: None, via: Value::Null, followed: Vec::new() });
-                let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, false, serde_json::from_str(&q.inputs).ok(), self.showed_for(&q).as_ref(), None, None, on.as_ref(), false, &mut None);
+                let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, false, serde_json::from_str(&q.inputs).ok(), self.showed_for(&q).as_ref(), Some((&q.id, None)), None, on.as_ref(), false, &mut None);
                 let exec = self.exec.read().unwrap().clone();
                 if let Some(exec) = exec {
                     self.db.lock().touched(&q, exec.touched());
@@ -1901,7 +1929,13 @@ impl Node {
     pub(crate) fn docs_for(&self, with: Option<&Enrolled>) -> Vec<Value> {
         let exec = self.exec.read().unwrap().clone();
         let (Some(with), Some(exec), None) = (with, exec, self.shut()) else { return Vec::new() };
-        self.db.lock().docs().into_iter().filter(|(name, _, _)| self.shared(&exec, name, with)).map(handed).collect()
+        let db = self.db.lock();
+        db.docs().into_iter().filter(|(name, _, _)| self.shared(&exec, name, with)).map(|one| {
+            let unsent = db.unsent(&one.0);
+            let mut one = handed(one);
+            one["unsent"] = json!(unsent);
+            one
+        }).collect()
     }
 
     /// Merge another node's copies into this one's. Returns how many were taken, and the
@@ -1925,6 +1959,7 @@ impl Node {
             let db = self.db.lock();
             let mine = db.doc(name).unwrap_or_default();
             let joined = merge::join_from(&mine, &theirs, &self.key.public());
+            db.has_now(name, &unsent(d), false);
             taken += 1;
             if joined != mine {
                 let schema = newest(&db, d);
@@ -2468,6 +2503,11 @@ fn elsewhere(status: u16) -> String {
 fn handed((name, schema, doc): (String, Option<u32>, Doc)) -> Value {
     json!({ "name": name, "schema": schema, "doc": doc })
 }
+/// Which changes are in a copy that the origin has yet to hear of. (Its own have none, and a node of an earlier version does not say.)
+fn unsent(copy: &Value) -> Unsent {
+    serde_json::from_value(copy["unsent"].clone()).unwrap_or_default()
+}
+
 /// The form of such a record once this copy is merged into what is held of it: the newest that anything in it came in.
 fn newest(db: &Db, copy: &Value) -> Option<u32> {
     db.holds(copy["name"].as_str().unwrap_or("")).flatten().max(copy["schema"].as_u64().and_then(|form| u32::try_from(form).ok()))

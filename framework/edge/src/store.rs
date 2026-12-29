@@ -6,6 +6,8 @@
 //!   base_entities, base_state   those copies as the origin last gave them, so a guess can be dropped
 //!   guessed    which of them were written here since
 //!   lent       which of them somebody's device showed, and the origin did not give
+//!   unsent     the changes that are in a copy, and that the origin had not heard of when it was made; `base_unsent`, those that were in it
+//!              when it came
 //!   outbox     the requests people made while the origin could not be reached
 //!   grants     the origin's signed word on who a session is
 //!   sessions   the session last used in each scope, to ask the origin with
@@ -28,6 +30,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::BTreeSet;
 
 /// The database, and what is being stored as one, if something is (`Db::whole`).
 pub struct Db(pub Connection, RefCell<Together>);
@@ -64,6 +68,9 @@ impl Drop for Whole<'_> {
         self.1.1.take();
     }
 }
+
+/// Changes that are in a record already: the node that carried them out -> the name of each, and when that was.
+pub type Unsent = BTreeMap<String, BTreeMap<String, u64>>;
 
 /// How long it is kept what an unanswered change was to be given: as long as its sender may
 /// still ask for it.
@@ -290,7 +297,10 @@ impl Db {
              CREATE TABLE IF NOT EXISTS times (batch TEXT, key TEXT, span INTEGER, minute INTEGER, row TEXT, PRIMARY KEY (batch, key));
              CREATE TABLE IF NOT EXISTS guessed (name TEXT PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS owed (name TEXT PRIMARY KEY, at INTEGER NOT NULL, owed TEXT NOT NULL);
-             CREATE INDEX IF NOT EXISTS owed_at ON owed (at);",
+             CREATE INDEX IF NOT EXISTS owed_at ON owed (at);
+             CREATE TABLE IF NOT EXISTS unsent (name TEXT, id TEXT, by TEXT, at INTEGER, PRIMARY KEY (id, name)) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS unsent_in ON unsent (name);
+             CREATE TABLE IF NOT EXISTS base_unsent (name TEXT, id TEXT, by TEXT, at INTEGER, PRIMARY KEY (name, id)) WITHOUT ROWID;",
         )?;
         // (A device that has kept changes since before they had it. It has it already: that is the error.)
         let _ = db.execute("ALTER TABLE outbox ADD COLUMN key TEXT", []);
@@ -303,7 +313,7 @@ impl Db {
     pub fn let_go(&self) -> Result<(), String> {
         self.write_all(
             "BEGIN;
-             DELETE FROM artifacts; DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed;
+             DELETE FROM artifacts; DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed; DELETE FROM unsent; DELETE FROM base_unsent;
              DELETE FROM grants; DELETE FROM sessions; DELETE FROM reads; DELETE FROM numbers; DELETE FROM passed_on; DELETE FROM carried; DELETE FROM vouched; DELETE FROM offers; DELETE FROM shown; DELETE FROM times;
              DELETE FROM outbox WHERE state NOT IN ('pending', 'held');
              DELETE FROM meta WHERE key NOT IN ('app', 'origin', 'origin-key', 'origin-seal', 'latest', 'self', 'removed');
@@ -317,7 +327,7 @@ impl Db {
     pub fn let_go_of_whoever(&self) -> Result<(), String> {
         self.write_all(
             "BEGIN;
-             DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed;
+             DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed; DELETE FROM unsent; DELETE FROM base_unsent;
              DELETE FROM grants; DELETE FROM vouched; DELETE FROM offers; DELETE FROM shown; DELETE FROM outbox;
              DELETE FROM meta WHERE key = 'left';
              COMMIT;
@@ -414,10 +424,10 @@ impl Db {
     ///
     /// An enrolled node holds everything that was ever made at it, and does not ask for all of
     /// them each time. With `anew` it asks for what was written here since the origin gave it
-    /// (that is a guess until the origin says), for what is settled by merge, and for that many
-    /// of the others: those it asked for longest ago. What its reads touch, the origin adds.
+    /// (that is a guess until the origin says), for what another node gave it with changes in it that the
+    /// origin had not heard of, for what is settled by merge, and for that many of the others: those it asked for longest ago. What its reads touch, the origin adds.
     pub fn kept(&self, anew: Option<usize>) -> Vec<String> {
-        let old = anew.map(|some| format!("AND (name IN (SELECT name FROM guessed) OR name IN (SELECT entity FROM docs) OR name IN (SELECT name FROM base_entities ORDER BY at LIMIT {some}))")).unwrap_or_default();
+        let old = anew.map(|some| format!("AND (name IN (SELECT name FROM guessed) OR name IN (SELECT entity FROM docs) OR name IN (SELECT name FROM base_unsent) OR name IN (SELECT name FROM base_entities ORDER BY at LIMIT {some}))")).unwrap_or_default();
         self.list(&format!("SELECT name FROM entities WHERE (name NOT IN (SELECT name FROM lent) OR name IN (SELECT name FROM base_entities)) {old} ORDER BY name"))
     }
     /// What an entity keeps under a key. An error is not the same as nothing: it is there, perhaps, and
@@ -456,6 +466,7 @@ impl Db {
         for (name, schema, state) in entities {
             self.guess(name);
             let _ = self.write("INSERT OR REPLACE INTO base_entities (name, schema, at) VALUES (?, ?, ?)", params![name, schema, at as i64]);
+            let _ = self.write("DELETE FROM base_unsent WHERE name = ?", [name]);
             let had = self.write("DELETE FROM base_state WHERE entity = ?", [name]).unwrap_or_default();
             went |= had > 0 && state.is_empty();
             for (key, value) in state {
@@ -469,7 +480,7 @@ impl Db {
     pub fn forget(&self, names: &[String]) -> bool {
         let mut went = 0;
         for name in names {
-            for (table, which) in [("base_entities", "name"), ("entities", "name"), ("base_state", "entity"), ("state", "entity"), ("docs", "entity"), ("vouched", "name"), ("owed", "name")] {
+            for (table, which) in [("base_entities", "name"), ("entities", "name"), ("base_state", "entity"), ("state", "entity"), ("docs", "entity"), ("vouched", "name"), ("owed", "name"), ("unsent", "name"), ("base_unsent", "name")] {
                 went += self.write(&format!("DELETE FROM {table} WHERE {which} = ?"), [name]).unwrap_or_default();
             }
         }
@@ -483,12 +494,64 @@ impl Db {
             "INSERT OR IGNORE INTO guessed (name) SELECT name FROM lent;
              DELETE FROM entities WHERE name IN (SELECT name FROM guessed);
              DELETE FROM state WHERE entity IN (SELECT name FROM guessed);
+             DELETE FROM unsent WHERE name IN (SELECT name FROM guessed) AND name NOT IN (SELECT entity FROM docs);
              INSERT INTO entities (name, schema) SELECT name, schema FROM base_entities WHERE name IN (SELECT name FROM guessed);
              INSERT INTO state (entity, key, value) SELECT entity, key, value FROM base_state WHERE entity IN (SELECT name FROM guessed);
+             INSERT OR IGNORE INTO unsent (name, id, by, at) SELECT name, id, by, at FROM base_unsent WHERE name IN (SELECT name FROM guessed);
              DELETE FROM lent; DELETE FROM guessed;",
         );
         for (entity, schema, doc) in self.docs() {
             self.show(&entity, schema, &doc);
+        }
+    }
+
+    // ------------------------------------------------------------------ what is in a copy already
+
+    /// The changes in this record, as it is here, that the origin had not heard of when they came into it, by the node that carried
+    /// each out: this one, or another that gave a copy with that in it. Their names and when that was, and nothing else of them.
+    /// Those in a plain record go with the copy: the origin's next one has none. Those in one that is settled by merge go when the
+    /// origin has heard of them (`heard_of`).
+    pub fn unsent(&self, entity: &str) -> Unsent {
+        let rows = || -> rusqlite::Result<Vec<(String, String, i64)>> { self.0.prepare("SELECT by, id, at FROM unsent WHERE name = ?")?.query_map([entity], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect() };
+        let mut all = Unsent::new();
+        for (by, id, at) in rows().unwrap_or_default() {
+            all.entry(by).or_default().insert(id, at as u64);
+        }
+        all
+    }
+    /// The records here that have this change in them, and which node carried it out.
+    pub fn having(&self, id: &str) -> BTreeMap<String, String> {
+        let rows = || -> rusqlite::Result<BTreeMap<String, String>> { self.0.prepare("SELECT name, by FROM unsent WHERE id = ?")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect() };
+        rows().unwrap_or_default()
+    }
+    /// These changes are in the record now. `copy`: they were in the copy of it that was just taken, and are in it whatever is done
+    /// here on top is dropped.
+    pub fn has_now(&self, entity: &str, these: &Unsent, copy: bool) {
+        for (by, ids) in these {
+            for (id, at) in ids {
+                for table in if copy { &["base_unsent", "unsent"][..] } else { &["unsent"] } {
+                    let _ = self.write(&format!("INSERT OR IGNORE INTO {table} (name, id, by, at) VALUES (?, ?, ?, ?)"), params![entity, id, by, *at as i64]);
+                }
+            }
+        }
+    }
+    /// The changes in records settled by merge that the origin may not have heard of, and in which records each is. Not those that
+    /// this node has still to tell it. (It goes on saying so of one that nobody ever tells the origin, for a month.)
+    pub fn to_be_heard(&self, now: u64) -> BTreeMap<String, Vec<String>> {
+        let _ = self.write("DELETE FROM unsent WHERE at < ?", [now.saturating_sub(OVER_MS) as i64]);
+        let rows = || -> rusqlite::Result<Vec<(String, String)>> {
+            self.0.prepare("SELECT id, name FROM unsent WHERE name IN (SELECT entity FROM docs) AND id NOT IN (SELECT id FROM outbox WHERE state IN ('pending', 'held')) ORDER BY id LIMIT 2000")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+        };
+        let mut all: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (id, name) in rows().unwrap_or_default() {
+            all.entry(id).or_default().push(name);
+        }
+        all
+    }
+    /// The origin has heard of this change, and has these records with it.
+    pub fn heard_of(&self, id: &str, names: &[String]) {
+        for name in names {
+            let _ = self.write("DELETE FROM unsent WHERE id = ? AND name = ?", [id, name]);
         }
     }
 
@@ -715,6 +778,7 @@ impl Db {
         }
         let _ = self.write("INSERT OR REPLACE INTO entities (name, schema) VALUES (?, ?)", params![name, schema]);
         let _ = self.write("INSERT OR IGNORE INTO lent (name) VALUES (?)", [name]);
+        let _ = self.write("DELETE FROM unsent WHERE name = ?", [name]);
         let _ = self.write("DELETE FROM state WHERE entity = ?", [name]);
         for (key, value) in state {
             let _ = self.write("INSERT INTO state (entity, key, value) VALUES (?, ?, ?)", params![name, key, value.to_string()]);
@@ -879,6 +943,50 @@ impl Db {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A copy that another node gave says which changes are in it that the origin has not heard of. They are known here for as long as
+    /// that copy is what this node has. Those in a record that is settled by merge are, until the origin has heard of them.
+    #[test]
+    fn which_changes_are_in_a_copy_is_known_for_as_long_as_there_is_that_copy() {
+        let db = Db::open(None).unwrap();
+        let (line, bell) = ("app/main/line/one", "app/main/bell/one");
+        let copy = |n: u64| [(line.to_string(), Some(1), vec![("taken".to_string(), json!(n))])];
+        let ids = |name: &str| db.unsent(name).into_values().flat_map(BTreeMap::into_keys).collect::<BTreeSet<_>>();
+        let set = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<BTreeSet<_>>();
+        let by = |node: &str, ids: &[&str]| Unsent::from([(node.to_string(), ids.iter().map(|id| (id.to_string(), 5)).collect())]);
+        db.take_copy(&copy(2), 1);
+        db.has_now(line, &by("box", &["one", "two"]), true);
+        // The third was done here, on top.
+        db.state_put(line, "taken", &json!(3)).unwrap();
+        db.has_now(line, &by("me", &["three"]), false);
+        db.put_doc(bell, Some(1), &Doc::default());
+        db.has_now(bell, &by("box", &["one"]), false);
+        db.has_now(bell, &by("me", &["one", "three"]), false);
+        assert_eq!((ids(line), ids(bell)), (set(&["one", "two", "three"]), set(&["one", "three"])));
+        assert_eq!(db.having("one"), BTreeMap::from([line, bell].map(|name| (name.to_string(), "box".to_string()))));
+        // (Its turn comes with the next that are asked for, however many were longer ago.)
+        assert_eq!(db.kept(Some(0)), [line]);
+        // What was done here is done again on the copy that is there.
+        db.drop_guesses();
+        assert_eq!((ids(line), ids(bell)), (set(&["one", "two"]), set(&["one", "three"])));
+        // The origin gives its own: nothing is in that one that it does not know.
+        db.take_copy(&copy(2), 2);
+        assert_eq!((ids(line), ids(bell)), (set(&[]), set(&["one", "three"])));
+        // Of the other it is told, but for what still waits here: that is sent to it whole.
+        let waits = Queued { seq: 0, id: "three".into(), key: None, made_at: 2, subject: None, scope: "main".into(), method: "POST".into(), path: "/turns".into(), headers: json!({}), body: "{}".into(), mode: "run".into(), state: String::new(), status: None, answer: None,
+            attempts: 0, inputs: String::new(), presented: String::new(), touched: None, via: None, counted: Counts::new() };
+        db.enqueue(&waits).unwrap();
+        assert_eq!(db.to_be_heard(6), BTreeMap::from([("one".to_string(), vec![bell.to_string()])]));
+        db.heard_of("one", &[bell.to_string()]);
+        assert_eq!((ids(bell), db.to_be_heard(6)), (set(&["three"]), BTreeMap::new()));
+        // Nobody ever told the origin of this one.
+        db.has_now(bell, &by("box", &["never"]), false);
+        assert_eq!((db.to_be_heard(5 + OVER_MS).len(), db.to_be_heard(6 + OVER_MS).len()), (1, 0));
+        // A record that is no longer this node's to hold takes them with it.
+        db.has_now(line, &by("box", &["four"]), true);
+        db.forget(&[line.to_string(), bell.to_string()]);
+        assert_eq!((ids(line), ids(bell), db.having("four")), (set(&[]), set(&[]), BTreeMap::new()));
+    }
 
     #[test]
     fn a_guess_is_dropped_when_the_origins_copy_is_taken() {

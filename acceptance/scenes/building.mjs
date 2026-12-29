@@ -17,7 +17,10 @@
 //              well: they hear of it when they reach each other again
 //     parted   the same, and they never do: each tells the origin
 //     broken   and the building's machine breaks for good before the way out is back
-//     spare    and another machine of the building goes on for it
+//     spare    and another machine of the building goes on for it, which has heard of some of what it decided
+//     copied   the machine does what a handheld asks and breaks before it can answer, when another one has heard of all it decided.
+//              That one goes on and breaks as well, and a third goes on for it, which had it all from the second
+//     apart    the same, but the machine is only out of everybody's reach, and they reach it again before the way out is back
 //     hands    the machine is one of several, and changes hands while people work: they wait for it
 //     still    the way out is back for the handhelds, and not yet for the machine, when the machine stops in the middle of
 //              everything and goes on ten seconds later: whoever takes a turn meanwhile waits for it
@@ -48,7 +51,8 @@ import { join } from "node:path";
 import { DEFAULT_URL, ROOT, api } from "../host.mjs";
 
 const [what, app] = process.argv.slice(2);
-const machines = what === "spare" ? ["box", "spare"] : ["box"];
+const copied = ["copied", "apart"].includes(what), third = what === "copied" ? ["third"] : [];
+const machines = copied || what === "spare" ? ["box", "spare"] : ["box"];
 /** The program each node runs in, and where it answers. */
 const programs = {}, at = (node) => programs[node].url;
 /** What it started goes with it: an edge server is workerd, and the command around it (framework/cli/edge.mjs). */
@@ -70,6 +74,8 @@ const breaks = (node) => new Promise((on) => { programs[node].child.on("exit", o
 const well = async (asked) => { const r = await asked; assert.ok(r.status < 300, `${r.status} ${JSON.stringify(r.body)}`); return r.body; };
 const wait = (s) => new Promise((on) => setTimeout(on, s * 1000));
 const until = async (is, why, seconds = 20) => { for (let i = 0; i < seconds * 10; i++) { if (await is()) return; await wait(0.1); } throw new Error(`not in ${seconds} s: ${why}`); };
+/** Both handhelds ask this machine now, which is the nth they were told of, and it has so many changes for the origin. */
+const tells = (node, nth, many) => until(async () => (await status("a")).first[nth].asked && (await status("b")).first[nth].asked && (await status(node)).outbox.pending === many, "ask the other machine, and tell it what was decided before");
 const mesh = (node) => `${at(node)}/_mesh/${app}-${node}`;
 const begin = (node, first = [], scopes = ["main"], origin = DEFAULT_URL) => well(api("PUT", `/_edge/nodes/${app}-${node}`, { origin, app, scopes, first }, at(node)));
 const start = async (node, first, scopes = ["main"], origin) => {
@@ -91,9 +97,9 @@ const said = (turns) => turns.map((t) => `${t.turn} ${t.for}`).join(", ");
 const same = (told, taken, but = []) => told.every((t) => taken.some((o) => Object.keys(t).every((key) => but.includes(key) || o[key] === t[key])));
 const show = (all) => console.log(JSON.stringify(all));
 
-await Promise.all([...machines, "a", "b"].map((node) => program(node)));
+await Promise.all([...machines, ...third, "a", "b"].map((node) => program(node)));
 let first = machines.map(mesh), listener = null, way = null;
-if (["heard", "again", "unheard", "parted", "hands", "handed", "returned", "unmet"].includes(what)) {
+if (["heard", "again", "unheard", "parted", "hands", "handed", "returned", "unmet"].includes(what) || copied) {
   // Everything that goes between a handheld and the machine goes by here.
   const passed = [];
   listener = createServer((q, a) => { const parts = []; q.on("data", (d) => parts.push(d)); q.on("end", async () => {
@@ -102,7 +108,7 @@ if (["heard", "again", "unheard", "parted", "hands", "handed", "returned", "unme
     const message = { body };
     listener.messages.push(message);
     // One of the machine's two addresses says that it changes hands, once; the other as well, and later.
-    const second = q.url.endsWith("?second"), here = second ? "second" : "first";
+    const second = q.url.endsWith("?second"), spare = q.url.endsWith("?spare"), here = second ? "second" : "first";
     if (listener.gone.has(here)) return a.destroy();
     if (listener.hands && body && (second || !listener.said)) {
       listener.said = true;
@@ -111,8 +117,8 @@ if (["heard", "again", "unheard", "parted", "hands", "handed", "returned", "unme
     }
     if (listener.moves === true || listener.moves === here) return a.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: "MOVING" } }));
     if (listener.changes && body) { const m = JSON.parse(body); m.sealed = m.sealed.slice(0, 2000) + (m.sealed[2000] === "A" ? "B" : "A") + m.sealed.slice(2001); body = JSON.stringify(m); }
-    const r = await fetch(mesh("box"), { method: q.method, headers: { "content-type": "application/json" }, body: body || undefined }), text = await r.text();
-    if (listener.loses) return a.destroy();
+    const r = await fetch(mesh("box"), { method: q.method, headers: { "content-type": "application/json" }, body: body || undefined }).catch(() => null), text = await r?.text();
+    if (!r || await listener.loses?.(spare)) return a.destroy();
     passed.push(text);
     if (body) message.became = JSON.parse(text).error?.code ?? "answered";
     a.writeHead(r.status, { "content-type": "application/json" }).end(text);
@@ -123,6 +129,7 @@ if (["heard", "again", "unheard", "parted", "hands", "handed", "returned", "unme
   listener.gone = new Set(["returned", "unmet"].includes(what) ? ["second"] : []);
   first = [`http://127.0.0.1:${listener.address().port}/_mesh/box`];
   if (["handed", "returned", "unmet"].includes(what)) first.push(`${first[0]}?second`);
+  if (copied) first.push(...["spare", ...third].map(mesh));
 }
 if (["late", "died", "silent"].includes(what)) {
   // The machine's way to the origin goes by here, and what the origin says of a change that was done
@@ -143,7 +150,8 @@ if (["late", "died", "silent"].includes(what)) {
   await new Promise((on) => way.server.listen(0, "127.0.0.1", on));
 }
 await start("box", [], what === "stranger" ? ["elsewhere"] : ["main"], way ? `http://127.0.0.1:${way.server.address().port}` : undefined);
-if (what === "spare") await start("spare", [mesh("box")]);
+if (machines.includes("spare")) await start("spare", [copied ? `${first[0]}?spare` : mesh("box")]);
+if (what === "copied") await start("third", [mesh("spare")]);
 for (const node of ["a", "b"]) {
   // The first of them asks a machine that cannot have heard of it: it has no way to the origin just then.
   const early = what === "again" && node === "a";
@@ -153,11 +161,14 @@ for (const node of ["a", "b"]) {
   await until(() => listener.messages.some((m) => m.became === "NOT_ENROLLED"), "ask a machine that has not heard of it");
   await link("box", true);
 }
-const all = [...machines, "a", "b"];
+const all = [...machines, ...third, "a", "b"];
 // Each hears from the origin which others were enrolled.
 for (const node of [...all, ...all]) await sync(node);
 if (what !== "stranger") await until(async () => (await status("a")).first[0].asked && (await status("b")).first[0].asked, "ask the building's machine");
+/** Has it heard, by now, of everything that the machine it asks first has decided by itself? */
+const hears = async (node) => { await until(async () => (await status(node)).first[0].alone, "hear that the other machine decides by itself"); await sync(node); };
 const cut = () => Promise.all(all.map((node) => link(node, false)));
+let later = null;
 
 if (what === "whose") {
   const ask = async (node) => (await api("POST", `/@${app}-${node}/${app}/main/turns`, { for: node }, at(node))).status;
@@ -242,7 +253,9 @@ if (what === "whose") {
   for (const node of all) await sync(node);
   await cut();
   const before = await status("a");
-  told.push(await take("a"), await take("b"), await take("a"));
+  told.push(await take("a"), await take("b"));
+  if (machines.includes("spare")) await hears("spare");
+  told.push(await take("a"));
   const out = { told: said(told), link: (await status("a")).link };
   assert.equal(before.first[0].asked, true);
   if (what === "out") {
@@ -269,13 +282,13 @@ if (what === "whose") {
   } else if (what === "unheard" || what === "parted") {
     await until(async () => JSON.stringify((await status("a")).problem) === "null" && (await seen("a")).length === 4, "see what the building decided");
     await sync("a");
-    listener.loses = true;
+    listener.loses = () => true;
     told.push(await take("a"));
     out.alone = said(told.slice(-1));
     out.both = [(await looks("box")).taken.length, (await looks("a")).taken.length].join(", ");
     if (what === "unheard") {
       // They reach each other again, and the way out is still gone.
-      listener.loses = false;
+      listener.loses = null;
       await until(async () => (await status("a")).first[0].asked && (await status("a")).problem === null, "ask the machine again");
       await until(async () => (await Promise.all(["box", "a", "b"].map(looks))).every((it) => it.taken.length === 5 && it.rung === 5), "count it once, all three").catch(() => {});
       out.counted = (await Promise.all(["box", "a", "b"].map(looks))).map((it) => it.rung).join(", ");
@@ -353,9 +366,57 @@ if (what === "whose") {
     await breaks("box");
   } else if (what === "spare") {
     await breaks("box");
-    await until(async () => (await status("a")).first[1].asked && (await status("b")).first[1].asked && (await seen("spare")).length === 4, "ask the other machine, and tell it what the first had decided");
+    await tells("spare", 1, 3);
+    out.heard = said(await seen("spare"));
     told.push(await take("b"));
     out.spare = said(told.slice(-1));
+  } else if (copied) {
+    // Two quick taps, in one request.
+    const taps = { scope: "main", asks: ["one", "two"].map((key) => ({ key, method: "POST", path: "/turns", body: JSON.stringify({ for: "b" }) })) };
+    told.push(...(await well(api("POST", `/@${app}-b/${app}/_together`, taps, at("b"), { authorization: "Bearer key-of-somebody" }))).answers.map(({ answer }) => answer));
+    // The machine does this one. Its answer never comes, and by then the other one has a copy with that in it.
+    let gone = false, going = null;
+    const goes = async () => {
+      await sync("spare");
+      gone = true;
+      if (what === "copied") await breaks("box");
+    };
+    listener.loses = async (spare) => {
+      if (gone) return true;
+      if (spare || !going && (await seen("box")).length < 7) return false;
+      await (going ??= goes());
+      return true;
+    };
+    const unheard = await api("POST", `/@${app}-a/${app}/main/turns`, { for: "a" }, at("a"), { authorization: "Bearer key-of-somebody" });
+    await tells("spare", 1, 6);
+    out.second = said(await seen("spare")), out.rings = [(await looks("spare")).rung];
+    told.push(await take("b"));
+    if (what === "copied") {
+      await hears("third");
+      await breaks("spare");
+      await tells("third", 2, 7);
+      out.third = said(await seen("third")), out.rings.push((await looks("third")).rung);
+      told.push(await take("a"));
+      out.after = said(told.slice(-1));
+    } else {
+      listener.loses = null;
+      await tells("box", 0, 7);
+      // (What the other machine counted comes with a handheld's next question.)
+      await until(async () => (await looks("box")).rung === 8, "hear what the other machine counted").catch(() => {});
+      out.first = said(await seen("box")), out.rings.push((await looks("box")).rung);
+      told.push(await take("a"));
+      out.after = said(told.slice(-1));
+    }
+    out.rings = out.rings.join(", ");
+    // What came of it, for whoever pressed once and does no more: they were told that it was done, or, had all of that taken longer
+    // than they wait, what their own device did.
+    const { id = unheard.headers["x-appd-pending"] } = unheard.body;
+    out.unheard = unheard.status;
+    later = async (taken) => {
+      const { changes } = await well(api("GET", `/@${app}-a/${app}/main/_changes`, undefined, at("a"), { authorization: "Bearer key-of-somebody" }));
+      const it = changes.find((one) => one.id === id);
+      return it && [it.state, same([it.answer], taken, ["turn"])].join(", ");
+    };
   } else if (what === "again") {
     // Everything that was recorded, sent to the same machine once more. (Not what is still on its way: that
     // would be the first time.)
@@ -374,10 +435,15 @@ if (what === "whose") {
     out.changed = (await status("a")).first[0].asked;
     listener.changes = false;
   }
-  const back = all.filter((node) => node !== "box" || !["broken", "spare"].includes(what));
+  const broken = { broken: ["box"], spare: ["box"], copied: machines }[what] ?? [], back = all.filter((node) => !broken.includes(node));
   for (const node of back) await link(node, true);
   const { taken, rung } = await settled(...back);
   Object.assign(out, { settled: taken.length, rung, same: same(told, taken, back.includes("box") && !["heard", "late"].includes(what) ? [] : ["turn"]) });
+  if (copied) {
+    out.later = await later(taken);
+    for (const node of back) await sync(node);
+    out.everywhere = (await Promise.all(back.map(looks))).every((has) => JSON.stringify([has.taken, has.rung]) === JSON.stringify([taken, rung]));
+  }
   show(out);
 }
 listener?.close();

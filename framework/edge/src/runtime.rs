@@ -183,6 +183,9 @@ pub struct Exec {
     /// The records settled by merge whose answers were given: this node's copy carries what the
     /// request did to them already, and should it be refused now, that is not undone.
     there: Mutex<HashSet<String>>,
+    /// Another node did the request already, and this one took copies with that in them. In which records it is: what it writes
+    /// there is there, and is not stored a second time.
+    has: Mutex<Has>,
     /// What this node added to each counter of such records, where it is the first to run the request.
     counted: Mutex<Counts>,
     /// What the origin was told this request would be given, where it was passed on first: what
@@ -194,6 +197,14 @@ pub struct Exec {
     again: Mutex<Option<u32>>,
     /// What its components said to whoever looks at the moment.
     pub(crate) remembered: Remembered,
+}
+
+/// What is known here of a request that another node did: which one that was, and the records whose copies here have it in them,
+/// with whether this run wrote there again.
+#[derive(Default)]
+struct Has {
+    by: Option<String>,
+    records: BTreeMap<String, bool>,
 }
 
 #[derive(Debug)]
@@ -320,7 +331,7 @@ impl Exec {
     #[allow(clippy::too_many_arguments)]
     pub fn new(app: &str, scopes: Option<Vec<String>>, held: Held, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool) -> Result<Exec, String> {
         let published = Published { snapshot, generation, grace: BTreeMap::new() };
-        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), asked: AtomicUsize::new(0), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
+        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), asked: AtomicUsize::new(0), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
         let wanted: BTreeMap<(String, Share), String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
         for ((digest, may), name) in wanted {
             let Some(manifest) = exec.db.lock().manifest(&digest) else { continue };
@@ -544,8 +555,8 @@ impl Exec {
     }
 
     /// Run a route of a component embedded here, as the origin would. Returns the answer, the
-    /// entities it wrote, and the clock readings and ids it was given.
-    pub fn serve(self: &Arc<Self>, chosen: &Chosen, changes: bool, given: Option<Inputs>, promised: Option<Promised>) -> (Response, Vec<String>, Inputs) {
+    /// entities it wrote, and the clock readings and ids it was given. `has`: the records that have it in them already.
+    pub fn serve(self: &Arc<Self>, chosen: &Chosen, changes: bool, given: Option<Inputs>, promised: Option<Promised>, has: &BTreeMap<String, String>) -> (Response, Vec<String>, Inputs) {
         // (What is run again is given what it was given before, in the order in which it asks.)
         let looks = (!changes && given.is_none() && promised.is_none()).then(|| self.remembered.whose(&chosen.who.subject));
         self.wrote.lock().unwrap().clear();
@@ -556,6 +567,7 @@ impl Exec {
         *self.there.lock().unwrap() = given.merged.keys().filter_map(|on| on.rsplit_once('#')).map(|(name, _)| name.to_string()).collect();
         *self.given.lock().unwrap() = given;
         *self.promised.lock().unwrap() = promised;
+        *self.has.lock().unwrap() = Has { by: has.values().next().cloned(), records: has.keys().map(|name| (name.clone(), false)).collect() };
         let frame = Frame { who: chosen.who.clone(), episode: chosen.episode.clone(), entity: None, looks, depth: 0 };
         let asked = json!({ "kind": "call", "entrypoint": chosen.entrypoint, "method": "fetch", "args": chosen.args });
         let answer = match self.snapshot().episodes.get(&chosen.episode).ok_or_else(|| format!("revoked: {} is no longer part of the composition", chosen.episode)).and_then(|ep| self.invoke(ep, asked, frame)) {
@@ -571,13 +583,13 @@ impl Exec {
                 }
             }
         }
-        let wrote = std::mem::take(&mut *self.wrote.lock().unwrap());
+        let (wrote, has) = (std::mem::take(&mut *self.wrote.lock().unwrap()), std::mem::take(&mut *self.has.lock().unwrap()));
         for (name, written) in self.touched.lock().unwrap().iter_mut() {
-            *written |= wrote.contains(name);
+            *written |= wrote.contains(name) || has.records.get(name) == Some(&true);
         }
         let mut made = std::mem::take(&mut *self.made.lock().unwrap());
-        if self.there.lock().unwrap().is_empty() && !made.merged.is_empty() {
-            made.counted = Some(self.me.clone());
+        if !made.merged.is_empty() && (has.by.is_some() || self.there.lock().unwrap().is_empty()) {
+            made.counted = has.by.or_else(|| Some(self.me.clone()));
         }
         (answer.into(), wrote, made)
     }
@@ -688,6 +700,8 @@ impl Exec {
                 let key = text(&request["key"]);
                 let said = match op {
                     "state.get" => db.state_get(entity, &key).map(|had| had.unwrap_or(Value::Null)),
+                    "state.put" if self.has(entity) => Ok(Value::Null),
+                    "state.delete" if self.has(entity) => db.state_get(entity, &key).map(|had| json!(had.is_some())),
                     "state.put" => db.state_put(entity, &key, &request["value"]).map(|wrote| {
                         if wrote {
                             self.note(entity);
@@ -750,6 +764,13 @@ impl Exec {
                 };
                 if let Some(schema) = stored.filter(|form| !appd_core::entity::can_read(declared.schema, &declared.reads, *form)) {
                     return Err(format!("{kind}/{id} is stored at schema {schema}, which {}@{} (schema {}) does not declare it can read", owner.artifact.name, owner.artifact.version, declared.schema));
+                }
+                // (Whoever did it has counted it, and their count comes with their copy.)
+                if merge.is_some() {
+                    let mut has = self.has.lock().unwrap();
+                    if has.by.is_some() {
+                        has.records.entry(name.clone()).or_default();
+                    }
                 }
                 let asked = json!({ "kind": "entity", "entity": kind, "id": id, "method": method, "args": args });
                 // It is not undone here: the component is answered, and nothing of it is stored.
@@ -820,6 +841,10 @@ impl Exec {
         }
     }
 
+    /// Whether what the request writes in this record is there already.
+    fn has(&self, entity: &str) -> bool {
+        self.has.lock().unwrap().records.get_mut(entity).map(|again| *again = true).is_some()
+    }
     fn note(&self, entity: &str) {
         let mut wrote = self.wrote.lock().unwrap();
         if !wrote.iter().any(|e| e == entity) {
