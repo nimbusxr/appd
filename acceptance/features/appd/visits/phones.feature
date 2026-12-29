@@ -74,7 +74,7 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
 
-  @flutter
+  @android @flutter
   Scenario: They pay in a window over the app and are back in it on an Android phone, in an app made with Flutter
     Given a PUT request to /_admin/apps/visit-flutter-android/composition
     And a request payload using an application/json empty content template
@@ -95,7 +95,7 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
 
-  @flutter
+  @ios @flutter
   Scenario: They pay in a window over the app and are back in it on an iPhone, in an app made with Flutter
     Given a PUT request to /_admin/apps/visit-flutter-iphone/composition
     And a request payload using an application/json empty content template
@@ -116,7 +116,7 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
 
-  @react-native
+  @android @react-native
   Scenario: They pay in a window over the app and are back in it on an Android phone, in an app made with React Native
     Given a PUT request to /_admin/apps/visit-react-android/composition
     And a request payload using an application/json empty content template
@@ -137,7 +137,7 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
 
-  @react-native
+  @ios @react-native
   Scenario: They pay in a window over the app and are back in it on an iPhone, in an app made with React Native
     Given a PUT request to /_admin/apps/visit-react-iphone/composition
     And a request payload using an application/json empty content template

@@ -85,3 +85,24 @@ test("no two scenarios have the same application, or the same node", () => {
   assert.ok(by.size > 500, "the features are where this looks for them");
   assert.deepEqual([...by].filter(([, all]) => all.length > 1).map(([one, all]) => `${one}: ${all.join(", ")}`), []);
 });
+
+/** The scenarios of a feature that are about an app for phones and do not say on which phone: GitHub starts them by that tag, and one without it runs nowhere. */
+function phoneless(file, text) {
+  const found = [], of = (line) => line.match(/@[\w:.-]+/g) ?? []; let all = [], tags = [];
+  for (const [i, line] of text.split("\n").entries()) {
+    if (/^\s*@/.test(line)) tags.push(...of(line));
+    else if (/^\s*Feature:/.test(line)) [all, tags] = [tags, []];
+    else if (/^\s*Scenario( Outline)?:/.test(line)) {
+      const has = new Set([...all, ...tags]); tags = [];
+      if ((has.has("@flutter") || has.has("@react-native")) && !has.has("@ios") && !has.has("@android")) found.push(`${file}:${i + 1}`);
+    }
+  }
+  return found;
+}
+
+test("a scenario with an app for phones says which phone it needs", () => {
+  const all = kept("acceptance/features").filter((file) => file.endsWith(".feature"));
+  assert.deepEqual(all.flatMap((file) => phoneless(file, read(file))), []);
+  // And it would say so.
+  assert.deepEqual(phoneless("one", "@flutter\nFeature: One\n  @ios\n  Scenario: On an iPhone\n  @waits\n  Scenario: On neither\n"), ["one:6"]);
+});
