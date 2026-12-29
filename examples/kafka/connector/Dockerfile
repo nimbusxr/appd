@@ -1,5 +1,5 @@
 # Kafka Connect with this connector in it, and with what of Debezium makes its messages, as Debezium ships it (debezium/connect 3.8.0.Final).
-FROM quay.io/debezium/connect@sha256:8e470cbb09df77f4ddc92427bf0b518c4e521d71fcea5f19a1aee4e910563dc9 AS made
+FROM quay.io/debezium/connect:3.8.0.Final@sha256:269e1be6a99f5a76a9e9d8519334c16c3ef03d54128a2ba01f3b65f6d7a280b0 AS made
 COPY src /tmp/src
 # (That image has Java's compiler, though no program of that name, and nothing that makes a jar but Python.)
 RUN mkdir /tmp/made /tmp/plugin && cd /tmp/made \
