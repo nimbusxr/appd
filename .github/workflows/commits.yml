@@ -1,0 +1,30 @@
+name: commits
+
+on:
+  # pull_request (not pull_request_target): the check only reads what the commits say, so the
+  # read-only token of fork pull requests is enough.
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  # A pull request is merged by rebase, so each of its commits is on main as it is, and release-please reads every one.
+  conventional:
+    # Not for the release PR: release-please writes that commit.
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-26.04
+    steps:
+      - name: each commit says what kind it is
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[] | "\(.sha[0:8]) \(.commit.message | split("\n")[0])"' > commits
+          cat commits
+          if grep -vP '^\w{8} (feat|fix|perf|refactor|docs|test|build|ci|chore|revert)(\([^()]+\))?!?: \S' commits > wrong; then
+            echo "::error::These do not begin like \`fix(edge): …\` (CONTRIBUTING.md, \"Conventional commits\"): $(paste -sd ';' wrong)"
+            exit 1
+          fi

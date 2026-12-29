@@ -30,8 +30,8 @@ What each folder is, and how to run it, is in [docs/inside.md](docs/inside.md). 
    no example. `docs/` claims nothing that no scenario shows.
 5. **Generated files are committed and checked.** `mise run bindings` after a change to a Rust type the host sees,
    `mise run types` after one to the building blocks' schema.
-6. **Conventional commits.** Pull requests are squash-merged and the title becomes the commit message, e.g.
-   `feat(sdk-go): …` or `fix(edge): …`. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
+6. **Conventional commits.** Pull requests are merged by rebase, so each commit is on `main` as you wrote it, and says what it is, e.g.
+   `feat(sdk-go): …` or `fix(edge): …`: tidy them up before you ask for the merge. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
    `chore`, `revert`; add `!` for breaking changes.
 7. **GitHub runs the checks.** For each pull request it runs what the change can have to do with: most parts of `mise run test`,
    and every scenario that needs no iPhone; what nodes and devices do runs against an edge server as well. The scenarios on iPhones run on a Mac of our own (by themselves, and
