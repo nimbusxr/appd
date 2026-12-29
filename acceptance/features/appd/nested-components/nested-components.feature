@@ -225,6 +225,27 @@ Feature: Nested components
       | pages | ["news"]     |
       | notes | ["forecast"] |
 
+  @asvs:13.2.2
+  Scenario: A component gives what it installs no secret that nobody gave it
+    Given a PUT request to /_admin/secrets/nested-secret/key
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | value | nobody-is-told-this |
+    And the request is executed
+    And a 2nd ordered PUT request to /_admin/apps/nested-secret/composition
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | scopes.main.components.paper.artifact      | bundle@1.0.0                                                              |
+      | scopes.main.components.paper.config.pieces | [{"name":"desk","artifact":"lookout@1.0.0","secret":"nested-secret/key"}] |
+    And a 3rd ordered GET request to /_admin/apps/nested-secret/scopes/main/components/paper
+    When the 2nd ordered request is executed
+    And the 3rd ordered request is executed
+    Then the response payload properties for 2nd ordered response are:
+      | components['main/paper']      | failed    |
+      | components['main/paper>desk'] | undefined |
+    And the response payload properties for 3rd ordered response are:
+      | failure.message | it gives a component that it installs the secret "nested-secret/key", which it was not given itself: that is for the composition to say |
+
   Scenario: Removing a component removes its children and theirs
     Given a PUT request to /_admin/apps/nested-deep-remove/composition
     And a request payload using an application/json empty content template

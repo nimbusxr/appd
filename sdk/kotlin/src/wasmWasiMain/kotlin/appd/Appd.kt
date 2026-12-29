@@ -296,7 +296,8 @@ fun handOn(r: Request, capability: String, entry: Entry, method: String): JsonEl
  *  component's and removes it when this component leaves. `handler`: the entrypoint asked about it. */
 fun register(capability: String, operation: String, id: String, data: Any?, handler: String? = null) { host("register", "capability" to capability, "operation" to operation, "id" to id, "data" to data, "handler" to handler) }
 
-/** During activation: install another component as a child of this one. */
+/** During activation: install another component as a child of this one. Its configuration may name a secret, or a system outside, only as this
+ *  component's own does: which there are for a component, the composition says. */
 fun install(name: String, artifact: String, config: Any? = obj()) { host("install", "name" to name, "artifact" to artifact, "config" to config) }
 
 /** Record an obligation: while any is held, a component that is being removed keeps serving. */

@@ -29,7 +29,8 @@ The numbers are requirements of [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/t
 
 - **Every request to the management port is signed**: its method, address and content. One that was changed, sent twice, or signed more than a minute ago is not carried out. (4.1.5)
 - **There is no password that never changes.** Operators, teams and other applications sign with a key; what cannot sign gets a token for an hour at most, checked every time. An instance that was told of no key is managed by nobody. (9.1.1, 9.2.1, 13.2.1)
-- **A team can release its own components and nothing else.** It gives them no secret, no outside system and no more of the machine than an operator did. (13.2.2)
+- **A team can release versions of its own components in a composition.** It gives them no secret, no outside system and no more of the machine than an operator did. (13.2.2)
+- **What a component installs reaches nothing that the component itself does not reach**: no secret and no outside system. It may be any component that was published and that the application trusts, also another team's, and it runs as part of the one that installed it. (13.2.2)
 - **What was changed, by whose key, and what came of it is written down**, and so is whatever was refused. No configuration and no secret is in it. `appd asked` shows it. (16.2.1, 16.2.5, 16.3.2)
 
 ### Devices

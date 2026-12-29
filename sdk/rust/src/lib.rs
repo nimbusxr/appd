@@ -548,7 +548,8 @@ pub fn register(capability: &str, operation: &str, id: &str, data: Value, handle
     host(json!({ "op": "register", "capability": capability, "operation": operation, "id": id, "data": data, "handler": handler })).map(|_| ())
 }
 
-/// During activation: install another component as a child of this one.
+/// During activation: install another component as a child of this one. Its configuration may name a secret, or a system outside, only as this
+/// component's own does: which there are for a component, the composition says.
 pub fn install(name: &str, artifact: &str, config: Value) -> Result<()> {
     host(json!({ "op": "install", "name": name, "artifact": artifact, "config": config })).map(|_| ())
 }

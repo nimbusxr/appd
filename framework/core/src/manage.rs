@@ -516,6 +516,14 @@ pub fn not_theirs(key: &str, was: Option<&EntrySpec>, now: Option<&EntrySpec>, s
     Some(format!("this would give the component {}, which it does not have: that is for an operator to say", more.split('\n').next().unwrap_or("")))
 }
 
+/// What a component would let another one reach that it installs, and may not reach itself, by the configuration of each. None: nothing. Which secrets and
+/// systems outside there are for a component is for the composition to say, and what a component installs is no way around that.
+pub fn beyond(own: &Json, given: &Json) -> Option<String> {
+    let had = reaches(own);
+    let more = reaches(given).into_iter().find(|r| !had.contains(r))?;
+    Some(format!("it gives a component that it installs {}, which it was not given itself: that is for the composition to say", more.split('\n').next().unwrap_or("")))
+}
+
 /// What a configuration lets a component reach: the secrets it names, and the systems outside,
 /// each with all that is said of it.
 fn reaches(config: &Json) -> Vec<String> {
@@ -772,5 +780,24 @@ mod tests {
         assert!(!may(None, Some(spec("cart", bank.clone()))));
         assert!(!may(Some(spec("cart", bank.clone())), Some(spec("cart", json!({ "config": { "outside": { "bank": { "url": "https://elsewhere", "key": { "$secret": "bank/key" } } } } })))));
         assert!(!may(Some(spec("cart", bank)), Some(spec("cart", json!({ "config": { "note": { "$secret": "other" } } })))));
+    }
+
+    #[test]
+    fn a_component_gives_what_it_installs_no_secret_and_no_system_that_it_was_not_given() {
+        let secret = |name: &str| json!({ "$secret": name });
+        let own = json!({ "key": secret("books/key"), "outside": { "log": { "tcp": "log:1", "password": secret("log/reader") } } });
+        for given in [Json::Null, json!({ "label": "Sale" }), json!({ "sign": secret("books/key") }), json!({ "sign": secret("log/reader") }), own.clone()] {
+            assert_eq!(beyond(&own, &given), None, "{given}");
+        }
+        let elsewhere = json!({ "tcp": "elsewhere:1", "password": secret("log/reader") });
+        for (given, what) in [
+            (json!({ "sign": secret("other/key") }), "the secret \"other/key\""), (json!({ "deep": [{ "in": secret("other/key") }] }), "the secret \"other/key\""),
+            (json!({ "outside": { "log": elsewhere } }), "the system \"log\""), (json!({ "outside": { "bank": { "url": "https://bank", "key": "made-up" } } }), "the system \"bank\""), (json!({ "outside": ["log"] }), "systems outside"),
+        ] {
+            // (It says what, and nothing that stands there.)
+            let why = beyond(&own, &given).unwrap_or_default();
+            assert!(why.contains(what) && !["elsewhere:1", "https://bank", "made-up"].iter().any(|said| why.contains(said)), "{given}: {why}");
+        }
+        assert!(beyond(&Json::Null, &json!({ "sign": secret("books/key") })).is_some());
     }
 }

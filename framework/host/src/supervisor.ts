@@ -576,6 +576,9 @@ export class Supervisor extends DurableObject<Env> {
         await this.crashPoint();
       }),
       install: (r) => guard(async () => {
+        // (Which one, and how it is configured, is all that a component says of another.)
+        const beyond = ask({ op: "beyond", own: activating.episode.config as any, given: (r.config ?? null) as any });
+        if (beyond) throw new Refusal("FORBIDDEN", beyond);
         const spec = await this.resolve({ artifact: r.artifact, config: r.config ?? null });
         const child = this.engine({ op: "instantiate", fiber, episode, name: r.name, spec });
         this.step([{ type: "instantiate", fiber, episode, detail: child }]);

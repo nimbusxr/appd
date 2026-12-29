@@ -256,6 +256,8 @@ pub enum Request {
     MayNotPublish { key: String, name: String, signer: Option<String>, known: bool, latest: Option<String> },
     /// Why the team with this key may not change a component like this. None: it may.
     NotTheirs { key: String, was: Option<EntrySpec>, will: Option<EntrySpec>, signers: BTreeMap<String, Option<String>> },
+    /// What a component that installs another one would let it reach, and may not reach itself: by the configuration of each. None: nothing.
+    Beyond { own: Json, given: Json },
     /// Why a claim is not that team's to have carried out again, nor to be told of. None: it is.
     NotTheirClaim { key: String, state: String, signer: Option<String> },
     /// What a component may take for one request that no composition says anything of.
@@ -424,6 +426,7 @@ pub struct Results {
     may_not_manage: Option<String>,
     may_not_publish: Option<String>,
     not_theirs: Option<String>,
+    beyond: Option<String>,
     not_their_claim: Option<String>,
     share: Share,
     counted: String,
@@ -754,6 +757,7 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::MayNotManage { manager, method, parts, query } => answer(|r| &r.may_not_manage, manage::may_not(&manager, &method, &parts, &query)),
         Request::MayNotPublish { key, name, signer, known, latest } => answer(|r| &r.may_not_publish, manage::may_not_publish(&key, &name, signer.as_deref(), known.then_some(latest.as_deref()))),
         Request::NotTheirs { key, was, will, signers } => answer(|r| &r.not_theirs, manage::not_theirs(&key, was.as_ref(), will.as_ref(), &signers)),
+        Request::Beyond { own, given } => answer(|r| &r.beyond, manage::beyond(&own, &given)),
         Request::NotTheirClaim { key, state, signer } => answer(|r| &r.not_their_claim, manage::not_their_claim(&key, &state, signer.as_deref())),
         Request::Share {} => answer(|r| &r.share, Share::default()),
         Request::Counted { may } => answer(|r| &r.counted, crate::limits::kind(may)),

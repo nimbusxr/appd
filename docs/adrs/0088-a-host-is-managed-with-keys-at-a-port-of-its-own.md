@@ -43,6 +43,10 @@ application trusts.
   remove one by force: that abandons what the component still owes, and is for an operator to say.
   Of the claims it sees those that its own component refused or broke down over, without who asked for
   what, and has them carried out again (ADR 127, `not_their_claim`). Settling one is an operator's.
+- **Nor does a component give what nobody gave it.** One that installs others hands each a configuration while it starts. Since 28 December 2026 that is held
+  to what its own says at that time, by the same comparison as a team's change (`beyond` in `manage.rs`): it may name the secrets that this one names, and the
+  systems outside exactly as they are said there. With anything more the component does not start. What one of these needs besides, an operator installs in the composition.
+  Which one it installs is up to it: any that was published and that the application trusts, also another team's, for a bundle of several teams' components is something people make on purpose, and it reaches nothing by that.
 - **What a team may do that is worth knowing:** its component may answer a condition nobody answered yet.
   Where somebody does, a second answer is refused, whoever asks.
 - **What was asked is on record** (`framework/host/src/asked.ts`, `appd asked`): when, whose key, what, and what came

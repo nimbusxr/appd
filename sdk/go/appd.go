@@ -522,7 +522,8 @@ func orNull(said string) any {
 	return said
 }
 
-// Install installs, during activation, another component as a child of this one.
+// Install installs, during activation, another component as a child of this one. Its configuration may name a secret, or a system
+// outside, only as this component's own does: which there are for a component, the composition says.
 func Install(name, artifact string, config any) error {
 	return tell(ask{"op": "install", "name": name, "artifact": artifact, "config": config})
 }
