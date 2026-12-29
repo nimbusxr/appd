@@ -1,0 +1,24 @@
+{
+  "mappings": [
+    {
+      "name": "toll",
+      "request": { "method": "GET", "urlPath": "/office/toll" },
+      "response": {
+        "status": 200,
+        "headers": { "content-type": "text/html; charset=utf-8" },
+        "body": "<!DOCTYPE html><html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width\"><title>The toll office</title></head><body><h1>The toll office</h1><p>Toll {{request.query.of}} is one crown.</p><p><a href=\"{{request.query.back}}?paid=yes&amp;of={{request.query.of}}\">Pay one crown</a></p><p><a href=\"{{request.query.back}}?paid=no\">Do not pay</a></p></body></html>",
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "name": "pass",
+      "request": { "method": "GET", "urlPath": "/office/pass" },
+      "response": {
+        "status": 200,
+        "headers": { "content-type": "text/html; charset=utf-8" },
+        "body": "<!DOCTYPE html><html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width\"><title>The pass office</title></head><body><h1>Whose pass is it?</h1><p><a href=\"{{request.query.back}}?name=ada\">It is Ada's</a></p><p><a href=\"{{request.query.back}}?why=lost\">I lost it</a></p></body></html>",
+        "transformers": ["response-template"]
+      }
+    }
+  ]
+}

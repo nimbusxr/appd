@@ -1,0 +1,13 @@
+{
+  "name": "toll",
+  "version": "1.0.0",
+  "requires": { "desk.ui": "^1.0.0" },
+  "activate": "Put",
+  "entities": { "crossing": { "schema": 1 } },
+  "routes": [
+    { "method": "GET", "path": "/crossings/:who", "entrypoint": "Crossing" },
+    { "method": "POST", "path": "/tolls", "entrypoint": "Pay" },
+    { "method": "POST", "path": "/passes", "entrypoint": "Pass" }
+  ],
+  "claims": { "desk.ui": { "screen": ["bridge", "across"] } }
+}

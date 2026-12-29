@@ -26,6 +26,7 @@ No application uses any of these. The real ones are in `examples/*/components`.
 | `blackboard` | A screen in the SDK's own blocks, whose page says what is on it, and which changes: a card shows what somebody chose, and once it is wiped a part no app has is in the place of a text |
 | `curtain` | What goes along with a finger, and with how far somebody scrolled: a sheet, a question, rows that are swiped, cards, a long page, a line one slides along; and a view in three dimensions and what a camera reads, beside a piece that the app has not got; and two things that need the device's owner. Each in the SDK's own blocks, on a screen of its own |
 | `locker` | A locker with an umbrella in it, which somebody else may empty where whose it is agreed to that on their own device: what a device signs, and what the one that reads it shows |
+| `toll` | A bridge whose toll is paid at an office outside: a press that takes somebody to another address, and what they come back with |
 | `doorkeeper` | Answers whether a condition holds, yes or no |
 | `chain-letter` | Passes a letter from desk to desk: requests that come back to where they are, and two that go opposite ways |
 | `lender` | Lends books and refuses some, to a desk that asks it (`lending-desk`): what becomes of a refusal between two components |
