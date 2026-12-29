@@ -543,6 +543,14 @@ class Library : ComponentActivity() {
 </manifest>
 ```
 
+The library on your machine answers without encryption, and Android lets no app talk to anybody like that unless it says so. This file says so for the app that you try out. What is in `debug` is no part of an app that you release, which talks to your library over HTTPS:
+
+```xml title="library/android/src/debug/AndroidManifest.xml"
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:usesCleartextTraffic="true" />
+</manifest>
+```
+
 Three files are for Gradle, which builds Android apps. The first says where libraries come from, and `dependencies` names the one that the app needs:
 
 ```kotlin title="library/android/settings.gradle.kts"
