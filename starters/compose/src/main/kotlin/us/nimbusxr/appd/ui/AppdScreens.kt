@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import us.nimbusxr.appd.AppdApp
 import us.nimbusxr.appd.Owner
 import us.nimbusxr.appd.Place
+import us.nimbusxr.appd.Visits
 import us.nimbusxr.appd.blocks.Piece
 
 /**
@@ -39,21 +40,23 @@ import us.nimbusxr.appd.blocks.Piece
  * @param owner How the device asks for its owner, where a button wants them. Left out, by their face or finger, or how they unlock it.
  * @param agree How a person is asked whether they agree to a sentence, before their device signs something for them. Left out, it is the device's
  *   own question, with the two answers that are in `words`.
+ * @param visits How a person gets to an address outside and back, where a button leads to one. Left out, in a tab of their browser over the app.
  * @param words What is said where the application says nothing of its own.
  * @param icons The pictures that components name, as they are drawn: a line in a square of 24.
  */
 @Composable
 fun AppdScreens(
-    at: String? = null, pieces: Map<String, @Composable (Piece) -> Unit> = emptyMap(), owner: (suspend (reason: String) -> Owner.Answer)? = null, agree: (suspend (sentence: String) -> Boolean)? = null,
+    at: String? = null, pieces: Map<String, @Composable (Piece) -> Unit> = emptyMap(), owner: (suspend (reason: String) -> Owner.Answer)? = null, agree: (suspend (sentence: String) -> Boolean)? = null, visits: Visits? = null,
     words: Words = Words(), icons: Map<String, String> = emptyMap(),
 ) {
-    val app = Apps.at(at, LocalContext.current); val activity by rememberUpdatedState(LocalActivity.current); val own by rememberUpdatedState(owner); val asks by rememberUpdatedState(agree); val says by rememberUpdatedState(words)
+    val context = LocalContext.current; val app = Apps.at(at, context); val activity by rememberUpdatedState(LocalActivity.current); val own by rememberUpdatedState(owner); val asks by rememberUpdatedState(agree); val says by rememberUpdatedState(words)
     // (The activity is another one once the phone was turned.)
-    DisposableEffect(app) {
+    DisposableEffect(app, visits) {
         val ask: suspend (String) -> Owner.Answer = { reason -> (own ?: activity?.let(Owner::ask))?.invoke(reason) ?: Owner.Answer.None }
         val agrees: suspend (String) -> Boolean = { sentence -> (asks ?: activity?.let { Agree.asks(it, says.agrees, says.notNow) })?.invoke(sentence) == true }
         app.owner = ask; app.agree = agrees
-        onDispose { if (app.owner === ask) app.owner = null; if (app.agree === agrees) app.agree = null }
+        val out = (visits ?: Visits.window(context.applicationContext)).also { app.visits = it }
+        onDispose { if (app.owner === ask) app.owner = null; if (app.agree === agrees) app.agree = null; if (app.visits === out) app.visits = null }
     }
     // It is as large as the screen, also behind the system's bars, and has a top of its own.
     LaunchedEffect(activity) { (activity as? ComponentActivity)?.enableEdgeToEdge(); activity?.actionBar?.hide() }

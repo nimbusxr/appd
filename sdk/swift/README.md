@@ -68,6 +68,10 @@ the answer comes, it is `.unreachable`, and they are told nothing of it.
 `notice.said`. Where nobody but the app can know (no connection, or nobody said yes for the device's owner), `said` is empty and
 `notice.what` says which it is. Have words for these, or somebody presses a button and hears nothing of it. (`AppdUI` has its own.)
 
+**Somebody goes to an address outside.** An action may have a `visit`: to pay, to sign a paper, to let something else of theirs be used. Where the component knows the address they leave at once; where only its answer has it, the press is sent first. Either way
+it is sent when they are back, with what they came back with, and the button is `sending` until then. How it is opened is the app's to say, as with `owner`: `app.visits = .window()`, in the system's own window, which sends people back to "<the bundle identifier>:/back" with nothing to set up. Whoever closes it has pressed
+nothing: the outcome is `refused`, with `why` `"visit"`. ([ADR 150](../../docs/adrs/0150-a-press-may-take-somebody-to-an-address-outside.md))
+
 **A device signs for its person.** An action that has a `sign` is not sent: the app asks the person first (`app.agree`, a function that is given the
 sentence and says whether they agree), and the node in it signs the request together with the sentence. What was signed is a value on the screen, under the
 name that the component gave it, and no request takes it along. What another device handed over goes to `panel.takes(text)`.

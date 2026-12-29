@@ -160,6 +160,8 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
     val aside = mutableListOf<Press>()
     /** What only looks: it never waits for a turn. */
     val looking = mutableListOf<Press>()
+    /** Whose person is at an address outside: it is sent when they are back. */
+    val away = mutableListOf<Press>()
     var working = false
     /** Nobody there takes several in one request: they are sent one by one, until the app is opened again. */
     var apart = false
@@ -170,7 +172,7 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
      */
     fun joined(): List<Press> {
         val first = line.firstOrNull() ?: return emptyList()
-        val may = { one: Press -> !one.alone && !one.action["aside"].isTrue && !one.action.has("session") && one.screen === first.screen }
+        val may = { one: Press -> !one.alone && !one.action["aside"].isTrue && !one.action.has("session") && one.leads == null && one.screen === first.screen }
         if (apart || !may(first)) return listOf(first)
         var much = 0
         return line.take(MOST).takeWhile { one ->
@@ -191,8 +193,8 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
     }
 
     /** Whether it still counts: not where somebody signed out meanwhile, or another application was opened. */
-    fun has(press: Press) = line.firstOrNull() === press || press in aside || press in looking
-    fun over(press: Press) { line -= press; aside -= press; looking -= press }
+    fun has(press: Press) = line.firstOrNull() === press || press in aside || press in looking || press in away
+    fun over(press: Press) { line -= press; aside -= press; looking -= press; away -= press }
 
     /** One request, as it is sent; null where a component did not say which. `then`: the address of a screen to have in the same answer. */
     fun request(method: String, path: String, body: JsonElement? = null, then: String? = null, watch: String? = null, presented: String? = null, key: String? = null): Request? =

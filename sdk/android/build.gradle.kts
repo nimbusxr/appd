@@ -10,6 +10,8 @@ android {
     defaultConfig { minSdk = 30 }
     // What starts appd's edge host, where the app has one (node/).
     sourceSets["main"].java.srcDir("../../framework/edge/phone/java")
+    // How somebody gets to an address outside and back: the same in the SDKs for Flutter and React Native.
+    sourceSets["main"].kotlin.directories += "src/visit/kotlin"
     // The tests need no Android: what is asked of it there does nothing (`Log`, say).
     testOptions { unitTests.isReturnDefaultValues = true }
 }
@@ -21,4 +23,4 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-tasks.withType<Test>().configureEach { inputs.files("../schemas/conditions.json") }
+tasks.withType<Test>().configureEach { inputs.files("../schemas/conditions.json", "../schemas/visits.json") }

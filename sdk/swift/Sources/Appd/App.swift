@@ -13,6 +13,7 @@ import Observation
 //   an action   { method, path, body?, done?, go?, session?, each?, aside? }   `panel.action(…)`, to press
 //   a place     a string, "book/42"                             `it["to"].place`, to open; `app.to(…)` fills in what it leaves open
 //   an input    { "$value": name } in an action's body          what is handed over with a press
+//   visit       { to, came }    in an action: an address outside, where somebody goes first (Visit.swift)
 //   follow      { path }        while shown, where the device is goes to that address
 //   renew       { path, every } while shown, that address is asked every so many seconds
 //
@@ -106,9 +107,14 @@ public struct Showing: Identifiable, Sendable {
     var looks: Task<Void, Never>?
     /// The key it was sent with, from the first time; and whether it goes in a request of its own.
     var key: String?, alone = false
+    /// To which address outside it leads, if to one; what its component is told of that, for which `body` has a place; and whether they were there.
+    let leads: Visit?
+    var came: JSON, went = false
+    /// What is sent.
+    var sends: JSON? { leads.map { it in (body ?? .null).filled(with: [it.came: came]) { .object(["$value": .string($0)]) } } ?? body }
 
-    init(_ action: JSON, _ body: JSON?, _ doing: Doing, in panel: Panel, on screen: Screen) {
-        (self.action, self.body, self.doing, self.panel, self.screen, visit) = (action, body, doing, panel, screen, screen.visit)
+    init(_ action: JSON, _ body: JSON?, _ doing: Doing, in panel: Panel, on screen: Screen, leads: Visit? = nil, back: String = "") {
+        (self.action, self.body, self.doing, self.panel, self.screen, visit, self.leads, came) = (action, body, doing, panel, screen, screen.visit, leads, .object(["at": .string(back)]))
         number = doing.pressed()
     }
     /// The person is still where they pressed it.
@@ -358,8 +364,8 @@ public final class AppdApp {
     }
 
     private func stop(_ talk: Talk) {
-        let all = talk.aside + talk.line + talk.looking
-        (talk.aside, talk.line, talk.looking) = ([], [], [])
+        let all = talk.aside + talk.line + talk.looking + talk.away
+        (talk.aside, talk.line, talk.looking, talk.away) = ([], [], [], [])
         for press in all { press.giveUp() }
     }
 
@@ -456,28 +462,58 @@ public final class AppdApp {
     func press(_ action: JSON, in panel: Panel, of screen: Screen, with values: [String: JSON]) -> Task<Outcome, Never> {
         // The panel may be one of another application, or one that was somebody else's: a finger was on it still.
         guard let talk, has(screen), panel.who == who else { return Task { .unreachable(said: nil) } }
+        let signs = !action["sign"].isNull, looks = signs || onlyLooks(action["method"].text), leads = looks ? nil : Visit(action["visit"])
+        // (What somebody came back with only the device says.)
+        let values = leads.map { it in values.filter { $0.key != it.came } } ?? values
         // What another device handed over is for this one to read, and not for a component.
         if let text = (action["body"].asks + values.keys).lazy.compactMap({ values[$0] ?? screen.put(for: $0, in: panel) }).first(where: { Handed.isOne($0.text) }) {
             return Task { await read(text.text, on: screen); return .done(.init()) }
         }
-        let body = action.has("body") || !values.isEmpty ? action["body"].filled(with: values) { screen.put(for: $0, in: panel) } : nil
-        let doing = screen.doing(action, in: panel), signs = !action["sign"].isNull, looks = signs || onlyLooks(action["method"].text)
+        let body = action.has("body") || !values.isEmpty ? action["body"].filled(with: values) { $0 == leads?.came ? .object(["$value": .string($0)]) : screen.put(for: $0, in: panel) } : nil
+        // Nothing is sent for what cannot be done here to its end.
+        if leads != nil, visits == nil { tell(.unasked); return Task { .refused(.init(why: "visit", status: 0)) } }
+        let doing = screen.doing(action, in: panel)
         // Pressed again meanwhile it is still that one change, which is what somebody means who pays and is impatient. With
         // something else pressed there since it is another: small, large, and small again ends with small.
-        let before = (looks ? talk.looking : talk.aside + talk.line).last { $0.action["path"] == action["path"] }
+        let before = (looks ? talk.looking : talk.away + talk.aside + talk.line).last { $0.action["path"] == action["path"] }
         if !action["each"].isTrue, let before, before.doing === doing, before.body == body { return Task { await before.outcome.value } }
-        let press = Press(action, body, doing, in: panel, on: screen)
+        let press = Press(action, body, doing, in: panel, on: screen, leads: leads, back: visits?.back ?? "")
         if looks {
             talk.looking.append(press)
             press.looks = Task { if signs { await sign(press, of: talk) } else { await look(press, of: talk) } }
-        } else {
-            talk.line.append(press)
-            if !talk.working {
-                talk.working = true
-                Task { await work(talk) }
-            }
-        }
+        } else if let leads, !leads.asksFirst {
+            leaves(press, to: leads.leads(back: press.came["at"].text), of: talk)
+        } else { waits(press, in: talk) }
         return Task { await press.outcome.value }
+    }
+    /// It is sent when it is its turn.
+    private func waits(_ press: Press, in talk: Talk) {
+        talk.line.append(press)
+        guard !talk.working else { return }
+        talk.working = true
+        Task { await work(talk) }
+    }
+
+    /// Whoever pressed it goes to an address outside. When they are back it is sent, with what they came back with.
+    private func leaves(_ press: Press, to way: Visit.Leads, of talk: Talk) {
+        talk.over(press)
+        talk.away.append(press)
+        let no = { [self] (what: Notice.What?, outcome: Outcome) in
+            talk.over(press)
+            press.end(outcome, seen: true)
+            if let what { tell(what) }
+        }
+        guard case .to(let url) = way, let visits else { return no(.refused, .refused(.init(why: "visit", status: 0))) }
+        // From where there is no connection nobody is sent into nothing, away from what they have here.
+        guard !away else { return no(.unreachable, .unreachable(said: nil)) }
+        Task {
+            let at = await visits.open(url)
+            guard talk.has(press) else { return }
+            guard let came = at.flatMap({ Visit.brought(by: $0, back: visits.back) }) else { return no(nil, .refused(.init(why: "visit", status: 0))) }
+            (press.came, press.went, press.key) = (came, true, nil)
+            talk.over(press)
+            waits(press, in: talk)
+        }
     }
 
     /// One that only looks changes nothing: it waits for nobody, nobody waits for it, and no screen is another for it.
@@ -551,7 +587,7 @@ public final class AppdApp {
     /// One as it is sent by itself, with the key that it keeps from now on.
     private func asking(_ press: Press, of talk: Talk, _ body: JSON?? = nil, then: String? = nil, watch: String? = nil) -> URLRequest? {
         let action = press.action, path = action["path"].text, each = action["each"].isTrue
-        guard var request = talk.request(action["method"].text, path, body: body ?? press.body, then: then, watch: watch, presented: press.screen.presented) else { return nil }
+        guard var request = talk.request(action["method"].text, path, body: body ?? press.sends, then: then, watch: watch, presented: press.screen.presented) else { return nil }
         // Each press of a key is another one. What starts a session may hold a password: no trace of it is written down.
         press.key = talk.keys.give(&request, at: path, each: each, write: !action.has("session") && !each, had: press.key, with: talk.line.compactMap(\.key))
         return request
@@ -561,11 +597,13 @@ public final class AppdApp {
     private func send(_ press: Press, of talk: Talk, aside: Bool = false) async {
         let action = press.action, sessions = action.has("session")
         // A request that starts or ends a session says which session it replaces.
-        let body = sessions ? (press.body ?? .null).filled(with: ["session": .string(talk.session)]) { _ in nil } : press.body
+        let body = sessions ? (press.sends ?? .null).filled(with: ["session": .string(talk.session)]) { _ in nil } : press.sends
+        // Whoever is led somewhere else by the answer comes back first.
+        let asks = press.leads != nil && !press.went
         // The screen as it is afterwards comes with the answer; if others wait behind it, the last one of them brings it.
         // One that leads somewhere else has no use for it; and what is done aside may be older than what others brought.
         let last = !aside && talk.line.count == 1, from = press.screen.shown ? press.screen : shown.last
-        let on = last && !sessions && action["go"].text.isEmpty ? from : nil, read = tick()
+        let on = last && !sessions && !asks && action["go"].text.isEmpty ? from : nil, read = tick()
         let request = asking(press, of: talk, body, then: on?.asks, watch: on.flatMap { noted($0, read) })
         let heard = await talk.ask(request, again: true) { if talk.has(press) { tell(.waiting) } }
         guard talk.has(press) else { return }
@@ -578,6 +616,10 @@ public final class AppdApp {
             return
         }
         answered(answer, by: talk, changed: true)
+        if asks, answer.ok, !answer.kept, let way = press.leads?.leads(back: press.came["at"].text, answer: answer.answer), way != .nowhere {
+            if let key = press.key { talk.keys.over(key) }
+            return leaves(press, to: way, of: talk)
+        }
         guard sessions, answer.ok, !answer.kept else {
             came(press, answer, request, of: talk, on: last ? from : nil, read)
             return
@@ -660,7 +702,9 @@ public final class AppdApp {
         tell(.kept)
         Task {
             // A node on another machine says what it keeps to nobody: there the same is asked for again, which does nothing twice.
-            let came = if let changes { await changes.settled(id, action) } else { await ask(request, again: action, of: talk) }
+            var came = if let changes { await changes.settled(id, action) } else { await ask(request, again: action, of: talk) }
+            // (Hours later nobody is sent anywhere. Pressed again it begins anew.)
+            if !press.went, case .done(let done) = came, let leads = press.leads, leads.leads(back: "", answer: done.answer) != .nowhere { came = .unreachable(said: nil) }
             decided.keep(came)
             guard talk === self.talk else { return }
             // (Where only that is said of it that nobody knows how far it got, it is still this change.)
@@ -682,6 +726,10 @@ public final class AppdApp {
     }
 
     // ---- what is told -------------------------------------------------------------------------
+
+    /// How this app takes somebody to an address outside and back, for a button that leads to one (`"visit"`: to pay, to sign a paper). The app
+    /// hands it over, as it does `owner`: `app.visits = .window()`, or a way of its own. While there is none, nothing of such a button is done.
+    @ObservationIgnored public var visits: Visits?
 
     /// How this app asks the person whether they agree to a sentence, before this device signs something for them (`"sign"` of a button): over
     /// everything else there is on the screen. The app hands it over, as it does `owner`. While there is none, nothing is signed.

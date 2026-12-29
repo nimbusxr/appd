@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -258,6 +259,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         changes = site.node?.let { Changes(it, wire, pace, scope) { talk?.changes() } }
         live()
         shown.toList().forEach { it.load() }
+        returned()
     }
 
     fun close() {
@@ -306,8 +308,8 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     }
 
     private fun stop(talk: Talk) {
-        val all = talk.aside + talk.line + talk.looking
-        talk.aside.clear(); talk.line.clear(); talk.looking.clear()
+        val all = talk.aside + talk.line + talk.looking + talk.away
+        talk.aside.clear(); talk.line.clear(); talk.looking.clear(); talk.away.clear()
         all.forEach { it.giveUp() }
     }
 
@@ -415,18 +417,76 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         (action["body"].asks + values.keys).firstNotNullOfOrNull { name -> (values[name] ?: screen.put(name, panel))?.text?.takeIf(Handed::isOne) }?.let { text ->
             return scope.async { read(text, screen); Outcome.Done() }
         }
-        val body = if (action.has("body") || values.isNotEmpty()) action["body"].filled(values) { screen.put(it, panel) } else null
-        val doing = screen.doing(action, panel); val signs = !action["sign"].isNull; val looks = signs || onlyLooks(action["method"].text)
+        val signs = !action["sign"].isNull; val looks = signs || onlyLooks(action["method"].text); val leads = if (looks) null else Visit.of(action["visit"])
+        // Nothing is sent for what cannot be done here to its end.
+        if (leads != null && visits == null) { tell(Notice.What.Unasked); return CompletableDeferred(unvisited) }
+        // (What somebody came back with only the device says.)
+        val given = if (leads == null) values else values - leads.came
+        val body = if (action.has("body") || given.isNotEmpty()) action["body"].filled(given) { if (it == leads?.came) jsonOf(mapOf("\$value" to it)) else screen.put(it, panel) } else null
+        val doing = screen.doing(action, panel)
         // Pressed again meanwhile it is still that one change, which is what somebody means who pays and is impatient. With
         // something else pressed there since it is another: small, large, and small again ends with small.
-        val before = (if (looks) talk.looking else talk.aside + talk.line).lastOrNull { it.action["path"] == action["path"] }
+        val before = (if (looks) talk.looking else talk.away + talk.aside + talk.line).lastOrNull { it.action["path"] == action["path"] }
         val same = before?.takeIf { !action["each"].isTrue && it.doing === doing && it.body == body }
-        val press = same ?: screen.atOnce { Press(action, body, doing, panel).also { (if (looks) talk.looking else talk.line) += it } }
-        if (same == null && looks) press.looks = scope.launch { if (signs) sign(press, talk) else look(press, talk) }
-        else if (same == null && !talk.working) { talk.working = true; scope.launch { work(talk) } }
+        val known = leads != null && !leads.asksFirst
+        val press = same ?: screen.atOnce { Press(action, body, doing, panel, leads, visits?.back.orEmpty()).also { (if (looks) talk.looking else if (known) talk.away else talk.line) += it } }
+        if (same != null) Unit
+        else if (looks) press.looks = scope.launch { if (signs) sign(press, talk) else look(press, talk) }
+        else if (known) leaves(press, leads.leads(visits!!.back), talk)
+        else works(talk)
         // One for each: whoever does not want to wait any more takes nothing from the others.
         return scope.async { press.outcome.await() }
     }
+
+    private fun works(talk: Talk) {
+        if (talk.working) return
+        talk.working = true
+        scope.launch { work(talk) }
+    }
+
+    /** Whoever pressed it goes to an address outside. When they are back it is sent, with what they came back with. */
+    private fun leaves(press: Press, way: Visit.Leads, talk: Talk) {
+        talk.over(press)
+        talk.away += press
+        val no = { what: Notice.What?, outcome: Outcome -> talk.over(press); press.end(outcome); if (what != null) tell(what) }
+        val visits = visits
+        if (visits == null || way !is Visit.Leads.To) return no(Notice.What.Refused, unvisited)
+        // From where there is no connection nobody is sent into nothing, away from what they have here.
+        if (now.value.away || device.cut) return no(Notice.What.Unreachable, Outcome.Unreachable())
+        val note = "visit:${talk.site.shell}"
+        device.secret(note, jsonOf(mapOf("at" to System.currentTimeMillis(), "whose" to talk.session.takeLast(8), "place" to press.screen.at, "from" to press.panel.from, "panel" to press.panel.name, "action" to press.action, "body" to press.body)).toString())
+        scope.launch {
+            val at = visits.open(way.address)
+            device.secret(note, null)
+            if (!talk.has(press)) return@launch
+            val came = at?.let { Visit.brought(it, visits.back) } ?: return@launch no(null, unvisited)
+            talk.over(press)
+            comes(press, came, talk)
+        }
+    }
+    private fun comes(press: Press, came: JsonElement, talk: Talk) {
+        press.came = came; press.went = true; press.key = null
+        talk.line += press
+        works(talk)
+    }
+    /** Somebody is back whose app was ended meanwhile: what they had pressed is sent now, on the screen where they had pressed it. */
+    private fun returned() {
+        val talk = talk ?: return; val visits = visits ?: return; val name = "visit:${talk.site.shell}"
+        val note = json(device.secret(name) ?: return)
+        // (Nobody was ended: they are there still.)
+        if (talk.away.isNotEmpty()) return
+        device.secret(name, null)
+        val came = visits.came()?.let { Visit.brought(it, visits.back) }
+        if (came == null || note["whose"].text != talk.session.takeLast(8) || System.currentTimeMillis() - (note["at"].number ?: 0.0) > Visit.AWAY) return
+        scope.launch {
+            val screen = screen(Place(note["place"].text))
+            if (!drawn(screen)) { onGo?.invoke(screen.place); drawn(screen) }
+            if (talk !== this@AppdApp.talk) return@launch
+            val panel = Panel(jsonOf(mapOf("from" to note["from"], "id" to note["panel"])), screen); val action = note["action"]
+            comes(screen.atOnce { Press(action, note["body"].takeIf { !it.isNull }, screen.doing(action, panel), panel, Visit.of(action["visit"]), visits.back) }, came, talk)
+        }
+    }
+    private suspend fun drawn(screen: Screen) = withTimeoutOrNull(2.seconds) { while (!screen.stays) delay(pace.together) } != null
 
     /** One that only looks changes nothing: it waits for nobody, nobody waits for it, and no screen is another for it. */
     private suspend fun look(press: Press, talk: Talk) {
@@ -511,7 +571,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
      * The key of a press, which it keeps from now on. Each press of a key on the screen is another change. What starts a session may
      * hold a password: no trace of it is written down.
      */
-    private suspend fun key(press: Press, talk: Talk, body: JsonElement? = press.body): String {
+    private suspend fun key(press: Press, talk: Talk, body: JsonElement? = press.sends): String {
         val action = press.action; val each = action["each"].isTrue
         return press.key ?: talk.keys.give(action["method"].text, action["path"].text, talk.session, body, each, write = !action.has("session") && !each, others = talk.line.mapNotNull { it.key }).also { press.key = it }
     }
@@ -520,13 +580,15 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     private suspend fun send(press: Press, talk: Talk, aside: Boolean = false) {
         val action = press.action; val method = action["method"].text; val path = action["path"].text; val sessions = action.has("session")
         // A request that starts or ends a session says which session it replaces.
-        val body = if (sessions) (press.body ?: JsonNull).filled(mapOf("session" to JsonPrimitive(talk.session))) { null } else press.body
+        val body = if (sessions) (press.sends ?: JsonNull).filled(mapOf("session" to JsonPrimitive(talk.session))) { null } else press.sends
+        // Whoever is led somewhere else by the answer comes back first.
+        val asks = press.leads != null && !press.went
         val key = key(press, talk, body)
         if (!talk.has(press)) return
         // The screen as it is afterwards comes with the answer; if others wait behind it, the last one of them brings it.
         // One that leads somewhere else has no use for it; and what is done aside may be older than what others brought.
         val last = !aside && talk.line.size == 1; val from = press.screen.takeIf { it.shown } ?: shown.lastOrNull()
-        val on = from?.takeIf { last && !sessions && action["go"].text.isEmpty() }; val read = tick()
+        val on = from?.takeIf { last && !sessions && !asks && action["go"].text.isEmpty() }; val read = tick()
         val request = talk.request(method, path, body, on?.asks, on?.let { noted(it, read) }, press.screen.presented, key)
         val heard = talk.ask(request, again = true) { if (talk.has(press)) tell(Notice.What.Waiting) }
         // It was ended meanwhile: somebody signed out, or another application was opened.
@@ -534,6 +596,8 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         if (heard !is Talk.Heard.Said) return unanswered(talk, press, (heard as Talk.Heard.Nobody).said, alone = aside)
         val answer = heard.answer
         answered(answer, talk, changed = true)
+        val way = if (asks && answer.ok && !answer.kept) press.leads!!.leads(press.came["at"].text, answer.answer) else Visit.Leads.Nowhere
+        if (way != Visit.Leads.Nowhere) { talk.keys.over(key); return leaves(press, way, talk) }
         if (!sessions || !answer.ok || answer.kept) return came(press, answer, request, talk, from?.takeIf { last }, read)
         talk.keys.over(key)
         val outcome = outcome(action, answer.status, answer.answer)
@@ -599,7 +663,9 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         tell(Notice.What.Kept)
         scope.launch {
             // A node on another machine says what it keeps to nobody: there the same is asked for again, which does nothing twice.
-            val came = changes?.settled(id, action) ?: ask(request, action, talk)
+            var came = changes?.settled(id, action) ?: ask(request, action, talk)
+            // (Hours later nobody is sent anywhere. Pressed again it begins anew.)
+            if (!press.went && came is Outcome.Done && press.leads?.leads("", came.answer).let { it != null && it != Visit.Leads.Nowhere }) came = Outcome.Unreachable()
             if (talk === this@AppdApp.talk) {
                 // (Where only that is said of it that nobody knows how far it got, it is still this change.)
                 if ((came as? Outcome.Unreachable)?.said == null) talk.keys.over(key)
@@ -624,6 +690,14 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     }
 
     // ---- what is told ---------------------------------------------------------------------------------
+
+    /**
+     * How this app takes somebody to an address outside and back, for a button that leads to one (`"visit"`: to pay, to sign a paper). The app hands it
+     * over, as it does `owner`: `app.visits = Visits.window(activity)`, or a way of its own. While there is none, nothing of such a button is done.
+     */
+    var visits: Visits? = null
+        set(value) { field = value; returned() }
+    private val unvisited = Outcome.Refused(why = "visit", status = 0)
 
     /**
      * How this app asks the person whether they agree to a sentence, before this device signs something for them (`"sign"` of a button): over

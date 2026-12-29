@@ -128,6 +128,8 @@ struct Answer {
     var aside: [Press] = []
     /// What only looks: it never waits for a turn.
     var looking: [Press] = []
+    /// Whose person is at an address outside: it is sent when they are back.
+    var away: [Press] = []
     var working = false
     /// Nobody there takes several in one request: they are sent one by one, until the app is opened again.
     var apart = false
@@ -137,7 +139,7 @@ struct Answer {
     /// another screen.
     func joined() -> [Press] {
         guard let first = line.first else { return [] }
-        let may = { (one: Press) in !one.alone && !one.action["aside"].isTrue && !one.action.has("session") && one.screen === first.screen }
+        let may = { (one: Press) in !one.alone && !one.action["aside"].isTrue && !one.action.has("session") && one.leads == nil && one.screen === first.screen }
         guard !apart, may(first) else { return [first] }
         var much = 0
         return Array(line.prefix(Self.most).prefix { one in
@@ -157,11 +159,12 @@ struct Answer {
         return request("POST", at: base.dropLast(scope.count) + "_together", body: .object(["scope": .string(String(scope)), "asks": .array(asks)]), then: then, watch: watch, presented: presented)
     }
     /// Whether it still counts: not where somebody signed out meanwhile, or another application was opened.
-    func has(_ press: Press) -> Bool { line.first === press || (aside + looking).contains { $0 === press } }
+    func has(_ press: Press) -> Bool { line.first === press || (aside + looking + away).contains { $0 === press } }
     func over(_ press: Press) {
         line.removeAll { $0 === press }
         aside.removeAll { $0 === press }
         looking.removeAll { $0 === press }
+        away.removeAll { $0 === press }
     }
 
     init(_ site: Site, as session: String, wire: any Wire, pace: Pace, defaults: UserDefaults) {

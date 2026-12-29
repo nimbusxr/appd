@@ -34,6 +34,8 @@ import Foundation
     private(set) var given: [Asked] = []
     /// The session that the shell gives to whoever comes with none.
     var hands: String?
+    /// Where a fee is paid.
+    var fee = ""
     /// A node that is cut off says it.
     var alone = false
     /// One that it does not know any more; and how often the node was told that whoever used it has left.
@@ -170,6 +172,9 @@ import Foundation
             letters += asks.body["letter"].text
             return (200, ["letters": .string(letters)])
         case ("POST", "enter"): return (200, ["token": "ada"])
+        case ("POST", "papers"): return (201, ["n": .number(7)])
+        // What it costs is paid at an address outside, if it says one. Whoever was there has paid.
+        case ("POST", "fees"): return (200, fee.isEmpty || asks.body["came"].has("said") ? ["paid": true] : ["address": .string(fee)])
         case ("DELETE", _):
             let name = String(asks.path.dropFirst("lines/".count))
             guard let at = lines.firstIndex(of: name) else { return (404, ["error": ["message": "that line is struck out already"]]) }

@@ -149,7 +149,7 @@ class Change internal constructor(val id: String, private val decided: suspend (
 }
 
 /** One press: what waits to be sent, or is being sent. */
-internal class Press(val action: JsonElement, val body: JsonElement?, val doing: Doing, val panel: Panel) {
+internal class Press(val action: JsonElement, val body: JsonElement?, val doing: Doing, val panel: Panel, /** To which address outside it leads, if to one. */ val leads: Visit? = null, back: String = "") {
     val screen: Screen get() = panel.screen
     /** Which press of that button it is. */
     val number = doing.pressed()
@@ -161,6 +161,12 @@ internal class Press(val action: JsonElement, val body: JsonElement?, val doing:
     /** The key it was sent with, from the first time; and whether it goes in a request of its own. */
     var key: String? = null
     var alone = false
+
+    /** What its component is told of the address outside, for which `body` has a place; and whether they were there. */
+    var came: JsonElement = jsonOf(mapOf("at" to back))
+    var went = false
+    /** What is sent. */
+    val sends: JsonElement? get() = if (leads == null) body else (body ?: JsonNull).filled(mapOf(leads.came to came)) { jsonOf(mapOf("\$value" to it)) }
 
     /** The person is still where they pressed it. */
     val there get() = screen.stays && screen.visit == visit

@@ -83,6 +83,8 @@ internal class Host : Wire {
     var waits: (Asked) -> Boolean = { false }
     /** What waited here when whoever had asked for it did not want to know any more. */
     val given = mutableListOf<Asked>()
+    /** Where a fee is paid. */
+    var fee = ""
     /** The session that the shell gives to whoever comes with none. */
     var hands: String? = null
     /** A node that is cut off says it. */
@@ -207,6 +209,9 @@ internal class Host : Wire {
         }
         "POST letters" -> { letters += asks.body["letter"].text; 200 to obj("letters" to letters) }
         "POST enter" -> 200 to obj("token" to "ada")
+        "POST papers" -> 201 to obj("n" to 7)
+        // What it costs is paid at an address outside, if it says one. Whoever was there has paid.
+        "POST fees" -> 200 to if (fee.isEmpty() || asks.body["came"].has("said")) obj("paid" to true) else obj("address" to fee)
         "DELETE lines" -> {
             val name = asks.path.removePrefix("lines/")
             if (name !in lines) 404 to error("that line is struck out already") else { lines -= name; 200 to obj() }
