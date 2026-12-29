@@ -337,7 +337,8 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/sdk/go/v$VERSION" --silent 2> /dev/null \
-            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/sdk/go/v$VERSION" -f sha="$GITHUB_SHA" --silent
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/sdk/go/v$VERSION" -f sha="$GITHUB_SHA" --silent \
+            || { echo "::error::The release app may tag no commit whose workflows are others than those on main now. Whoever may push tags does it, and runs this job again: git push origin $GITHUB_SHA:refs/tags/sdk/go/v$VERSION"; exit 1; }
           # (Whoever asks the proxy first has it fetch the tag.)
           curl -fsS --retry 5 --retry-all-errors "https://proxy.golang.org/github.com/nimbusxr/appd/sdk/go/@v/v$VERSION.info"
       # npm looks at what it was given before it shows it, which takes minutes. The starters lean on the SDKs, and whoever runs this again would send them twice.
