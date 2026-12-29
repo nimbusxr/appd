@@ -115,8 +115,14 @@ jobs:
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
+    # (Three things that need nothing of each other.)
+    name: web (${{ matrix.what }})
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [js, sdks, cli]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -128,16 +134,17 @@ jobs:
       - id: built
         uses: ./.github/actions/built
         with:
-          for: web
+          for: web-${{ matrix.what }}
       - run: npm ci --no-audit --no-fund
-      - run: mise run test:types
-      - run: mise run test:js
-      - run: mise run test:sdks
-      - run: mise run test:cli
+      - if: matrix.what == 'js'
+        run: mise run test:types
+      - run: mise run "test:$WHAT"
+        env:
+          WHAT: ${{ matrix.what }}
       - if: github.ref == 'refs/heads/main' && steps.built.outputs.hit != 'true'
         uses: ./.github/actions/built
         with:
-          for: web
+          for: web-${{ matrix.what }}
           mode: save
 
   docs:
