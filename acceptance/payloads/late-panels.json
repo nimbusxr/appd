@@ -1,0 +1,24 @@
+{
+  "artifact": "guest@1.0.0",
+  "config": {
+    "panels": [
+      {"id": "news", "screen": "home", "slot": "announce", "says": "Somebody came"},
+      {"id": "g01", "screen": "home", "slot": "main", "order": -1, "says": "The first that came late"},
+      {"id": "g02", "screen": "home", "slot": "main", "order": -1, "says": "The second that came late"},
+      {"id": "g03", "screen": "home", "slot": "main", "order": -1, "says": "The third that came late"},
+      {"id": "g04", "screen": "home", "slot": "main", "order": -1, "says": "The fourth that came late"},
+      {"id": "g05", "screen": "home", "slot": "main", "order": -1, "says": "The fifth that came late"},
+      {"id": "g06", "screen": "home", "slot": "main", "order": -1, "says": "The sixth that came late"},
+      {"id": "g07", "screen": "home", "slot": "main", "order": -1, "says": "The seventh that came late"},
+      {"id": "g08", "screen": "home", "slot": "main", "order": -1, "says": "The eighth that came late"},
+      {"id": "g09", "screen": "home", "slot": "main", "order": -1, "says": "The ninth that came late"},
+      {"id": "g10", "screen": "home", "slot": "main", "order": -1, "says": "The tenth that came late"},
+      {"id": "g11", "screen": "home", "slot": "main", "order": -1, "says": "The eleventh that came late"},
+      {"id": "g12", "screen": "home", "slot": "main", "order": -1, "says": "The twelfth that came late"},
+      {"id": "g13", "screen": "home", "slot": "main", "order": -1, "says": "The thirteenth that came late"},
+      {"id": "g14", "screen": "home", "slot": "main", "order": -1, "says": "The fourteenth that came late"},
+      {"id": "g15", "screen": "home", "slot": "main", "order": -1, "says": "The fifteenth that came late"},
+      {"id": "g16", "screen": "home", "slot": "main", "order": -1, "says": "The sixteenth that came late"}
+    ]
+  }
+}

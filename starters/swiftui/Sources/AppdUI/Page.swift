@@ -69,6 +69,7 @@ struct ScreenView: View {
     @State private var made = false
     /// The last screen that there was something of: it is drawn until the next one is there.
     @State private var last: Screen?
+    @State private var stays = Stays()
     @Environment(AppdApp.self) private var app
     @Environment(Over.self) private var over
     @Environment(\.design) private var design
@@ -106,7 +107,13 @@ struct ScreenView: View {
                         if !app.shell.brand.isEmpty { bottom }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .coordinateSpace(.named(Stays.page))
+                    .onPreferenceChange(Stands.Places.self) { now in MainActor.assumeIsolated { stays.placed(now, on: screen.id) } }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Stays.window)).minY } action: { stays.top = $0 }
                 }
+                .coordinateSpace(.named(Stays.window))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom } action: { stays.height = $0 }
+                .onAppear { stays.scrolls = { reader.scrollTo("top", anchor: UnitPoint(x: 0, y: $0)) } }
                 .onChange(of: here.id) { _, _ in reader.scrollTo("top", anchor: .top) }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -308,6 +315,41 @@ struct ScreenView: View {
     }
 }
 
+/// What somebody looks at stays where it is on the glass when a panel comes late, or goes: the page is scrolled by as much. What is under the
+/// panel keeps its place, for that is where somebody scrolled to; at its top a page stays as it is, as in a browser.
+@MainActor private final class Stays {
+    nonisolated static let page = "page", window = "window"
+    /// Where the page begins, from the top of what can be seen of it, and how much can be seen.
+    var top: CGFloat = 0, height: CGFloat = 0
+    /// Puts the beginning of the page at such a share of the window.
+    var scrolls: (CGFloat) -> Void = { _ in }
+    private var screen: Screen.ID?, places: [String: CGRect] = [:]
+
+    func placed(_ now: [String: CGRect], on here: Screen.ID) {
+        let was = here == screen ? places : [:]
+        (screen, places) = (here, now)
+        guard top < 0, height > 0, now != was else { return }
+        let seen = was.filter { now[$0.key] != nil && $0.value.maxY + top > 0 && $0.value.minY + top < height }.sorted { $0.value.minY < $1.value.minY }
+        guard let first = seen.first else { return }
+        // What changed above all of that, and what came or went between two of them. (Where there are two columns, one would move for the other.)
+        var by = now[first.key]!.minY - first.value.minY
+        if Set(seen.map(\.value.minX)).count == 1 {
+            for (above, under) in zip(seen, seen.dropFirst()) { by += (now[under.key]!.minY - now[above.key]!.maxY) - (under.value.minY - above.value.maxY) }
+        }
+        if abs(by) >= 1 { scrolls(min(0, top - by) / height) }
+    }
+}
+private struct Stands: ViewModifier {
+    let id: String
+    struct Places: PreferenceKey {
+        static let defaultValue: [String: CGRect] = [:]
+        static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+    }
+    func body(content: Content) -> some View {
+        content.background(GeometryReader { Color.clear.preference(key: Places.self, value: [id: $0.frame(in: .named(Stays.page))]) })
+    }
+}
+
 /// What has come over the page by itself lets a finger through at first: one that was on its way already is for what was there before.
 /// Half a second is longer than a finger takes from where somebody looks to where they press.
 private struct JustCame: ViewModifier {
@@ -455,6 +497,7 @@ struct PanelView: View {
         .background {
             if card { RoundedRectangle(cornerRadius: 16).fill(Look.wash) }
         }
+        .modifier(Stands(id: panel.id))
         .environment(forms.of(panel))
     }
 }

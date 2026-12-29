@@ -17,3 +17,5 @@ or a request as its body, where it is more than fits on a step's line.
 - `undo.json`: what `kubectl rollout undo` sends to go back to the pods of `deployment.json`.
 - `connector.json`: what Kafka Connect is told, to read what happened in an application out of the cloud's bucket (`features/appd/events`).
 - `long-answer.json`: an application whose first screen has thirty panels, so that its answer is long enough to be packed (4 kB).
+- `late-panels.json`: a component with sixteen panels that stand above those of `long-answer.json`, more than a phone shows at once, and a line that is
+  announced, which says that they are there.
