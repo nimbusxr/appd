@@ -469,7 +469,7 @@ impl Node {
             *self.problem.lock().unwrap() = Some(format!("this device was removed, and what it had could not all be deleted: {e}"));
         }
         if let Some(kept) = &self.kept {
-            kept.only(std::iter::empty());
+            kept.only(kept.next(), std::iter::empty());
         }
         drop(db);
         self.tell();
@@ -3039,6 +3039,33 @@ mod tests {
         assert_eq!(waits.recv_timeout(SOON), Ok(201));
         held["rooms"].begins.recv_timeout(SOON).expect("the rest comes one after the other");
         held["rooms"].goes_on.send(()).unwrap();
+    }
+
+    /// An app is closed while the second of its components is still being compiled. The first is there when it is opened again.
+    #[test]
+    fn an_app_that_is_closed_before_all_is_compiled_finds_what_was() {
+        const SOON: Duration = Duration::from_secs(20);
+        let folder = std::env::temp_dir().join(format!("appd-closed-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (all, digest) = ([("keys", saying("closed", 0)), ("loans", saying("closed", 9_000))], |at: usize, all: &[(&str, Vec<u8>)]| sign::digest(&manifest(all[at].0), &all[at].1));
+        let (at, (out, _)) = hands();
+        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false }, Some(folder.to_str().unwrap())).unwrap();
+        // (The largest comes first.)
+        let second = machine::held(&digest(0, &all));
+        let node = open();
+        *out.lock().unwrap() = bundle_of(&sign::new_key(), 1, &all.iter().map(|(name, code)| (*name, code.as_slice())).collect::<Vec<_>>());
+        node.bundle().unwrap();
+        second.begins.recv_timeout(SOON).expect("the second is compiled after the first");
+        drop(node);
+
+        machine::another_start(false, &digest(1, &all));
+        let node = open();
+        node.force(false, false);
+        let asked = Incoming { method: "POST".into(), path: "/app/main/loans".into(), query: String::new(), headers: Vec::new(), body: b"{}".to_vec() };
+        assert_eq!(node.handle(&asked).status, 201);
+        assert_eq!(node.exec.read().unwrap().as_ref().unwrap().code(), Some(json!({ "ready": 1, "again": 1, "kept": 1 })));
+        second.goes_on.send(()).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// A release while people work. What is new may take long to compile, and what runs answers them until all of it is ready.

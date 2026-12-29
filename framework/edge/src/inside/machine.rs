@@ -39,7 +39,10 @@ pub struct Ready(Arc<Module>);
 /// Nothing is kept here: a browser and workerd look after what they compiled themselves.
 pub enum Kept {}
 impl Kept {
-    pub fn only<'a>(&self, _: impl Iterator<Item = &'a str>) {
+    pub fn next(&self) -> u64 {
+        match *self {}
+    }
+    pub fn only<'a>(&self, _: u64, _: impl Iterator<Item = &'a str>) {
         match *self {}
     }
 }

@@ -161,6 +161,8 @@ pub struct Exec {
     parts: BTreeMap<(String, Share), Part>,
     /// Where what was compiled is kept for the next start, if this node keeps it.
     kept: Option<Arc<machine::Kept>>,
+    /// Which one since this node's start this is: said where code is kept.
+    number: u64,
     /// Somebody was given an answer.
     answered: AtomicBool,
     /// What is embedded here and this engine cannot run (a browser may lack what a component was built
@@ -329,7 +331,7 @@ impl Exec {
     #[allow(clippy::too_many_arguments)]
     pub fn new(app: &str, scopes: Option<Vec<String>>, held: Held, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool) -> Result<Exec, String> {
         let published = Published { snapshot, generation, grace: BTreeMap::new() };
-        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
+        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), number: kept.as_ref().map_or(0, |kept| kept.next()), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
         let wanted: BTreeMap<(String, Share), String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
         for ((digest, may), name) in wanted {
             let Some(manifest) = exec.db.lock().manifest(&digest) else { continue };
@@ -360,16 +362,19 @@ impl Exec {
         part.ready.get().and_then(|ready| ready.as_ref().ok())
     }
     /// All that nobody asked for yet, one after the other: first what takes longest, so that whoever needs one of them all of a sudden
-    /// waits for little. All of it comes last: what somebody waits for goes first, at whichever node of this program.
+    /// waits for little. All of it comes last: what somebody waits for goes first, at whichever node of this program. Each is kept for the next start as
+    /// soon as it is there, and what somebody has had need of already before all others: an app may be closed at any moment.
     pub fn prepare(&self) {
         let mut all: Vec<_> = self.parts.iter().collect();
-        all.sort_by_key(|(_, part)| std::cmp::Reverse(part.size));
+        all.sort_by_key(|(_, part)| (part.ready.get().is_none(), std::cmp::Reverse(part.size)));
         for (which, _) in all {
             os::give_way();
-            self.ready(which, true);
+            if let (Some(ready), Some(kept)) = (self.ready(which, true), &self.kept) {
+                machine::keep(self.scopes.is_some(), &which.0, ready, kept);
+            }
         }
     }
-    /// What nobody asked for is made ready beside everything else, and what was compiled is kept. `there`: the origin has just been
+    /// What nobody asked for is made ready beside everything else, and of what was kept the rest goes. `there`: the origin has just been
     /// heard, and answers whoever asks until then, so it begins at once: a device may be cut off at any moment. Without it, it begins once
     /// somebody has their first page, which would come later for it.
     pub fn go_on(self: &Arc<Self>, there: bool) {
@@ -378,12 +383,7 @@ impl Exec {
             let Some(exec) = exec.upgrade() else { return };
             exec.prepare();
             if let Some(kept) = &exec.kept {
-                for (which, part) in &exec.parts {
-                    if let Some(Ok(ready)) = part.ready.get() {
-                        machine::keep(exec.scopes.is_some(), &which.0, ready, kept);
-                    }
-                }
-                kept.only(exec.parts.keys().map(|(digest, _)| digest.as_str()));
+                kept.only(exec.number, exec.parts.keys().map(|(digest, _)| digest.as_str()));
             }
         });
     }

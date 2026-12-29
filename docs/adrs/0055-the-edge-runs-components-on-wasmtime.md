@@ -54,7 +54,8 @@ whoever asked something goes on between one component and the next.
 
 An app is started many times a day, so its node also keeps what it compiled for the next start
 (`framework/edge/src/kept.rs`): in the app's folder for caches, which is in no backup and which the system may
-empty. What is kept is run as it is, so it carries a MAC over the component's digest, wasmtime's version and
+empty. Each component is kept as soon as it is compiled, and first those that a page has needed already: whoever closes the app
+before all of it is ready finds that much of it the next time. What is kept is run as it is, so it carries a MAC over the component's digest, wasmtime's version and
 settings, and the code. Its key is derived from the node's own, which the phone keeps for the app. What is not
 there, not whole or made by another version is compiled again, and nobody is told. A node whose key is a file
 beside its data (`appd-edge`) keeps nothing: whoever may write there could read the key, and what they put there

@@ -10,6 +10,7 @@
 use appd_core::sign::{is_mac, mac, sha256hex, Key};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::Mutex;
 
 const MAC: usize = 32;
@@ -19,11 +20,13 @@ pub struct Kept {
     key: [u8; 32],
     /// Who writes here does it one after the other.
     writes: Mutex<()>,
+    /// How many compositions this node had since its start.
+    had: AtomicU64,
 }
 
 impl Kept {
     pub fn new(folder: PathBuf, key: &Key) -> Kept {
-        Kept { folder, key: key.derive(b"appd compiled"), writes: Mutex::default() }
+        Kept { folder, key: key.derive(b"appd compiled"), writes: Mutex::default(), had: AtomicU64::new(0) }
     }
     /// (The origin says what a digest is: it is nothing to make a path of.)
     fn file(&self, digest: &str) -> PathBuf {
@@ -50,9 +53,16 @@ impl Kept {
         written.is_ok()
     }
 
-    /// Everything but these goes.
-    pub fn only<'a>(&self, digests: impl Iterator<Item = &'a str>) {
+    /// There is another composition, which has this number.
+    pub fn next(&self) -> u64 {
+        self.had.fetch_add(1, SeqCst) + 1
+    }
+    /// Everything but what this composition has goes: unless there is a newer one, some of whose code may be here already.
+    pub fn only<'a>(&self, number: u64, digests: impl Iterator<Item = &'a str>) {
         let _one = self.writes.lock().unwrap();
+        if self.had.load(SeqCst) != number {
+            return;
+        }
         let wanted: Vec<PathBuf> = digests.map(|digest| self.file(digest)).collect();
         for file in fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|entry| entry.path()) {
             if !wanted.contains(&file) {
@@ -90,9 +100,12 @@ mod tests {
         }
         mine.keep("a", b"one", b"anew".to_vec());
         assert_eq!(mine.code("a", b"one").as_deref(), Some(&b"anew"[..]));
-        mine.only(["a"].into_iter());
+        let (older, newer) = (mine.next(), mine.next());
+        mine.only(older, [].into_iter());
+        assert!(mine.file("b").exists());
+        mine.only(newer, ["a"].into_iter());
         assert!(!mine.file("b").exists() && mine.file("a").exists());
-        mine.only([].into_iter());
+        mine.only(newer, [].into_iter());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         fs::remove_dir(&folder).unwrap();
         // A folder that cannot be: nothing is kept, and nothing is said.

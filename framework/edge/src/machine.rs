@@ -257,7 +257,7 @@ fn link(linker: &mut Linker<Ctx>) -> Result<(), Error> {
 }
 
 #[cfg(test)]
-pub(crate) use tests::{held, until_there_is_a_hurry};
+pub(crate) use tests::{another_start, held, until_there_is_a_hurry};
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +298,11 @@ mod tests {
     /// (Only so long where it fails.)
     const SOON: Duration = Duration::from_secs(20);
 
+    /// Another start is another process: here, one that knows nothing of this component any more.
+    pub(crate) fn another_start(enrolled: bool, digest: &str) {
+        machine(enrolled).unwrap().compiled.lock().unwrap().remove(digest);
+    }
+
     /// Until somebody waits for what is compiled ahead.
     pub(crate) fn until_there_is_a_hurry() {
         let began = std::time::Instant::now();
@@ -316,9 +321,8 @@ mod tests {
     fn the_next_start_takes_back_what_was_compiled_and_compiles_again_what_was_changed() {
         let caches = std::env::temp_dir().join(format!("appd-machine-{}", std::process::id()));
         let kept = kept(caches.to_str().unwrap(), "a", &crate::sign::Key::from_seed([1; 32])).unwrap();
-        // (Another start is another process: here, one that knows of nothing compiled.)
         let start = || {
-            machine(true).unwrap().compiled.lock().unwrap().remove("empty");
+            another_start(true, "empty");
             prepared(true, "empty", EMPTY, Share::default(), Some(&kept), false).unwrap()
         };
         let first = start();
