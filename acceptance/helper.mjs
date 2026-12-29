@@ -277,8 +277,11 @@ async function main() {
         if (["Library/Caches", "tmp"].includes(path) || stays(join(root, path))) { out.add(path); return []; }
         return entry.isDirectory() ? below(root, path) : entry.isFile() ? [path] : [];
       });
+      // The same app is on several of them, each for another scenario, and where one installs it again just now its folder goes while
+      // it is read here. That is not the phone that is asked about, whose app stays: nothing is said of it.
       const apple = () => iphones().map(({ udid }) => simctl("get_app_container", udid, app, "data")).filter(Boolean).flatMap((root) => {
-        const files = below(root).map((path) => [path, readFileSync(join(root, path))]);
+        let files;
+        try { files = below(root).map((path) => [path, readFileSync(join(root, path))]); } catch (e) { if (existsSync(root)) throw e; return words.map(() => []); }
         return words.map((word) => files.filter(([, all]) => all.includes(word)).map(([path]) => path));
       });
       const never = ["no_backup", "cache", "code_cache"];
