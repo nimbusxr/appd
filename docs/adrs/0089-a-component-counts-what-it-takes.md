@@ -25,7 +25,8 @@ that what is counted is not exactly the time others wait,
   million once there are twelve weeks of them, and passwords: checking a staff PIN takes 1,200 million, and
   a customer's password, as slowly as OWASP asks for, 12,100. So Hartwell's composition gives its customers'
   accounts more, `"limits": { "steps": 15000 }` (millions; `memory` in megabytes), up to 100,000 and 512.
-  It is the operator's to say: a team's key cannot (ADR 88).
+  It is the operator's to say: a team's key cannot (ADR 88). (Since ADR 154 the shop has no customer's
+  password, and needs no more than anybody.)
 - **Why not more for everybody.** Whoever is served by the same process waits while a component computes. With
   twenty thousand million as the default, a handful of runaway requests at once held all the others up for
   seven seconds.

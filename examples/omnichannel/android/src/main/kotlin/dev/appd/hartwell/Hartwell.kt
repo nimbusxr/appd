@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.nimbusxr.appd.AppdApp
 import us.nimbusxr.appd.Place
+import us.nimbusxr.appd.Visits
 import us.nimbusxr.appd.camera.CameraScanner
 import us.nimbusxr.appd.get
 import us.nimbusxr.appd.isNull
@@ -39,7 +40,7 @@ import kotlinx.serialization.json.JsonElement
  */
 class Hartwell : Application() {
     /** One for as long as the app runs, whichever way up it is held. */
-    val appd by lazy { AppdApp(this) }
+    val appd by lazy { AppdApp(this).also { it.visits = Visits.window(this) } }
 }
 
 class Main : ComponentActivity() {

@@ -15,8 +15,7 @@
   "claims": {
     "shop.ui": {
       "screen": [
-        "account",
-        "join"
+        "account"
       ]
     }
   }

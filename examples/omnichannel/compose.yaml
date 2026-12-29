@@ -1,5 +1,5 @@
-# The bucket that serves the shop's photos, on this machine. `mise run media` starts it and fills it, and
-# `docker compose -f examples/omnichannel/compose.yaml down -v` removes it.
+# What the shop needs beside appd, on this machine: the bucket that serves its photos, which `mise run media` starts and fills, and
+# where its customers sign in, which `mise run shop` starts. `docker compose -f examples/omnichannel/compose.yaml down -v` removes both.
 name: hartwell
 
 services:
@@ -17,3 +17,10 @@ services:
     command: [node, examples/omnichannel/media.mjs, push]
     environment: { MEDIA_URL: "http://media:4566" }
     depends_on: [media]
+  # A provider of OpenID Connect: Dex. It keeps nothing, and is asked at http://sign-in.localhost:5556, by browsers, phones and appd alike.
+  sign-in:
+    image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+    command: [dex, serve, /sign-in.yaml]
+    volumes: ["./sign-in.yaml:/sign-in.yaml:ro"]
+    ports: ["127.0.0.1:5556:5556"]
+    healthcheck: { test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:5556/healthz"], interval: 1h, start_period: 1m, start_interval: 200ms }

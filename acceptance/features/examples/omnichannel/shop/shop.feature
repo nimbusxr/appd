@@ -26,9 +26,10 @@ Feature: A shop made of the teams' own components
     And the "Bag (1)" link is clicked
     And the "Check out" link is clicked
     And the "Sign in to check out" link is clicked
-    And the "Email" field is filled with "ada@example.com"
+    And the "Sign in or create an account" button is clicked
+    And the "Email Address" field is filled with "ada@example.com"
     And the "Password" field is filled with "lovelace-1843"
-    When the "Sign in" button is clicked
+    When the "Login" button is clicked
     Then the page shows "How would you like to get it?"
     And the page shows "Matte Stoneware Mug"
     And the "Ada" link is shown
@@ -204,19 +205,3 @@ Feature: A shop made of the teams' own components
     And the page shows "Cart team · ecommerce/cart-ui"
     And the page shows "Inventory team · ecommerce/inventory-ui"
     And the page shows "Deals team · ecommerce/deals-ui"
-
-  Scenario: Nothing somebody typed is still there for whoever comes after them
-    Given a PUT request to /_admin/apps/shop-typed/composition
-    And a request payload using an application/json compositions/retail.json resource
-    And the request is executed
-    And the shop web app with the following properties:
-      | url | ${sys:host.url}/shop-typed/ecommerce |
-    And the "/shop/account" page is opened
-    And the "Email" field is filled with "ada@example.com"
-    And the "Password" field is filled with "lovelace-1843"
-    And the "Sign in" button is clicked
-    And the "Ada" link is clicked
-    When the "Sign out" button is clicked
-    And the "Sign in" link is clicked
-    Then the "Email" field has the value '""'
-    And the "Password" field has the value '""'

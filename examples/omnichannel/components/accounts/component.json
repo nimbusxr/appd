@@ -20,6 +20,13 @@
       "copy": { "when": ["company-device"] },
       "schema": 1
     },
+    "try": {
+      "keep": "1d",
+      "schema": 1
+    },
+    "keys": {
+      "schema": 1
+    },
     "session": {
       "keep": "30d",
       "copy": { "when": ["company-device"] }, "begin": { "when": ["company-device"] },
@@ -27,11 +34,6 @@
     }
   },
   "routes": [
-    {
-      "method": "POST",
-      "path": "/accounts",
-      "entrypoint": "SignUp"
-    },
     {
       "method": "GET",
       "path": "/account",

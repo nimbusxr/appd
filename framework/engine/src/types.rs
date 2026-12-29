@@ -33,9 +33,9 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// What a component may take that its composition says nothing of. About a tenth of a second:
-    /// forty times what anything in the examples takes, but for checking a password as slowly as OWASP
-    /// asks for, which is 12,100 million. What does that is given more in the composition.
+    /// What a component may take that its composition says nothing of. About a tenth of a second.
+    /// Hardly anything takes a fortieth of it. Checking a password as slowly as OWASP asks for takes
+    /// 12,100 million: what does that is given more in the composition.
     pub const STEPS: u32 = 2_000;
     pub const MEMORY: u32 = 64;
     /// The most a composition may say. (One that has more than `STEPS` is put aside now and then, and the others go first.)

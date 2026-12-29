@@ -46,6 +46,35 @@ Feature: The same screens in an Android app
       | onHand   | 5 |
       | reserved | 1 |
 
+  Scenario: A visitor signs in at the provider from the Android app, and their bag comes with them
+    Given a PUT request to /_admin/apps/droid-signs-in/composition
+    And a request payload using an application/json compositions/retail.json resource
+    And the request is executed
+    And a 2nd ordered PUT request to /droid-signs-in/ecommerce/inventory/online/mug
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | onHand | 10 |
+    And the 2nd ordered request is executed
+    And the shop android app with the following properties:
+      | apk         | ../examples/omnichannel/android/build/outputs/apk/debug/hartwell-debug.apk |
+      | device      | appd-phone                                                                 |
+      | host ports  | 8787, 4566, 5556                                                           |
+      | permissions | ACCESS_FINE_LOCATION                                                       |
+    And the shop app is opened with the "appd-screen://open?at=http://localhost:8787/droid-signs-in/ecommerce/shop/product/mug" link
+    And the "Add Matte Stoneware Mug to bag" button is tapped in the shop app
+    And the "Bag (1)" button is shown in the shop app
+    And the "Bag (1)" button is tapped in the shop app
+    And the "Check out" button is scrolled into view in the shop app
+    And the "Check out" button is tapped in the shop app
+    And the "Sign in to check out" button is tapped in the shop app
+    And the "Sign in or create an account" button is tapped in the shop app
+    And the "Email Address email address" field is tapped in the shop app
+    And the "Email Address email address" field in the shop app is filled with "ada@example.com"
+    And the "Password password" field in the shop app is filled with "lovelace-1843"
+    When the "Login" button is tapped in the shop app
+    Then the shop app shows "How would you like to get it?"
+    And the shop app shows "Matte Stoneware Mug"
+
   Scenario: A team's panel appears in the open Android app when its component is installed
     Given a PUT request to /_admin/apps/droid-panel/composition
     And a request payload using an application/json compositions/retail.json resource

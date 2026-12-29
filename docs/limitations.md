@@ -123,9 +123,10 @@ was measured, and what concerns only those who work on appd.
 - A wasm instance handles one call at a time; concurrent calls take more instances from an
   unbounded pool.
 - Who a request is from is the scope's identity component's word. The example's (`accounts`)
-  is a demonstration: a visitor's token is good for ever, and nothing limits sign-in attempts.
-  Passwords, PINs and standing keys are kept as hashes only, and the pages of the
-  demonstration say what they are. The host keeps an answer for three seconds, so a session that is signed
+  is a demonstration: a visitor's token is good for ever, and nothing limits how often a member of
+  staff may try a PIN. PINs and standing keys are kept as hashes only, and the pages of the
+  demonstration say what they are. Customers sign in at a provider outside, and the shop has no
+  password of theirs (ADR 154). The host keeps an answer for three seconds, so a session that is signed
   out still works that long. In a scope with no identity component the subject is whatever
   the `x-subject` header says, and nothing authenticates it. A request without a subject is
   in no audience.
@@ -169,6 +170,8 @@ was measured, and what concerns only those who work on appd.
   Undoing is a component's own operation: one that does not name it keeps what it did. Where a run
   died and no later one is sure to have got as far, that is a claim, and a person looks (ADR 134).
 - The login is a demonstration (see Runtime, above).
+- Where customers sign in is a stand-in too: Dex, in a container on this machine, with two people whose
+  passwords everybody knows (`sign-in.yaml`). Whoever signs out of the shop is not signed out there.
 - The payment provider is a stand-in (`provider.mjs`) that runs on this machine: it knows a name it
   has been asked under before, declines one card, and loses the answer to another, as real ones do.
 - An order's number comes from one counting durable object for the scope, so every order

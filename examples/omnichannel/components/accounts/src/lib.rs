@@ -7,8 +7,13 @@
 //!
 //! A subject is an opaque id: `acct_…` for someone with an account, `vis_…` for a visitor who
 //! has not signed in (a shell asks for one, so that a visitor can fill a bag). Nothing is
-//! stored under a name, an email or a token: an account is found by the SHA-256 of its login,
-//! a session by the SHA-256 of its token.
+//! stored under a name, an email or a token: an account is found by the SHA-256 of what the
+//! provider calls somebody, a session by the SHA-256 of its token.
+//!
+//! Customers sign in at a provider outside, on its page (provider.rs), and this shop has no
+//! password of theirs: none is typed into it, sent to it or kept by it. Whoever comes from there
+//! for the first time has an account from then on. Whose it is says the provider's own name for
+//! them (`iss` and `sub`) and never their email, which may be somebody else's one day.
 //!
 //! Nothing is stored for a visitor either. Most people who open a page only look, and so does every program that reads
 //! the web: a record for each would never be asked for again. A visitor's token says by itself whose it is. The id is
@@ -20,31 +25,30 @@
 //!
 //! Installed in a store's scope with `{ "kind": "staff" }` it is the staff's sign-in instead:
 //! the same component, another scope, other people. A staff scope is closed: the router lets
-//! nobody without a session reach anything there except the routes marked open.
+//! nobody without a session reach anything there except the routes marked open. They have a badge
+//! and a PIN, for they sign in with no connection too, where no provider can be asked.
 //!
-//! Configuration: `kind` ("customer" by default, or "staff"), and `people`, accounts that
-//! exist from the start, each `{ id, login, name, salt, hash }`: staff on a store's rota,
-//! or the customers of a demonstration. A person may also have a `keyHash`, the SHA-256
-//! of a standing token for a program that acts as them (a test, a script that stocks the
-//! shelves). No password, PIN or token is ever written down here as it is: the configuration
-//! goes to every device this component is embedded on, and `hash.mjs` makes what goes in it.
-//! `rounds` is how many times a password is hashed (600,000 unless it says otherwise). A phone,
-//! where components are interpreted, takes nine seconds over that many: a scope whose people sign
-//! in there says fewer, and what is given up is written in docs/limitations.md.
+//! Configuration:
+//! - `kind`: "customer" by default, or "staff".
+//! - `people`, who have an account from the start: staff on a store's rota, `{ id, login, name, salt, hash }`,
+//!   or the customers of a demonstration, `{ id, login, name, sub }`. A person may also have a `keyHash`,
+//!   the SHA-256 of a standing token for a program that acts as them (a test, a script that stocks the
+//!   shelves). No PIN or token is ever written down here as it is: the configuration goes to every
+//!   device this component is embedded on, and `hash.mjs` makes what goes in it.
+//! - `provider`, where customers sign in: `issuer`, `client` (what it calls this shop), `authorize` (the address of
+//!   its page), and `token` and `keys`, two paths of the system `outside.provider`, which has the key to it.
+//! - `secret`, 32 characters of chance or more, of which each try to sign in is made: a secret of the origin's.
+mod provider;
+
 use hmac::Hmac;
 use appd::*;
 use sha2::{Digest, Sha256};
 
 component!(handle);
 
-const TAKEN: &str = "there is already an account with that email";
-
-/// How many times a password is hashed, which is what guessing one costs whoever has the hashes:
-/// as often as OWASP asks for with this function, or as the configuration says. It is kept beside
-/// the hash of each account made here, so it can change.
-fn rounds(kept: &Value) -> u32 {
-    kept.as_u64().or(config()["rounds"].as_u64()).and_then(|n| u32::try_from(n).ok()).unwrap_or(600_000)
-}
+/// How many times a PIN is hashed. A handheld, where components are interpreted, takes a second over it. What
+/// guessing one costs whoever has the hashes, and why it is no more, is in docs/limitations.md.
+const ROUNDS: u32 = 60_000;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -73,9 +77,9 @@ fn fresh(prefix: &str) -> String {
     format!("{prefix}_{}", &uuid().replace('-', "")[..16])
 }
 
-fn hash(password: &str, salt: &str, rounds: u32) -> String {
+fn hash(pin: &str, salt: &str) -> String {
     let mut out = [0u8; 32];
-    let _ = pbkdf2::pbkdf2::<Hmac<Sha256>>(password.as_bytes(), salt.as_bytes(), rounds, &mut out);
+    let _ = pbkdf2::pbkdf2::<Hmac<Sha256>>(pin.as_bytes(), salt.as_bytes(), ROUNDS, &mut out);
     hex(&out)
 }
 
@@ -84,11 +88,11 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && !a.is_empty() && a.bytes().zip(b.bytes()).fold(0, |all, (x, y)| all | (x ^ y)) == 0
 }
 
-/// Whether this is the account's password. Where there is no such account the work is done all
-/// the same: how long the answer takes says nothing about who has one.
-fn opens(password: &str, account: Option<&Value>) -> bool {
-    let kept = account.unwrap_or(&Value::Null);
-    same(&hash(password, &text(&kept["salt"]), rounds(&kept["rounds"])), &text(&kept["hash"]))
+/// Whether this is the person's PIN. Where there is no such person the work is done all
+/// the same: how long the answer takes says nothing about who works here.
+fn opens(pin: &str, person: Option<&Value>) -> bool {
+    let kept = person.unwrap_or(&Value::Null);
+    same(&hash(pin, &text(&kept["salt"])), &text(&kept["hash"]))
 }
 
 fn staff() -> bool {
@@ -99,10 +103,6 @@ fn configured() -> Vec<Value> {
     list(&config()["people"])
 }
 
-fn login_of(body: &Value) -> String {
-    text(&body["login"]).trim().to_lowercase()
-}
-
 /// What others may know of an account.
 fn public(account: &Value) -> Value {
     json!({ "id": account["id"], "name": account["name"], "login": account["login"], "kind": if staff() { "staff" } else { "customer" } })
@@ -110,29 +110,26 @@ fn public(account: &Value) -> Value {
 
 fn on_account(r: &Request) -> Result {
     match r.method.as_str() {
-        "get" => Ok(state::get("account").unwrap_or(Value::Null)),
-        "create" => {
-            if state::get("account").is_some() {
-                return refuse(409, TAKEN).at("login", TAKEN);
-            }
-            state::put("account", r.arg(0));
-            Ok(r.arg(0).clone())
+        "get" => {}
+        // Whoever comes from the provider, for the first time or again: they are called what it calls them by now.
+        "arrives" => {
+            let mut account = r.arg(0).clone();
+            account["since"] = state::get("account").map_or(json!(now()), |before| before["since"].clone());
+            state::put("account", &account);
         }
-        _ => unknown(r),
+        _ => return unknown(r),
     }
+    Ok(state::get("account").unwrap_or(Value::Null))
 }
 
+/// Which account somebody has whom the provider knows. The first one that is asked for it stays theirs.
 fn on_login(r: &Request) -> Result {
     match r.method.as_str() {
-        "get" => Ok(state::get("account").unwrap_or(Value::Null)),
-        // The first to claim a login has it.
-        "claim" => match state::get("account") {
-            Some(taken) => Ok(json!({ "account": taken, "claimed": false })),
-            None => {
-                state::put("account", r.arg(0));
-                Ok(json!({ "account": r.arg(0), "claimed": true }))
-            }
-        },
+        "claim" => {
+            let theirs = state::get("account").unwrap_or(r.arg(0).clone());
+            state::put("account", &theirs);
+            Ok(theirs)
+        }
         _ => unknown(r),
     }
 }
@@ -188,55 +185,32 @@ fn signed_in(account: &Value, old: &Value) -> Result {
     Ok(json!({ "token": start(&to)?, "account": public(account) }))
 }
 
-fn sign_up(body: &Value) -> Result {
-    let (login, name, password) = (login_of(body), text(&body["name"]).trim().to_string(), text(&body["password"]));
-    if staff() {
-        return refuse(403, "staff accounts are made by the store, not here");
+/// Staff, with a badge and a PIN.
+fn on_shift(body: &Value) -> Result {
+    let badge = text(&body["login"]);
+    let person = configured().into_iter().find(|p| text(&p["login"]) == badge.trim());
+    if !opens(&text(&body["password"]), person.as_ref()) {
+        return refuse(401, "that badge and PIN do not match");
     }
-    // Whatever is wrong is said at once, each at its field; and in one line, the first of it.
-    let wrong = [
-        ("login", !login.contains('@') || login.len() < 5, "enter an email address"),
-        ("name", name.is_empty(), "enter your name"),
-        ("password", password.chars().count() < 8, "choose a password of at least 8 characters"),
-    ];
-    let mut wrong = wrong.iter().filter(|(_, wrong, _)| *wrong).map(|(part, _, reason)| (*part, *reason)).peekable();
-    if let Some((_, first)) = wrong.peek().copied() {
-        return wrong.fold(refuse(422, first), |refusal, (part, reason)| refusal.at(part, reason));
-    }
-    let taken = || refuse(409, TAKEN).at("login", TAKEN);
-    if configured().iter().any(|p| text(&p["login"]).to_lowercase() == login) {
-        return taken();
-    }
-    let claim = entity("login", &key_of(&login), "claim", json!([fresh("acct")]))?;
-    let id = text(&claim["account"]);
-    // (Where a server died in the middle of this, the login may be claimed for an account that was never made: whoever comes then makes it.)
-    if claim["claimed"] != json!(true) && !entity("account", &id, "get", json!([]))?.is_null() {
-        return taken();
-    }
-    let (salt, rounds) = (uuid(), rounds(&Value::Null));
-    let account = entity("account", &id, "create", json!([{ "id": id, "login": login, "name": name, "salt": salt, "hash": hash(&password, &salt, rounds), "rounds": rounds, "since": now() }]))?;
-    created(signed_in(&account, &body["session"])?)
+    created(signed_in(&person.unwrap_or_default(), &body["session"])?)
 }
 
-fn sign_in(body: &Value) -> Result {
-    let (login, password) = (login_of(body), text(&body["password"]));
-    let found = match configured().into_iter().find(|p| text(&p["login"]).to_lowercase() == login) {
-        Some(person) => Some(person),
+/// A customer, back from the provider.
+fn arrives(body: &Value) -> Result {
+    let Some(me) = subject() else { return refuse(401, "start a session first") };
+    let who = provider::arrived(&body["came"], &me)?;
+    let account = match configured().into_iter().find(|p| p["sub"] == who["sub"]) {
+        Some(person) => person,
         None => {
-            let id = text(&entity("login", &key_of(&login), "get", json!([]))?);
-            if id.is_empty() { None } else { Some(entity("account", &id, "get", json!([]))?) }
+            let id = text(&entity("login", &key_of(&format!("{}\n{}", text(&who["iss"]), text(&who["sub"]))), "claim", json!([fresh("acct")]))?);
+            // (An address that the provider does not say they can read may be anybody's.)
+            let login = if who["email_verified"] == true { text(&who["email"]) } else { String::new() };
+            let name = [text(&who["name"]), text(&who["preferred_username"]), login.split('@').next().unwrap_or_default().to_string(), "Customer".into()];
+            let name = name.iter().map(|name| name.trim()).find(|name| !name.is_empty()).unwrap_or_default();
+            entity("account", &id, "arrives", json!([{ "id": id, "login": login, "name": name }]))?
         }
     };
-    match found.filter(|account| !account.is_null()) {
-        Some(account) if opens(&password, Some(&account)) => created(signed_in(&account, &body["session"])?),
-        // With an account the password was wrong, and that took its time already.
-        account => {
-            if account.is_none() {
-                opens(&password, None);
-            }
-            refuse(401, if staff() { "that badge and PIN do not match" } else { "that email and password do not match" })
-        }
-    }
+    created(signed_in(&account, &body["session"])?)
 }
 
 fn handle(r: &Request) -> Result {
@@ -244,6 +218,8 @@ fn handle(r: &Request) -> Result {
         ("entity:account", _) => on_account(r),
         ("entity:login", _) => on_login(r),
         ("entity:session", _) => on_session(r),
+        ("entity:try", _) => provider::on_try(r),
+        ("entity:keys", _) => provider::on_keys(r),
         // The router's question: whose session is this, and may someone without one come in?
         // A store's staff scope is closed: nobody reaches anything there but the way to sign in.
         ("Identity", "resolve") => {
@@ -265,6 +241,11 @@ fn handle(r: &Request) -> Result {
             let token = format!("{VISITOR}{}", secret());
             Ok(json!({ "subject": visitor(&token), "token": token }))
         }
+        // The login team's screen's: the address where a customer signs in, for whoever looks at it.
+        ("Identity", "way") => match subject() {
+            Some(me) if !staff() => provider::way(&me),
+            _ => refuse(403, "customers sign in there, once they have a session"),
+        },
         // Anyone's: what may be known of a subject. Nothing of a visitor.
         ("Identity", "profile") => {
             let id = text(r.arg(0));
@@ -274,8 +255,8 @@ fn handle(r: &Request) -> Result {
             let found = account(&id)?;
             Ok(if found.is_null() { Value::Null } else { public(&found) })
         }
-        ("SignUp", _) => sign_up(&r.http().body),
-        ("SignIn", _) => sign_in(&r.http().body),
+        ("SignIn", _) if staff() => on_shift(&r.http().body),
+        ("SignIn", _) => arrives(&r.http().body),
         ("SignOut", _) => {
             end(&text(&r.http().body["session"]))?;
             ok(json!({ "token": "" }))

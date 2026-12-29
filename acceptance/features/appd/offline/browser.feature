@@ -72,12 +72,12 @@ Feature: A browser goes on working when it cannot reach the origin
     And the request is executed
     And the shop web app with the following properties:
       | url | ${sys:host.url}/web-off-stays/ecommerce |
-    And the "/shop/account" page is opened
+    And the "/shop/product/mug" page is opened
     And within 30s the page shows "Works without a connection."
-    And the "Email" field is filled with "ada@example.com"
+    And the "Ask Hartwell" field is filled with "Does it go into the dishwasher?"
     When the browser is offline
     Then within 30s the page shows "Offline. This device goes on working."
-    And the "Email" field has the value "ada@example.com"
+    And the "Ask Hartwell" field has the value "Does it go into the dishwasher?"
 
   Scenario: What may not be on any device is not in a browser, and says so
     Given a PUT request to /_admin/apps/web-off-refused/composition

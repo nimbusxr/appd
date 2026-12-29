@@ -34,7 +34,7 @@ x-appd: &appd
   # Who its followers are is known once they are there (setup.sh).
   entrypoint: [sh, -c, 'WORKERD_CLUSTER_FOLLOWERS="$$(tr "\n" " " < /cell/followers)" exec sh /usr/local/bin/keeper.sh']
   # What stands in for the systems outside runs on this machine, and so does an application in another cloud.
-  extra_hosts: ["provider.localhost:host-gateway", "models.localhost:host-gateway", "assistant.localhost:host-gateway", "appd.localhost:host-gateway", "origin.localhost:host-gateway", "kafka.localhost:host-gateway"]
+  extra_hosts: ["provider.localhost:host-gateway", "sign-in.localhost:host-gateway", "models.localhost:host-gateway", "assistant.localhost:host-gateway", "appd.localhost:host-gateway", "origin.localhost:host-gateway", "kafka.localhost:host-gateway"]
 
 x-settings: &settings
   APPD_OPERATORS: ${APPD_OPERATORS:?the public key of whoever manages it, as "operator=<key>" (`mise run cloud` writes it into .env)}

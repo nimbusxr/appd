@@ -29,6 +29,10 @@ and sends it with each request for a screen. Inside the store the shop gains the
 them its floor in 3D (`Sources/StoreFloor.swift`), with where you are and the way to what you are looking for. In the
 simulator, set a location: `xcrun simctl location booted set 37.76515,-122.41962`.
 
+**Signing in.** A customer signs in on the provider's page, in the system's own window over the app (`app.visits` in
+`Sources/Hartwell.swift`), and comes back to `dev.appd.hartwell:/back`, which the provider knows (`../sign-in.yaml`). `mise run shop`
+starts it, and says who can sign in there.
+
 **With no connection.** The app links appd's edge host (`framework/edge/`) and starts a node of the application on
 this device (`sdk/swift/Sources/Appd/Node.swift`). Every request goes through it: with a connection it
 passes them on, without one it runs what the composition embeds on a device against its own copy, and

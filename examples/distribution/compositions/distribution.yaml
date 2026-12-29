@@ -80,7 +80,6 @@ compositions:
         artifact: accounts@1.0.0
         config:
           kind: staff
-          rounds: 60000
           people:
             - { id: staff_9c41d2a7e05b38f6, login: "3141", name: Rosa Lindqvist, salt: 18f862a2-f3fa-455b-915d-7ba29f33a089, hash: 095dd695a0b9b55d3612eb2428965007fcf96a10e48a2a629d7579a393624480, keyHash: 5af6be76e6e1f99261d9a037cda682d9a4f67620a954942b21bfab10df53dc64 }
             - { id: staff_4e7b10c6f2a98d53, login: "2718", name: Devon Park, salt: cddddc25-33cd-4024-bc49-f7575a9c257d, hash: 004d6ecc43bf531fa8248f84f9b7bad5842a1a98a54580fea499948981a98dde, keyHash: 45030a618be59fa409282cabb7e76c3834b8d50f5f47410ab4ec0c2d7c796d20 }
@@ -122,7 +121,6 @@ compositions:
         artifact: accounts@1.0.0
         config:
           kind: staff
-          rounds: 60000
           people:
             - { id: staff_b63f08e1d9a7c245, login: "1618", name: Ines Okafor, salt: 4e886a8b-76ff-474a-b88d-fbb2af3a3367, hash: e878b161ac44976aab7e23c4a82ca5ec1c884cad922e86530d5f69d06044a258, keyHash: 5d7a6b06fb737fee583cde3269ed74a205856650453154f61aaa70d6373c217d }
             - *planning

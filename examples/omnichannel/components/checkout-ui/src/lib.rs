@@ -31,7 +31,6 @@ fn handle(r: &Request) -> Result {
                 return look::show_titled(r, "Checkout", [
                     look::notice("info", text("Sign in to check out. Your bag comes with you.")),
                     look::button("Sign in to check out", to("account", &on)),
-                    look::link("New here? Create an account", to("join", &on)),
                 ]);
             }
             let options = list(&call("checkout", "options", json!([]))?);

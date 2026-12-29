@@ -152,7 +152,7 @@ Feature: What is embedded where can be asked
     Given a PUT request to /_admin/apps/embeds-left-out/composition
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | scopes.main.components.accounts.artifact       | accounts@1.0.0                                                    |
+      | scopes.main.components.greeter.artifact        | greeter@1.0.0                                                     |
       | scopes.main.components.company-device.artifact | registered-device@1.0.0                                           |
       | scopes.main.components.desk.artifact           | shell@1.0.0                                                       |
       | scopes.main.components.placard.artifact        | placard@1.0.0                                                     |
@@ -164,7 +164,11 @@ Feature: What is embedded where can be asked
     Then the response payload properties for 2nd ordered response are:
       | enrolled.holds[0].parts.main.desk.here    | true                                     |
       | enrolled.holds[0].parts.main.placard.here | false                                    |
-      | enrolled.holds[0].without                 | []                                       |
+      | enrolled.holds[0].without[0].component    | greeter                                  |
+      | enrolled.holds[0].without[0].what         | its "asked"                              |
+      | enrolled.holds[0].without[1].component    | greeter                                  |
+      | enrolled.holds[0].without[1].what         | its "guest"                              |
+      | enrolled.holds[0].without[2]              | undefined                                |
       | enrolled.holds[0].leftOut[0].component    | placard                                  |
       | enrolled.holds[0].leftOut[0].what         | on "desk.ui": panel "ticket"             |
       | enrolled.holds[0].leftOut[0].why          | its team does not say it may be embedded |

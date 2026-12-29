@@ -245,7 +245,8 @@ such as `acct_7f3a9c2e41b8d605`. Every component the request then passes is told
 cannot be told another. In the example that component is the login team's `accounts`: it
 holds the accounts and the sessions, gives a visitor a token of their own before they sign
 in (so a bag started as a visitor is still theirs afterwards; nothing is kept for one who only
-looks), and nobody else sees a password.
+looks). Customers sign in at a provider outside, and no component sees a password of theirs
+([ADR 154](adrs/0154-hartwells-customers-sign-in-at-a-provider-outside.md)).
 
 - A scope may be **closed**: the store's is, because everything in it is for staff. Nothing
   in a closed scope answers a request without a session (`401`, `SIGN_IN`), except a route its

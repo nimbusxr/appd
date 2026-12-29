@@ -11,16 +11,12 @@
                 "id": "acct_robin",
                 "login": "robin",
                 "name": "Robin",
-                "salt": "",
-                "hash": "",
                 "keyHash": "3387badaa011686bbc33b836eb9f82cd3ba4f7e5451f5058a9a1749aaaa1cea1"
               },
               {
                 "id": "acct_kim",
                 "login": "kim",
                 "name": "Kim",
-                "salt": "",
-                "hash": "",
                 "keyHash": "a758a690101ca68120e7c45cd2c89b296ec0d3ab7d7c18e5ec72816559f0041d"
               }
             ]

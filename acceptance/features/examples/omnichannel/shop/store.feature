@@ -39,6 +39,23 @@ Feature: A store's own devices
     Then the page shows "that badge and PIN do not match"
     And the page shows "Start your shift"
 
+  Scenario: Nothing somebody typed is still there for whoever takes the handheld after them
+    Given a PUT request to /_admin/apps/store-typed/composition
+    And a request payload using an application/json compositions/retail.json resource
+    And the request is executed
+    And the handheld web app with the following properties:
+      | url    | ${sys:host.url}/store-typed/store-001 |
+      | device | iPhone 15                             |
+    And the "/handheld" page is opened
+    And the "Badge number" field is filled with '"1001"'
+    And the "PIN" field is filled with '"2468"'
+    And the "Sign in" button is clicked
+    And the "Maya" link is clicked
+    When the "Sign out" button is clicked
+    And the page shows "Start your shift"
+    Then the "Badge number" field has the value '""'
+    And the "PIN" field has the value '""'
+
   Scenario: An order is put together by scanning and handed over by the customer's code
     Given a PUT request to /_admin/apps/store-pick/composition
     And a request payload using an application/json compositions/retail.json resource

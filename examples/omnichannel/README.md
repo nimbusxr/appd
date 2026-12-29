@@ -8,6 +8,10 @@ Run it: `mise run provider` (the payment provider and the carrier, a program of 
 checked) or `mise run media` and `mise run shop` (Hartwell, the retail store, to open in a
 browser or in the iOS app).
 
+Hartwell's customers sign in at a provider of their own, on its page: Dex, a small one, which `mise run shop` starts in a
+container (`sign-in.yaml` says who is known there, and with which password). The shop has no password of any customer's.
+`docker compose -f examples/omnichannel/compose.yaml down -v` takes it away again, with the photos' bucket.
+
 ## Compositions
 
 - `compositions/ecommerce.yaml`: the online store, nine components in one scope.
@@ -49,11 +53,11 @@ catalog, prices, orders, payments ledger and stock counts.
 | returns | `returns` | orders, payments, store.inventory | takes an item back; cut off from the origin only for a customer who shows who they are, and then the refund is owed (`offlineLimit`) |
 | **store-pickup** | | checkout, orders, inventory.reservations, store.fulfillment, notifications | registers a fulfillment method, a workflow and a listener; drains |
 | wishlist (1.0.0, 1.1.0, 2.0.0) | entity `wishlist/{id}` | catalog | in no composition; 1.1.0 adds a share route marked as an offer and runs beside 1.0.0 on the same wishlists; 2.0.0 stores a schema 1.x cannot read, so it cannot |
-| accounts | `identity`; entities `account/{id}`, `login/{name}`, `session/{token}` | | `on-sign-in`. Sessions, accounts, passwords, and visitors, for whom nothing is kept: their token says who they are; configured for shoppers in the shop and for staff (badge and PIN, a closed scope) in the store |
+| accounts | `identity`; entities `account/{id}`, `login/{whom the provider knows}`, `session/{token}`, `try/{state}`, `keys/provider` | | `on-sign-in`. Sessions, accounts, and visitors, for whom nothing is kept: their token says who they are; configured for shoppers in the shop, who sign in at a provider outside over OpenID Connect (`src/provider.rs`, ADR 154), and for staff (badge and PIN, a closed scope) in the store |
 | look | `look.ui` | | how the shop looks: a component says what is on its panel, with the names of `look/` in it, and gets it back drawn, in building blocks. It only hands the panel to the `drawing` that registered here, and has to be there for that: what others depend on cannot run in two versions at once, and this way they depend on this one. So a tenth of the shoppers can have another drawing first, and where a drawing is missing or breaks, the teams' panels stay |
 | drawing | | `look.ui` | registers a `drawing`: every price, button and line of the bag. Another look is a release of this component and of nothing else, and can be given to some shoppers first (`variants`), since nobody depends on it. Without it panels are drawn plainly |
 | shop, handheld, register (appd's own shell, `framework/defaults/shell`, installed under three names) | `shop.ui`, `handheld.ui`, `register.ui` | identity | shells: screens as a capability, with `screen` (one owner each), `panel` and `nav`. Each serves `/<name>` and everything under it: a screen's address is its page for a browser and what it is made of for anything else (ADR 72). `handheld` and `register` are told `signIn`, so nobody sees another screen first |
-| accounts-ui, staff-sign-in-handheld, staff-sign-in-register (one source) | | a shell, identity | the login team's face: sign in, create an account, the badge sign-in on the store's devices, and in the account the assistants somebody let in, each with a button that ends it |
+| accounts-ui, staff-sign-in-handheld, staff-sign-in-register (one source) | | a shell, identity | the login team's face: the button that leads to where customers sign in, the badge sign-in on the store's devices, and in the account the assistants somebody let in, each with a button that ends it |
 | catalog-ui, deals-ui, inventory-ui, cart-ui, checkout-ui, payments-ui, orders-ui | | `shop.ui` and its own team's capability | frontend components: each team's part of the shop's screens |
 | store-pickup-ui | | `handheld.ui`, `shop.ui`, orders, store.fulfillment, catalog | the pickup team's face, on two screens: the orders to pick on the staff's handheld, and the pickup code on the customer's order |
 | pos-ui | | `register.ui`, pos | the POS, on the register |
@@ -100,7 +104,7 @@ business, the durable objects that part keeps, and its part of each screen:
 | Team | Components | On a screen |
 |---|---|---|
 | Design system | look, drawing, shop, handheld, register | how a price, a button, a line of the bag looks; the three shells, one artifact: layout, pictures |
-| Login | accounts, accounts-ui, staff-sign-in-* | sign in, create account, badge and PIN, whom you let in |
+| Login | accounts, accounts-ui, staff-sign-in-* | sign in, badge and PIN, whom you let in |
 | Catalog | catalog, catalog-ui | departments, product lists, a product's page |
 | Pricing / Deals | pricing, promotion, campaign, deals-ui | the sale banners, the announcement strip |
 | Inventory | inventory, store-inventory, inventory-ui, stock-ui | "In stock", "3 left", a stock check on the staff's devices |

@@ -1,0 +1,25 @@
+# Where Hartwell's customers sign in on this machine: Dex, a small provider of OpenID Connect, in the place of whichever one a
+# shop has. Who is known here, and with which password, the shop is never told. It forgets everything when it stops.
+issuer: http://sign-in.localhost:5556
+storage: { type: memory }
+web: { http: "0.0.0.0:5556" }
+oauth2: { skipApprovalScreen: true }
+enablePasswordDB: true
+staticPasswords:
+  # Ada has an account at the shop, and her password here is lovelace-1843. Grace has none there until she comes from here for the first
+  # time; hers is nanoseconds.
+  - { email: ada@example.com, username: Ada Lovelace, userID: ada, hash: "$2y$10$rX4le/LkjZnzZvHQip6U0ursSOEnXTTuqKLzWWjnDp8AZ9kbxevO2" }
+  - { email: grace@example.com, username: Grace Hopper, userID: grace, hash: "$2y$10$dOvcSebXWZOxmall2r9KmO5sAa9k1WD6y/UoeMnwPxYH3CuoRiX8O" }
+staticClients:
+  - id: hartwell
+    name: Hartwell
+    secret: hartwell-at-the-provider
+    # Where people may come back to, letter for letter: the shop's apps, the shop of `mise run shop`, and those of the scenarios.
+    redirectURIs:
+      - dev.appd.hartwell:/back
+      - http://127.0.0.1:8787/hartwell/ecommerce/shop
+      - http://localhost:8787/hartwell/ecommerce/shop
+      - http://127.0.0.1:8787/shop-bag/ecommerce/shop
+      - http://127.0.0.1:8787/who-joins/ecommerce/shop
+      - http://127.0.0.1:8787/who-returns/ecommerce/shop
+      - http://127.0.0.1:8787/off-customer/ecommerce/shop

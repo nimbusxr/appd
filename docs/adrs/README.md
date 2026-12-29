@@ -181,3 +181,4 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 151 | [A node tells the origin many changes in one request, and an origin that is slow is told as well](0151-a-node-tells-many-changes-at-once-and-a-slow-origin-too.md) | accepted, changes 50 and 51 |
 | 152 | [The composition says how a system is told a password](0152-the-composition-says-how-a-system-is-told-a-password.md) | accepted, supersedes a part of 121 |
 | 153 | [Whoever signs in has their screen with the answer that lets them in](0153-whoever-signs-in-has-their-screen-with-the-answer.md) | accepted, adds to 117 |
+| 154 | [Hartwell's customers sign in at a provider outside, and the shop has no password of theirs](0154-hartwells-customers-sign-in-at-a-provider-outside.md) | accepted, replaces part of 89 |

@@ -10,7 +10,11 @@ import SwiftUI
 /// like, which AppdUI knows nothing of.
 @main
 struct Hartwell: App {
-    @State private var app = AppdApp(node: .linked)
+    @State private var app = {
+        let app = AppdApp(node: .linked)
+        app.visits = .window()
+        return app
+    }()
     @State private var places: [Place] = []
 
     var body: some Scene { WindowGroup { Page(app: app, places: $places, design: Self.design) } }

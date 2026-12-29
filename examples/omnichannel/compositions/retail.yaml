@@ -48,17 +48,26 @@ compositions:
       accounts:
         artifact: accounts@1.0.0
         embed: false
-        # A password is checked slowly on purpose, 600,000 times over: 12,100 million steps.
-        limits: { steps: 15000 }
-        # What is kept of a password, never the password (examples/omnichannel/hash.mjs makes it).
         config:
+          # Customers sign in at a provider outside, on its page: no password of theirs is typed into this shop, sent to it or
+          # kept by it. Dex stands in for the provider on this machine (sign-in.yaml). Where it is, what it calls this shop and
+          # the names of two secrets are said here and nowhere else.
+          provider:
+            issuer: &sign-in http://sign-in.localhost:5556
+            client: hartwell
+            authorize: http://sign-in.localhost:5556/auth
+            token: /token
+            keys: /keys
+          outside: { provider: { url: *sign-in, encoding: form, auth: authorization, key: { $secret: sign-in/client-key } } }
+          secret: { $secret: sign-in/state-secret }
+          # Whoever has an account from the start: `sub` is what the provider calls them, and never their email.
           people:
-            - { id: acct_7f3a9c2e41b8d605, login: ada@example.com, name: Ada Lovelace, salt: 0a253174-b77d-48a7-be5c-478c0112431c, hash: b87fa2fc128263137b0a19117ea2638cc45a3420757281657d7403b4abccde2d, keyHash: da428ab3ea8bb72c62883d1bf4cc310d86053ab75045126110208b79ab865684 }
-            - { id: acct_c41d0e97a2365bf8, login: bob@example.com, name: Bob Marsh, salt: 08ac22c0-1c41-4756-885e-ba3cdbc8701b, hash: 0dfbb74f92f4b5d1318d39bb27fef22ac472f414b0cd6144fbac42e6845f87cd, keyHash: 62b328074a7b40494acc11214f7d27c586977200c58792ad5e868867a9c3f82a }
+            - { id: acct_7f3a9c2e41b8d605, login: ada@example.com, name: Ada Lovelace, sub: CgNhZGESBWxvY2Fs, keyHash: da428ab3ea8bb72c62883d1bf4cc310d86053ab75045126110208b79ab865684 }
+            - { id: acct_c41d0e97a2365bf8, login: bob@example.com, name: Bob Marsh, sub: CgNib2ISBWxvY2Fs, keyHash: 62b328074a7b40494acc11214f7d27c586977200c58792ad5e868867a9c3f82a }
       accounts-ui:
         artifact: accounts-ui@1.0.0
         config:
-          hint: "This is a demonstration. Sign in as ada@example.com with the password lovelace-1843."
+          hint: "This is a demonstration. Ada (ada@example.com) has an account here, and Grace (grace@example.com) has none yet."
           # Customers see here which assistants they let in, and disconnect them.
           assistants: true
 
@@ -162,9 +171,8 @@ compositions:
         artifact: accounts@1.0.0
         config:
           kind: staff
-          # They sign in on the store's handhelds too, with no connection, and a phone would take
-          # nine seconds over the usual 600,000.
-          rounds: 60000
+          # They sign in on the store's handhelds too, with no connection, where no provider can be asked. This is what
+          # is kept of a PIN, never the PIN (examples/omnichannel/hash.mjs makes it).
           people:
             - { id: staff_2b90e6a17c4d83f5, login: "1001", name: Maya Ortiz, salt: d68c5906-3949-43ca-bdd3-c6637f8b1088, hash: 171344feb170f5bbb23a05823d09eb2f27b0136413cff02c5b0fe7a2fb7d6a22, keyHash: dde54a31b4a5239bec864be3c6124030d2817afb6536bef3e55756fe15514ecf }
             - { id: staff_e85a13f0b7c9264d, login: "1002", name: Sam Whitlock, salt: 7f44cf08-e48e-4459-99ac-e801df8943a1, hash: 025caa2f5b463691792257ec9dd1e4c15738b57e69938b25e5df8c0c3839ec7d }

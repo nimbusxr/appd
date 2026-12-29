@@ -39,7 +39,7 @@ run = ["mise run test:rust", "mise run test:cli", "mise run test:web", "mise run
 
 [tasks."test:rust"]
 description = "The engine's rules and the property-based tests (progress, confluence, recovery, everything at once, temporal composability), and the tests of all else that is written in Rust"
-run = ["cargo test -p appd -p appd-engine -p appd-core -p appd-edge -p appd-relay -p appd-confined -p appd-wasi-join -p shell -p mission -p calculator -p loans -p drawing -p appd-pieces -p kafka-watch -p kafka-protocol -p kafka-messages -p kafka-failed -p kafka-pieces -p kafka-changes -p kafka-changes-screen -p kafka-connectors-screen -p kafka-failed-screen -p kafka-where-screen -p kafka-order-story -p kafka-attention-screen -p kafka-acls-screen -p kubernetes -p api -p deployments -p replicasets -p scheduler -p endpoints -p nodes -p hollow-machine --features deployments/back"]
+run = ["cargo test -p accounts -p appd -p appd-engine -p appd-core -p appd-edge -p appd-relay -p appd-confined -p appd-wasi-join -p shell -p mission -p calculator -p loans -p drawing -p appd-pieces -p kafka-watch -p kafka-protocol -p kafka-messages -p kafka-failed -p kafka-pieces -p kafka-changes -p kafka-changes-screen -p kafka-connectors-screen -p kafka-failed-screen -p kafka-where-screen -p kafka-order-story -p kafka-attention-screen -p kafka-acls-screen -p kubernetes -p api -p deployments -p replicasets -p scheduler -p endpoints -p nodes -p hollow-machine --features deployments/back"]
 
 [tasks."test:cli"]
 description = "The command `appd`: what it reads and builds, a host that it runs, which is ended, dies and is written on meanwhile, and how it is installed"
@@ -172,8 +172,8 @@ description = "What stands in for the store's payment provider, on http://127.0.
 run = "node examples/omnichannel/provider.mjs"
 
 [tasks.shop]
-description = "Compose Hartwell, the retail store, on a running host (`mise run serve`, with `mise run provider` to charge its cards and `mise run media` for its photos), and print where to open it"
-run = "node examples/omnichannel/shop.mjs"
+description = "Compose Hartwell, the retail store, on a running host (`mise run serve`, with `mise run provider` to charge its cards and `mise run media` for its photos), and print where to open it. Its customers sign in at a provider of their own, which this starts (Docker, examples/omnichannel/sign-in.yaml)"
+run = ["docker compose -f examples/omnichannel/compose.yaml up --wait sign-in", "node examples/omnichannel/shop.mjs"]
 
 [tasks.distribution]
 description = "Compose Distribution, two distribution centers, on a running host (`mise run serve`), work a morning at one of them, and print where to open it"

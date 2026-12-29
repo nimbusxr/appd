@@ -9,8 +9,12 @@ crate-type = ["cdylib"]
 
 [dependencies]
 appd = { workspace = true }
-# Passwords are kept as PBKDF2-HMAC-SHA256, and what is looked up by (a login, a session
+# A PIN is kept as PBKDF2-HMAC-SHA256, and what is looked up by (whom the provider knows, a session
 # token) is kept under its SHA-256, never under itself.
 sha2 = { version = "0.10", default-features = false }
 hmac = { version = "0.12", default-features = false }
 pbkdf2 = { version = "0.12", default-features = false }
+# What the provider says of a customer is signed (RS256) and written in base64 (src/provider.rs).
+rsa = { version = "0.10.0", default-features = false, features = ["pkcs1v15"] }
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
+serde_json = "1"

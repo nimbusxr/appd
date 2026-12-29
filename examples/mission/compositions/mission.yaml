@@ -43,7 +43,6 @@ compositions:
         artifact: accounts@1.0.0
         config:
           kind: staff
-          rounds: 60000
           people:
             - { id: staff_2f8d61b0c94e7a35, login: "1001", name: Amara Osei, salt: 8d7b9ed2-4fab-4e56-b2da-7152cee92ab7, hash: bc4acd3ddcfedbfba412f47ccbde0657d93e13da8caa5ed7c2389d99c706f7e7, keyHash: 0fb8b762425955b85ce0498ab8ceb2d95e14ad3d6d71fbf65a202900aa7d5ffd }
             - { id: staff_7c05e9d3a1b6f482, login: "2002", name: Noor Haddad, salt: 5526c7ec-b396-4677-b941-c5e063d74261, hash: f44f9b4b164f0117b2e7de873316a657d20903ae179ce20f6d574648a78ae189, keyHash: 1e4c4142b4523ee4b87a5d289298a839fce2793b0baecc055816bb6336c4a9ee }

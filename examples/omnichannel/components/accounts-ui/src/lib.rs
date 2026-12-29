@@ -1,13 +1,13 @@
 //! Signing in. The login team's component.
 //!
 //! The screens where someone says who they are, and the entry in the top bar that says who
-//! the shell thinks they are. It sends what was typed to the login team's own routes and
-//! tells the shell which property of the answer is the new session; it never sees a session
-//! itself. Everything else on every screen learns who is looking from the host.
+//! the shell thinks they are. It tells the shell which property of an answer is the new session;
+//! it never sees a session itself. Everything else on every screen learns who is looking from the host.
 //!
-//! Built once for each shell, from this source: for the shop (customers sign in or join, visitors
-//! may look around), and with feature "handheld", "register" or "office" for screens where staff
-//! sign in with a badge and nothing shows until they have.
+//! Built once for each shell, from this source: for the shop, where visitors may look around and
+//! customers sign in on the page of a provider outside, which takes a connection; and with feature
+//! "handheld", "register" or "office" for screens where staff sign in with a badge and a PIN, with a
+//! connection or without, and nothing shows until they have.
 //!
 //! In the shop, customers also see here which assistants they let in, and disconnect them.
 //!
@@ -42,10 +42,6 @@ fn form(eyebrow: &str, title: &str, fields: &[(&str, &str, InputKind)], label: &
     form.push(look::button(label, enter));
     form
 }
-/// To sign in or to join, and from there on to where the person was headed.
-fn there(screen: &str, then: &str) -> Value {
-    to(screen, &[("then", then)][..usize::from(!then.is_empty())])
-}
 fn hint() -> Option<Block> {
     Some(words(&config()["hint"])).filter(|hint| !hint.is_empty()).map(look::quiet)
 }
@@ -65,8 +61,6 @@ fn handle(r: &Request) -> Result {
                 FACE.panel(Panel::new("sign-in").screen("sign-in").entrypoint("Staff"))?;
             } else {
                 FACE.panel(Panel::new("assistants").screen("account").entrypoint("Assistants").order(20))?;
-                FACE.screen("join/:then", "Join")?;
-                FACE.panel(Panel::new("join").screen("join").entrypoint("Join"))?;
             }
             Ok(Value::Null)
         }
@@ -97,11 +91,16 @@ fn handle(r: &Request) -> Result {
                 panel.push(look::other("Sign out", send("DELETE", "/sessions/current", Value::Null).session("").go("home")));
                 look::show_titled(r, "Account", panel)
             }
+            None if STAFF => screens::hide(),
             None => {
-                let body = json!({ "login": chosen("email"), "password": chosen("password") });
-                let mut form = form("Welcome back", "Sign in", &[("email", "Email", InputKind::Email), ("password", "Password", InputKind::Password)], "Sign in", "/sessions", body, &then);
-                form.push(look::link("New here? Create an account", there("join", &asked.id)));
-                look::show_titled(r, "Sign in", form.into_iter().chain(hint()).collect::<Vec<_>>())
+                let way = words(&call("identity", "way", json!([]))?);
+                let enter = post("/sessions", json!({ "came": chosen("came") })).visiting(way, "came").session("token").go(then.as_str());
+                let panel = [
+                    head("Your account", "Sign in"),
+                    look::quiet("Your bag comes with you, and your orders are kept in one place."),
+                    look::button("Sign in or create an account", enter),
+                ];
+                look::show_titled(r, "Sign in", panel.into_iter().chain(hint()).collect::<Vec<_>>())
             }
         },
         ("Assistants", "render") => {
@@ -123,14 +122,6 @@ fn handle(r: &Request) -> Result {
             look::show(r, [look::title("Your assistants"), look::quiet("They use Hartwell as you, until you disconnect them."), column(entries.collect::<Vec<_>>()).style(style! { gap: 16 })])
         }
         ("Disconnect", _) => ok(json!({ "disconnected": assistants::cut_off(&r.http().param("id"))? })),
-        ("Join", "render") => {
-            let body = json!({ "name": chosen("name"), "login": chosen("email"), "password": chosen("password") });
-            let fields = [("name", "Name", InputKind::Text), ("email", "Email", InputKind::Email), ("password", "Password", InputKind::Password)];
-            let mut form = form("Join", "Create an account", &fields, "Create account", "/accounts", body, &then);
-            form.insert(1, look::quiet("Your bag comes with you, and your orders are kept in one place."));
-            form.push(look::link("Already have an account? Sign in", there("account", &asked.id)));
-            look::show_titled(r, "Create an account", form)
-        }
         _ => unknown(r),
     }
 }

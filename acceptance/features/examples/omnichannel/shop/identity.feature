@@ -4,6 +4,9 @@ Feature: Who is asking, and what is theirs
   by the request itself. What is stored for a person (a bag, their orders, what was sent to
   them) is stored under the id their session stands for: never a name, never an email.
 
+  Customers say who they are at a provider outside, on its page, and come back from there. The
+  shop has no password of theirs, no field for one, and nothing that takes one.
+
   Background:
     Given the appd service with the following properties:
       | url | ${sys:operator.url} |
@@ -90,62 +93,62 @@ Feature: Who is asking, and what is theirs
     And the response payload property orders[0].id is 'theirs-1' for 6th ordered response
     And the response payload property orders is '[]' for 7th ordered response
 
-  Scenario: A wrong password signs nobody in
-    Given a PUT request to /_admin/apps/who-wrong/composition
+  Scenario: Whoever comes back with a sign-in that somebody else began is signed in as nobody
+    Given a PUT request to /_admin/apps/who-another/composition
     And a request payload using an application/json compositions/retail.json resource
     And the request is executed
-    And a 2nd ordered POST request to /who-wrong/ecommerce/sessions
+    And a 2nd ordered POST request to /who-another/ecommerce/sessions
     And a request payload using an application/json empty content template for 2nd ordered request
     And the request payload properties for 2nd ordered request are:
-      | login    | ada@example.com  |
-      | password | not-her-password |
+      | came.at         | http://127.0.0.1:8787/who-another/ecommerce/shop |
+      | came.said.code  | their-code                                       |
+      | came.said.state | 1798300800000-theirs.theirs                      |
+    And the request header authorization is 'Bearer visitor-0000000000000000000000000000000000000000000000000000000000000001' for 2nd ordered request
     When the 2nd ordered request is executed
     Then the 2nd ordered response status code is 401
-    And the response payload property error.message is 'that email and password do not match' for 2nd ordered response
+    And the response payload property error.why is 'state' for 2nd ordered response
     And the response payload property token is undefined for 2nd ordered response
 
-  Scenario: Someone new creates an account and is signed in as it
+  Scenario: Someone new comes from the provider and has an account
     Given a PUT request to /_admin/apps/who-joins/composition
     And a request payload using an application/json compositions/retail.json resource
     And the request is executed
     And the shop web app with the following properties:
       | url | ${sys:host.url}/who-joins/ecommerce |
-    And the "/shop/join" page is opened
-    And the "Name" field is filled with "Grace Hopper"
-    And the "Email" field is filled with "grace@example.com"
+    And the "/shop/account" page is opened
+    And the "Sign in or create an account" button is clicked
+    And the "Email Address" field is filled with "grace@example.com"
     And the "Password" field is filled with "nanoseconds"
-    When the "Create account" button is clicked
+    When the "Login" button is clicked
     Then the "Grace" link is shown
     And the "Orders" link is shown
 
-  Scenario: Someone whose account was left half made can make it after all
-    Given a PUT request to /_admin/apps/who-half-made/composition
+  Scenario: Whoever comes from the provider again has the account they had
+    Given a PUT request to /_admin/apps/who-returns/composition
     And a request payload using an application/json compositions/retail.json resource
-    And the request payload properties are:
-      | scopes.ecommerce.components.accounts.limits.steps | 100 |
-    And a 2nd ordered POST request to /who-half-made/ecommerce/accounts
-    And a request payload using an application/json empty content template for 2nd ordered request
-    And the request payload properties for 2nd ordered request are:
-      | name     | Grace Hopper      |
-      | login    | grace@example.com |
-      | password | nanoseconds       |
-    And the request header authorization is 'Bearer key-bob-92ae4b17' for 2nd ordered request
-    And a 3rd ordered PUT request to /_admin/apps/who-half-made/composition
-    And a request payload using an application/json compositions/retail.json resource for 3rd ordered request
-    And a 4th ordered POST request to /who-half-made/ecommerce/accounts
-    And a request payload using an application/json empty content template for 4th ordered request
-    And the request payload properties for 4th ordered request are:
-      | name     | Grace Hopper      |
-      | login    | grace@example.com |
-      | password | nanoseconds       |
-    And the request header authorization is 'Bearer key-bob-92ae4b17' for 4th ordered request
     And the request is executed
-    And the 2nd ordered request is executed
-    And the 3rd ordered request is executed
-    When the 4th ordered request is executed
-    Then the 2nd ordered response status code is 502
-    And the 4th ordered response status code is 201
-    And the response payload property account.login is 'grace@example.com' for 4th ordered response
+    And the shop web app with the following properties:
+      | url | ${sys:host.url}/who-returns/ecommerce |
+    And the "/shop/product/mug" page is opened
+    And the "Sign in" link is clicked
+    And the "Sign in or create an account" button is clicked
+    And the "Email Address" field is filled with "grace@example.com"
+    And the "Password" field is filled with "nanoseconds"
+    And the "Login" button is clicked
+    And the "Grace" link is shown
+    And the "/shop/product/mug" page is opened
+    And the "Add Matte Stoneware Mug to bag" button is clicked
+    And the "Bag (1)" link is shown
+    And the "Grace" link is clicked
+    And the "Sign out" button is clicked
+    And the "Bag" link is shown
+    And the "Sign in" link is clicked
+    And the "Sign in or create an account" button is clicked
+    And the "Email Address" field is filled with "grace@example.com"
+    And the "Password" field is filled with "nanoseconds"
+    When the "Login" button is clicked
+    Then the "Grace" link is shown
+    And the "Bag (1)" link is shown
 
   Scenario: Nothing in a store's scope answers someone who has not signed in
     Given a PUT request to /_admin/apps/who-store/composition
