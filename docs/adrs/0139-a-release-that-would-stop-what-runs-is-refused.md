@@ -67,7 +67,7 @@ Is the same edit, and can be an emergency.
 ### What it cannot know
 
 - **That a version fails when it starts.** This is known only by starting it. What needs it then waits, as before.
-- **What another version of a component will install.** It says so only while it starts (`install_child`). Until then it is taken to install what the one before did, and a component that is new to install nothing. So a release may be refused though it
+- **What another version of a component will install.** It says so only while it starts (`install_child`). Until then it is taken to install what the one before did, and a component that is new, or did not run so far, to install nothing. So a release may be refused though it
   would have worked: where a component that runs comes to require what only a new one, released with it, installs. Release that one first, or name what may stop: it waits for a moment, and starts. What a component installed
   itself, and stays as it is, counts like any other.
 - **That a component of another application asks this one** (`outside`). Its manifest names no version of anything there.
@@ -76,4 +76,7 @@ Is the same edit, and can be an emergency.
 ### How it was tested
 
 `framework/engine/tests/stops.rs` has a test for each part of the rule, and a random one: it takes compositions and changes to them, compares what the rule says with what the engine does when the change is made all the same, and wants the same components
-in both. It leaves out what nobody can know: where a component that is new, or another one by then, has installed others, and, of what stopped and was not refused, where a version failed when it started. Scenarios: `acceptance/features/appd/keeps-running/`.
+in both. It leaves out what nobody can know: where a component that is new, that did not run so far, or that is another one by then, has installed others, and, of what stopped and was not refused, where a version failed when it started. With some hundred thousand cases it found
+two faults of the engine, each of which has a test of its own now. What somebody installed was taken for gone where they can do without what goes, so a release was refused that stops nothing. And a component that starts again did so while somebody who
+leaves still needed what it had installed the last time: it was in its own way, and stayed failed. It waits for that to be gone now.
+Scenarios: `acceptance/features/appd/keeps-running/`.

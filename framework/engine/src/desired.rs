@@ -1014,11 +1014,16 @@ impl<'a> One<'a> {
 }
 
 /// Those that run once nothing moves any more: each that has all it requires of others that run.
-fn running<'a>(mut all: Vec<One<'a>>) -> BTreeSet<&'a str> {
+fn running<'a>(all: Vec<One<'a>>) -> BTreeSet<&'a str> {
+    // What was installed by one that does not run is not there, and nobody waits for it. Whoever runs without it may have installed
+    // something as well, and that is there then: so what is gone is found out anew each time, for all of them. (Two that could do
+    // without what the other one installed would go to and fro for good: after so many rounds, what is gone stays gone.)
+    let (mut gone, mut rounds): (BTreeSet<&'a str>, usize) = (BTreeSet::new(), 0);
     loop {
+        let there: Vec<&One<'a>> = all.iter().filter(|one| !gone.contains(one.entry)).collect();
         // (One that failed is waited for by whoever could do without.)
         let mut offered: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
-        for one in &all {
+        for one in &there {
             for p in one.provides {
                 offered.entry(&p.key).or_default().push((one.entry, p.version.as_deref().unwrap_or("0.0.0")));
             }
@@ -1030,7 +1035,7 @@ fn running<'a>(mut all: Vec<One<'a>>) -> BTreeSet<&'a str> {
         let mut set: BTreeSet<&'a str> = BTreeSet::new();
         loop {
             let had = set.len();
-            for one in all.iter().filter(|one| !one.failed) {
+            for one in there.iter().filter(|one| !one.failed) {
                 if !set.contains(one.entry) && one.within.is_none_or(|by| set.contains(by)) && one.requires.iter().all(|r| has(&set, r)) {
                     set.insert(one.entry);
                 }
@@ -1039,12 +1044,14 @@ fn running<'a>(mut all: Vec<One<'a>>) -> BTreeSet<&'a str> {
                 break;
             }
         }
-        // What was installed by one that does not run is not there, and nobody waits for it.
-        let there = all.len();
-        all.retain(|one| one.within.is_none_or(|by| set.contains(by)));
-        if all.len() == there {
+        let mut next: BTreeSet<&'a str> = all.iter().filter(|one| one.within.is_some_and(|by| !set.contains(by))).map(|one| one.entry).collect();
+        if rounds > all.len() {
+            next.extend(&gone);
+        }
+        if next == gone {
             return set;
         }
+        (gone, rounds) = (next, rounds + 1);
     }
 }
 
@@ -1147,8 +1154,10 @@ fn steps_among(state: &State, entries: &Entries) -> Vec<Step> {
             }
         }
     }
+    // What one installed the last time has to be gone before it begins again.
+    let parents: BTreeSet<&str> = fibers.iter().filter_map(|f| f.parent.as_deref()).collect();
     for f in &fibers {
-        if f.state == Lifecycle::Inactive && calc::target(state, f).is_some() && !calc::failed(state, f) {
+        if f.state == Lifecycle::Inactive && !parents.contains(f.id.as_str()) && calc::target(state, f).is_some() && !calc::failed(state, f) {
             steps.push(Step::Begin { fiber: f.id.clone() });
         }
     }

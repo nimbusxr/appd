@@ -400,11 +400,12 @@ pub fn remove(state: &mut State, id: &str) -> Res<()> {
 
 // ---------------------------------------------------------------- lifecycle rules
 
-/// L-Begin. Commits to the current resolution of every requirement and opens an episode.
+/// L-Begin. Commits to the current resolution of every requirement and opens an episode. What the fiber installed the last time has to be
+/// gone first, or it would be in the way of what it installs now: whoever still needs that may take its time to leave.
 pub fn begin(state: &mut State, id: &str) -> Res<u64> {
     let f = need(state, id)?;
     let view = target(state, f);
-    if f.state != Lifecycle::Inactive || view.is_none() || failed(state, f) {
+    if f.state != Lifecycle::Inactive || view.is_none() || failed(state, f) || !children_of(state, id).is_empty() {
         return fail("NOT_ENABLED", format!("begin is not enabled at {id}"));
     }
     state.seq += 1;

@@ -40,7 +40,13 @@ fn library() -> Universe {
         component("annex", "1.0.0", json!({ "behavior": { "children": [{ "name": "loans", "component": "loans@1.0.0" }] } })),
         component("stacks", "1.0.0", json!({ "requires": { "books": "*" }, "behavior": { "children": [{ "name": "list", "component": "list@1.0.0" }] } })),
         component("stacks", "2.0.0", json!({ "behavior": { "children": [{ "name": "list", "component": "list@1.0.0" }] } })),
+        component("stacks", "3.0.0", json!({ "requires": { "books": "^1.0.0" }, "behavior": { "children": [{ "name": "list", "component": "list@1.0.0" }] } })),
         component("list", "1.0.0", json!({ "provides": offers("catalog", "1.0.0") })),
+        // Better with a catalog, and it installs a bell, which the porter needs.
+        component("hall", "1.0.0", json!({ "optional": { "catalog": "*" }, "behavior": { "children": [{ "name": "bell", "component": "bell@1.0.0" }] } })),
+        component("bell", "1.0.0", json!({ "provides": offers("bell", "1.0.0") })),
+        component("porter", "1.0.0", json!({ "requires": { "bell": "*" } })),
+        component("guide", "0.9.0", json!({})),
         component("guide", "1.0.0", json!({ "requires": { "catalog": "^1.0.0" } })),
         component("guide", "2.0.0", json!({ "requires": { "catalog": "^2.0.0" } })),
     ].into_iter().collect();
@@ -236,6 +242,31 @@ fn what_a_component_installed_itself_is_there_for_as_long_as_that_stays() {
 }
 
 #[test]
+fn what_somebody_installed_stays_where_they_can_do_without_what_goes() {
+    let mut s = with(&["books@1.0.0", "stacks@3.0.0", "hall@1.0.0", "porter@1.0.0"]);
+    // `stacks` stops, and its catalog goes with it. `hall` goes on without that, and so do its bell and whoever needs the bell.
+    let refused = replaces(&mut s, "books@2.0.0", &[]).unwrap_err();
+    assert_eq!(refused["detail"]["stops"], json!(["main/stacks"]), "{refused}");
+    replaces(&mut s, "books@2.0.0", &["stacks"]).unwrap();
+    assert!(!runs(&s, "stacks") && ["hall", "hall>bell", "porter"].iter().all(|name| runs(&s, name)));
+}
+
+#[test]
+fn what_one_that_waited_until_now_installs_is_not_known_before() {
+    // With the books `stacks` starts, and installs the catalog that `guide` requires. Nobody knows that before, so `guide` is refused; and it would
+    // have run. Released one after the other nothing is refused.
+    let (waits, all) = (["stacks@3.0.0", "guide@0.9.0"], ["books@1.0.0", "stacks@3.0.0", "guide@1.0.0"]);
+    let mut s = with(&waits);
+    let refused = applies(&mut s, &all, &[]).unwrap_err();
+    assert_eq!(refused["detail"]["stops"], json!(["main/guide"]), "{refused}");
+    applies(&mut s, &all, &["guide"]).unwrap();
+    assert!(runs(&s, "guide"));
+    let mut s = with(&waits);
+    applies(&mut s, &["books@1.0.0", "stacks@3.0.0", "guide@0.9.0"], &[]).unwrap();
+    applies(&mut s, &all, &[]).unwrap();
+}
+
+#[test]
 fn many_scopes_that_lose_the_same_are_said_once() {
     let mut s = Sim::new(&library());
     let scopes = |books: &str, own: Option<&str>| {
@@ -329,7 +360,7 @@ proptest! {
 
     /// What is refused would stop, all of it and nothing else, and what is let through stops nothing: as the engine then really does it, and
     /// in whatever order. Two things nobody knows before. A component that is new, or another one by then, installs what it wants to: until then
-    /// it is taken to install what the one before it did, and a new one nothing. And one may fail when it starts.
+    /// it is taken to install what the one before it did, and one that is new, or did not run so far, nothing. And one may fail when it starts.
     #[test]
     fn a_release_is_refused_if_and_only_if_something_would_stop((u, first, edits, seed) in universe().prop_flat_map(|u| (Just(u), choice(), vec(next(), 1..=5), any::<u32>()))) {
         let (mut s, mut now) = (Sim::random(&u, seed), first);
@@ -368,7 +399,7 @@ proptest! {
             let stopped: BTreeSet<String> = ran.iter().filter(|entry| still(entry) && !runs.contains(*entry)).cloned().collect();
             let failed = s.state.fibers.values().any(|f| f.failure.as_ref().is_some_and(|failure| failure.episode > begun));
             let is: Vec<&String> = s.state.fibers.values().filter(|f| !f.retired).map(|f| &f.entry).collect();
-            if was.keys().chain(is).filter_map(|entry| entry.rsplit_once('>')).any(|(by, _)| entries.contains_key(by) && !same(by)) {
+            if was.keys().chain(is).filter_map(|entry| entry.rsplit_once('>')).any(|(by, _)| entries.contains_key(by) && !(same(by) && ran.contains(by))) {
                 continue;
             }
             prop_assert!(refused.is_subset(&stopped), "refused for {refused:?}, and what stopped is {stopped:?}");

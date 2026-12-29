@@ -299,6 +299,35 @@ fn a_draining_component_stops_offering_at_once_but_keeps_serving_until_its_oblig
     assert!(quiet(&s.state).unwrap());
 }
 
+/// `hall` could do without `lamp`, so it starts again when that goes. It installs a `bell`, which the leaving `porter` still needs.
+#[test]
+fn whoever_starts_again_waits_until_what_it_had_installed_is_gone() {
+    let cap = |name: &str| json!({ name: { "version": "1.0.0", "entrypoint": "E" } });
+    let u: Universe = serde_json::from_value(json!({
+        "lamp@1.0.0": { "manifest": { "name": "lamp", "version": "1.0.0", "provides": cap("lamp") } },
+        "bell@1.0.0": { "manifest": { "name": "bell", "version": "1.0.0", "provides": cap("bell") } },
+        "hall@1.0.0": { "manifest": { "name": "hall", "version": "1.0.0", "optional": { "lamp": "*" } }, "behavior": { "children": [{ "name": "bell", "component": "bell@1.0.0" }] } },
+        "porter@1.0.0": { "manifest": { "name": "porter", "version": "1.0.0", "drain": true, "requires": { "bell": "*" } } }
+    })).unwrap();
+    let names = ["lamp", "hall", "porter"];
+    // In the canonical order, as a host does it, and in any other.
+    for mut s in [Sim::new(&u)].into_iter().chain((0..50).map(|seed| Sim::host(&u, seed))).chain((0..200).map(|seed| Sim::random(&u, seed))) {
+        for name in names {
+            install_entry(&mut s.state, "main", name, spec(&u, &format!("{name}@1.0.0"))).unwrap();
+        }
+        s.settle();
+        hold(&mut s.state, "main/porter", "guest-1");
+        remove_entry(&mut s.state, "main", "porter", false).unwrap();
+        remove_entry(&mut s.state, "main", "lamp", false).unwrap();
+        s.settle();
+        let hall = s.fiber("main/hall").unwrap();
+        assert_eq!((hall.state, &hall.failure), (Lifecycle::Inactive, &None), "the bell is still there for the porter: {:?}", s.trace);
+        release(&mut s.state, "main/porter", "guest-1");
+        s.settle();
+        assert!(["main/hall", "main/hall>bell"].iter().all(|entry| s.fiber(entry).unwrap().state == Lifecycle::Active), "{:?}", s.trace);
+    }
+}
+
 #[test]
 fn a_forced_removal_abandons_obligations_and_reports_them() {
     let u = universe();
