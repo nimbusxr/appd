@@ -104,7 +104,7 @@ async function answered(sent: Request, env: Env, ctx: ExecutionContext): Promise
     if (parts.length === 3 && !parts[0].startsWith("_") && parts[1] === "_oauth") return await oauth(request, env, ctx, url, parts[0], parts[2], front);
     if (parts.length >= 2 && !parts[0].startsWith("_") && parts[1] === "_steer") return await steering(request, env, url, parts[0], parts.slice(2));
     if (parts.length >= 2 && !parts[0].startsWith("_") && parts[1] === "_edge") {
-      return await edge(request, env, ctx, url, parts[0], parts.slice(2), { serve, business, subjectOf, signedIn, tokenOf, send, failed });
+      return await edge(request, env, ctx, url, parts[0], parts.slice(2), { serve, business, subjectOf, signedIn, tokenOf, send, failed, takesBack });
     }
     // Several changes at once (together.ts), each as if it had come to its own address.
     if (parts.length === 2 && !parts[0].startsWith("_") && parts[1] === TOGETHER && request.method === "POST") {
@@ -627,9 +627,11 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
  *  what it did. Where it had run here as well (the answer was lost on the way), what it counted
  *  here is taken back. */
 async function countedThere(env: Env, app: string, id: string, opened: Opened): Promise<void> {
-  const names = [...new Set(Object.keys((opened.inputs as any)?.merged ?? {}).map((on) => on.slice(0, on.lastIndexOf("#"))))];
+  await takesBack(env, app, id, opened.carried, [...new Set(Object.keys((opened.inputs as any)?.merged ?? {}).map((on) => on.slice(0, on.lastIndexOf("#"))))]);
+}
+async function takesBack(env: Env, app: string, id: string, scopes: string[], names: string[]): Promise<void> {
   if (!names.length) return;
-  for (const copy of ask({ op: "carrying", app, scopes: opened.carried, names })) {
+  for (const copy of ask({ op: "carrying", app, scopes, names })) {
     await env.ENTITY.get(env.ENTITY.idFromName(copy.name)).invoke({ app, episode: episodeOf(app, copy.episode), kind: copy.kind, live: true, merge: copy.merge }, copy.id, "$takeBack", [id], null);
   }
 }

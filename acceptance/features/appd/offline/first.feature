@@ -271,6 +271,19 @@ Feature: A node asks another node before it asks the origin
       | later      | applied, true                          |
       | everywhere | true                                   |
 
+  Scenario: The first machine broke before anybody heard its answer, and the origin was asked before it heard of that
+    Given a PUT request to /_admin/apps/first-outside/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.turns.artifact | turns@1.0.0 |
+    And the request is executed
+    When the building command is run with 'outside first-outside'
+    Then the building command's output has the following properties:
+      | settled    | 7    |
+      | rung       | 7    |
+      | same       | true |
+      | everywhere | true |
+
   Scenario: The machine breaks while the way out is there, and the handhelds ask the origin
     Given a PUT request to /_admin/apps/first-direct/composition
     And a request payload using an application/json empty content template

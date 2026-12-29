@@ -63,6 +63,12 @@ decide (it runs what is embedded): the only new thing is whom it asks.
   origin's has none. In a record settled by merge, which is never replaced, they go when the origin was
   told, or after thirty days. A node of an earlier version neither says them nor asks for them, and with
   one of those it is as it was.
+- **The machine that did it may be gone for good.** Then nobody tells the origin that it did what the origin was
+  asked for once more, and a counter would stay one too high. So whoever has such a change from a copy says its name
+  when it hands its records in (`unsent`). Where the origin did it itself, the count of the building stands, and the origin takes its
+  own back (`askedHere` in `framework/host/src/changes.ts`). One that nobody has asked for at the origin yet is said again the
+  next time. Two counts stay where a handheld reached nobody and did the change by itself, and the machine that did it as well is gone
+  for good and had given a copy to a third.
 - **What somebody was told stays on their screen.** A machine answers a handheld, and is out of its reach
   before the handheld has another copy. It goes by the same names: what it was told of, and what no copy
   here has, it does on top of its copy before it runs anything by itself (`one` in

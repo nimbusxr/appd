@@ -22,6 +22,8 @@
 //     copied   the machine does what a handheld asks and breaks before it can answer, when another one has heard of all it decided.
 //              That one goes on and breaks as well, and a third goes on for it, which had it all from the second
 //     apart    the same, but the machine is only out of everybody's reach, and they reach it again before the way out is back
+//     outside  the same, but the handheld does not reach the other machine either: it asks the origin by itself, which hears of the
+//              machines only later
 //     hands    the machine is one of several, and changes hands while people work: they wait for it
 //     still    the way out is back for the handhelds, and not yet for the machine, when the machine stops in the middle of
 //              everything and goes on ten seconds later: whoever takes a turn meanwhile waits for it
@@ -52,7 +54,7 @@ import { join } from "node:path";
 import { DEFAULT_URL, ROOT, api } from "../host.mjs";
 
 const [what, app] = process.argv.slice(2);
-const copied = ["copied", "apart"].includes(what), third = what === "copied" ? ["third"] : [];
+const copied = ["copied", "apart", "outside"].includes(what), third = what === "copied" ? ["third"] : [];
 const machines = copied || what === "spare" ? ["box", "spare"] : ["box"];
 /** The program each node runs in, and where it answers. */
 const programs = {}, at = (node) => programs[node].url;
@@ -396,7 +398,10 @@ if (what === "whose") {
     const goes = async () => {
       await sync("spare");
       gone = true;
-      if (what === "copied") await breaks("box");
+      if (what !== "apart") await breaks("box");
+      if (what !== "outside") return;
+      await link("spare", false, true);
+      await link("a", true);
     };
     listener.loses = async (spare) => {
       if (gone) return true;
@@ -405,9 +410,12 @@ if (what === "whose") {
       return true;
     };
     const unheard = await api("POST", `/@${app}-a/${app}/main/turns`, { for: "a" }, at("a"), { authorization: "Bearer key-of-somebody" });
-    await tells("spare", 1, 6);
-    out.second = said(await seen("spare")), out.rings = [(await looks("spare")).rung];
-    told.push(await take("b"));
+    if (what === "outside") told.push(unheard.body);
+    else {
+      await tells("spare", 1, 6);
+      out.second = said(await seen("spare")), out.rings = [(await looks("spare")).rung];
+      told.push(await take("b"));
+    }
     if (what === "copied") {
       await hears("third");
       await breaks("spare");
@@ -415,7 +423,7 @@ if (what === "whose") {
       out.third = said(await seen("third")), out.rings.push((await looks("third")).rung);
       told.push(await take("a"));
       out.after = said(told.slice(-1));
-    } else {
+    } else if (what === "apart") {
       listener.loses = null;
       await tells("box", 0, 7);
       // (What the other machine counted comes with a handheld's next question.)
@@ -424,7 +432,7 @@ if (what === "whose") {
       told.push(await take("a"));
       out.after = said(told.slice(-1));
     }
-    out.rings = out.rings.join(", ");
+    if (out.rings) out.rings = out.rings.join(", ");
     // What came of it, for whoever pressed once and does no more: they were told that it was done, or, had all of that taken longer
     // than they wait, what their own device did.
     const { id = unheard.headers["x-appd-pending"] } = unheard.body;
@@ -452,12 +460,12 @@ if (what === "whose") {
     out.changed = (await status("a")).first[0].asked;
     listener.changes = false;
   }
-  const broken = { broken: ["box"], spare: ["box"], copied: machines }[what] ?? [], back = all.filter((node) => !broken.includes(node));
+  const broken = { broken: ["box"], spare: ["box"], copied: machines, outside: ["box"] }[what] ?? [], back = all.filter((node) => !broken.includes(node));
   for (const node of back) await link(node, true);
   const { taken, rung } = await settled(...back);
   Object.assign(out, { settled: taken.length, rung, same: same(told, taken, back.includes("box") && !["heard", "late"].includes(what) ? [] : ["turn"]) });
   if (copied) {
-    out.later = await later(taken);
+    if (what !== "outside") out.later = await later(taken);
     for (const node of back) await sync(node);
     out.everywhere = (await Promise.all(back.map(looks))).every((has) => JSON.stringify([has.taken, has.rung]) === JSON.stringify([taken, rung]));
   }

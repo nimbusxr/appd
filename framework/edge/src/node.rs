@@ -1856,6 +1856,8 @@ impl Node {
     /// team's to say, which a new composition can change: then it asks that of everything.
     pub fn pull(&self) -> Result<(), String> {
         let (left, sent) = (self.left.load(Ordering::SeqCst), self.sent.load(Ordering::SeqCst));
+        // (`unheard`: what others did of what is in the records settled by merge, should nobody have told the origin. Whoever did it may
+        // have broken for good.)
         let (sessions, mut reads, held, docs, all, unheard) = {
             let db = self.db.lock();
             let enrolled = self.config.enrolled();
@@ -1891,6 +1893,9 @@ impl Node {
         first["docs"] = docs.into_iter().map(handed).collect();
         first["reads"] = reads.iter().map(|(scope, path)| json!({ "scope": scope, "path": path })).collect();
         first["holds"] = json!(all);
+        if !unheard.is_empty() {
+            first["unsent"] = json!(unheard);
+        }
         let requests: Vec<Value> = std::iter::once(first).chain(parts.map(|part| request(part.to_vec()))).collect();
         let take = |body: &Value| -> Result<Value, String> {
             let body = body.to_string();
@@ -1944,9 +1949,9 @@ impl Node {
                     db.put_doc(name, newest(&db, e), &joined);
                     db.has_now(name, &unsent(e), false);
                 }
-                // The origin's word, and not another node's: it has all of these now.
+                // The origin's word, and not another node's: it has all of these but for those it says it has not heard of.
                 if said["generation"].is_u64() {
-                    unheard.iter().for_each(|(id, names)| db.heard_of(id, names));
+                    unheard.iter().filter(|(id, _)| said["unheard"].as_array().is_none_or(|still| !still.contains(&json!(id)))).for_each(|(id, names)| db.heard_of(id, names));
                 }
                 let emptied = db.take_copy(&entities, now_ms());
                 // (Of what was changed here and is still to be sent the origin knows nothing yet.)

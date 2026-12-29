@@ -376,6 +376,22 @@ async function refused(id, status = 502) {
 /** Somebody says "again" of it. */
 const saysAgain = (id) => it.begin(id, "p", null, {}, null, true);
 
+test("of what a node has from another, it is known which was asked for here as well, and which nobody told of yet", async () => {
+  const told = (id) => it.record(made(id, "applied"));
+  await make("here");
+  await make("no", "p", { ...said(), status: 409 });
+  it.begin("running", "p", sent);
+  await make("both");
+  told("both");
+  told("there");
+  const all = ["here", "no", "running", "both", "there", "never"];
+  assert.deepEqual(it.askedHere(all), { here: ["here"], not: ["running", "never"] });
+  // (As long as a device may be away.)
+  await passes(3 * DAY);
+  await again();
+  assert.deepEqual(it.askedHere(["here", "no", "both", "there", "never"]), { here: ["here"], not: ["never"] });
+});
+
 test("a claim is carried out again whenever somebody says so, from the start, and given what it was given", async () => {
   for (const [i, days] of [0, 1, 3, 400].entries()) {
     const id = `offline:${i}`, first = await refused(id);

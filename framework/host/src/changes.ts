@@ -597,6 +597,20 @@ export class Changes extends DurableObject<Env> {
     return { running: false, state: past.state === "settled" ? "held" : (past.state as "applied" | "refused"), settledAt: past.state === "settled" ? 1 : null, status: past.said.status, answer: past.said.body, counted: past.counted };
   }
 
+  /** A node has these in its records, as another one did them. Which of them were done `here`, and no node ever said that it had; and which are `not`
+   *  known at all, or are being done right now. Of the others a node has told. */
+  askedHere(ids: string[]): { here: string[]; not: string[] } {
+    const out = { here: [] as string[], not: [] as string[] }, one = (query: string, id: string) => this.ctx.storage.sql.exec(query, id).toArray()[0] as any;
+    for (const id of ids) {
+      if (one("SELECT 1 FROM replays WHERE id = ?", id)) continue;
+      const row = one("SELECT ended, status FROM changes WHERE id = ?", id), past = row ? null : this.recalled(id, null);
+      if (past?.offline) continue;
+      const status = row ? row.ended === null ? null : row.status : past?.said?.status ?? null;
+      if (status === null) out.not.push(id); else if (status < 400) out.here.push(id);
+    }
+    return out;
+  }
+
   /** What became of a request. One that was a claim and is now applied is settled by that, and nobody who had asked before
    *  makes it one again. `brought`: none where it is not to be kept. */
   record(r: Replayed, brought: Brought | null = null): void {

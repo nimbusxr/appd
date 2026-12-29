@@ -42,10 +42,10 @@
 import { always, ask, episodeOf, means } from "./core.ts";
 import type { Answer, Asking, Copy, Holder } from "./core.gen.ts";
 import type { Theirs } from "./entity.ts";
-import { away } from "./again.ts";
+import { away, unknown } from "./again.ts";
 import { became, json } from "./answers.ts";
 import { released } from "./builds.ts";
-import { b64, COLLECTING, ledgerOf, newWatch, published, registry, timesOf, watchOf, within } from "./runtime.ts";
+import { b64, changesOf, COLLECTING, ledgerOf, newWatch, published, registry, timesOf, watchOf, within } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
 import type { Node, Registry } from "./registry.ts";
 import { several } from "./several.ts";
@@ -71,6 +71,8 @@ interface Deps {
   send(answer: Answer): Response;
   /** What whoever asked is told where it did not come to an answer. */
   failed(e: unknown): Response;
+  /** What a change counted here in these records is taken back: a node counted it as well. */
+  takesBack(env: Env, app: string, id: string, scopes: string[], names: string[]): Promise<void>;
 }
 
 
@@ -286,7 +288,7 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
   // wants a copy of. `holds`: what an enrolled node holds and wants no copy of, only to be told
   // which of it it may no longer hold.
   if (p[0] === "replica") {
-    const body = node.body as { enrolled?: boolean; sessions?: Sessions; reads?: { scope: string; path: string }[]; entities?: string[]; holds?: string[]; docs?: ({ name: string } & Theirs)[] };
+    const body = node.body as { enrolled?: boolean; sessions?: Sessions; reads?: { scope: string; path: string }[]; entities?: string[]; holds?: string[]; docs?: ({ name: string } & Theirs)[]; unsent?: Record<string, string[]> };
     const sessions = body.sessions ?? {};
     const holder = await holderOf(node, body.enrolled === true, sessions, env, ctx, app, url, deps);
     if (holder instanceof Response) return holder;
@@ -354,6 +356,22 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     own.forEach((one, i) => { (one as any).vouched = { payload: one.vouched.payload, signature: signed[i]!.signature }; });
     const entities = copied.filter((one) => one != null);
     refused.push(...allowed.filter((_, i) => copied[i] === null).map((copy) => copy.name));
+    // What it brought has changes in it that another node did, and it does not know whether that one ever said so here: it may have broken
+    // for good. Where somebody asked here for the same one meanwhile, the count of the node that did it stands, and this host's
+    // own goes. Of one that nobody has asked for here yet the node says so again the next time.
+    const unheard: string[] = [];
+    if (holder.scopes !== null && body.unsent) {
+      const { scopes } = holder, came = new Set(entities.filter((one) => "doc" in one).map(({ name }) => name)), said = new Map(Object.entries(body.unsent).slice(0, 2000));
+      await sideBySide([...Map.groupBy(said.keys(), (id) => `${changesOf(env, app, id).id}`).values()], 8, async (ids: string[]) => {
+        // (An older appd, while servers are given a new one, does not know the question: the node says it again.)
+        const { here, not } = (await changesOf(env, app, ids[0]).askedHere(ids).catch((e: unknown) => { if (unknown(e)) return { here: [], not: ids }; throw e; })) as { here: string[]; not: string[] };
+        unheard.push(...not);
+        await sideBySide(here, 8, async (id) => {
+          const names = said.get(id)!;
+          if (names.every((name) => came.has(name))) await deps.takesBack(env, app, id, scopes, names); else unheard.push(id);
+        });
+      });
+    }
     // An enrolled node is told, each time, which passes were withdrawn lately: if it is cut off
     // after this, it refuses those by itself. Older ones have run out since.
     let withdrawn = null;
@@ -364,7 +382,7 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     }
     // The composition as it is now, not as it was when the node asked: a version that came meanwhile may have stored something of
     // this in its own form, and the node gets that version before it takes the copies.
-    return json({ generation: (await published(env, app)).generation, entities, refused, withdrawn });
+    return json({ generation: (await published(env, app)).generation, entities, refused, withdrawn, ...(unheard.length && { unheard }) });
   }
 
   // Numbers for an enrolled node to hand out while it cannot ask for the next one: blocks of
