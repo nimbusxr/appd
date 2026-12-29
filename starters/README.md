@@ -8,6 +8,8 @@ screens, no addresses and no requests in them.
 
 An app takes them from where its tools look for libraries: npm, Maven Central, pub.dev, or a Swift package
 ([where, and under which names](../sdk/publish/README.md)).
+Each names the SDKs that it was released with, so an app names the library and gets those with it. (In React Native an app names what is native as well:
+[which](react-native/README.md).)
 
 | | |
 |---|---|
