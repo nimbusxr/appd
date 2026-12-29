@@ -51,6 +51,9 @@ Feature: Other systems hear in Kafka what happened in an application
       | about | walk-8 |
     When the 2nd ordered request is executed
     And the 3rd ordered request is executed
+    # (Of two events the later one may be in the bucket first where followers confirm a change. So the next begins once this one was heard.)
+    And the events-twice.steps kafka event named walked metadata is:
+      | offset | 0 |
     And the 4th ordered request is executed
     Then the response header idempotency-replayed is '"true"' for 3rd ordered response
     And the events-twice.steps kafka event named walked key is walk-7
@@ -59,8 +62,6 @@ Feature: Other systems hear in Kafka what happened in an application
     And the events-twice.steps kafka event named walked headers are:
       | type      | steps.taken |
       | component | main/steps  |
-    And the events-twice.steps kafka event named walked metadata is:
-      | offset | 0 |
     # The next one follows at once: the second time nothing was told.
     And the events-twice.steps kafka event named next key is walk-8
     And the events-twice.steps kafka event named next metadata is:
@@ -110,7 +111,8 @@ Feature: Other systems hear in Kafka what happened in an application
       | about | here |
     # A tablet without a connection takes three steps, and sends them when it is back.
     When the scene command is run with 'rollout.mjs pulled events-late'
-    And the helper command is run with 'until /_admin/apps/events-late/counts counts.main/steps.taken.total=3 --within 40'
+    And the events-late.steps kafka event named third metadata is:
+      | offset | 2 |
     And the request is executed
     Then the response status code is 201
     And the events-late.steps kafka event named away key is tally

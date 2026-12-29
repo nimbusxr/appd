@@ -76,6 +76,7 @@ curl -X PUT http://127.0.0.1:8083/connectors/library-events/config -H 'content-t
 ## What to know before you use it
 
 - **It is for an application in one place.** Where appd runs in two regions, or with followers, the bucket may have something that is taken back when a region is lost. Then others would have heard of an event which the application knows nothing of.
+- **With followers, the order may be another.** They confirm a change before it is in the bucket, and it is there up to 13 seconds later. If two things happen to one thing within that time, the later event may come first. The time of the message is right all the same.
 - **It reads files whose form workerd promises to nobody.** It was made for the workerd in this project's `package.json`. Try it before you take a newer one. An unknown form is never read as something else: it stops.
 - **It has a copy of the lists of changes on its disk,** under no name, for as long as it runs. That is more than the events: the answers that people were given are in them too. So whoever may read that disk, or has the key for the bucket, may read those.
 - **Each look asks the bucket for one list of names.** Once a second is some 2.6 million questions a month, about $13 at Amazon's prices. Where something is new, it fetches that as well. A list has 1,000 names to a page, and each application some 50 to 100 files. So for 50 applications a look is 3 to 5 questions: about $40 to $65 a month, worked out and not measured. A connector for each of them would ask that much 50 times.
