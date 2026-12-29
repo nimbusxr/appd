@@ -10,7 +10,7 @@
 //! And it tells of several changes in one request (framework/core/src/told.rs), or a day's work would take as many times the way there
 //! and back as somebody changed something. The next list goes when the answer to the last is in. Where a node is asked first it is
 //! handed them one by one: that one is in the same building, and has its own to tell before them.
-use crate::node::{Answered, Lost, Node, DEVICE_WAITS, TELLS};
+use crate::node::{Answered, Lost, Node, DEVICE_WAITS, ENROLLED_WAITS, TELLS};
 use crate::os::{Instant, Mutex};
 use crate::store::Queued;
 use crate::waits::{Within, WAITS};
@@ -142,7 +142,7 @@ impl Node {
         let many = told.len();
         let within = since.map_or(GOES_ON_MS, |since| TELLS.saturating_sub(since.elapsed()).as_millis() as u64);
         let (path, body) = (format!("/{}/_edge/{TOLD}", self.config.app), json!(Tells { within, told }).to_string());
-        let waits = since.map_or_else(|| self.by_itself(Within::for_much(body.len(), false)), |since| DEVICE_WAITS.saturating_sub(since.elapsed()).into());
+        let waits = since.map_or_else(|| self.by_itself(Within::for_much(body.len(), false)), |_| waits(self, since));
         let began = Instant::now();
         let answer: Answered = match self.ask_origin("POST", &path, &self.as_node(&path, &body), body.as_bytes(), waits) {
             Ok(answer) => answer,
@@ -180,7 +180,8 @@ impl Node {
 
 /// How long the node waits for the answer to one that it sends by itself.
 pub(crate) fn waits(node: &Node, since: Option<Instant>) -> Within {
-    since.map_or_else(|| node.by_itself(WAITS), |since| DEVICE_WAITS.saturating_sub(since.elapsed()).into())
+    let most = if node.config.enrolled() { ENROLLED_WAITS } else { DEVICE_WAITS };
+    since.map_or_else(|| node.by_itself(WAITS), |since| most.saturating_sub(since.elapsed()).into())
 }
 
 #[cfg(test)]

@@ -1164,7 +1164,9 @@ impl Node {
         // On somebody's own device the origin hears first of what was done here without it: what they see
         // now has it in it, and what they do now comes after it.
         let own = !self.config.enrolled();
-        self.tell_first(true);
+        if own || changes && on.is_none() {
+            self.tell_first(true);
+        }
         // A change has a key, its sender's or one of this node's, and the key names the request
         // everywhere (framework/core/src/once.rs). If the origin gets it and no answer comes back, it is
         // run here and sent again later under that name, and the origin knows whether it had
@@ -1741,9 +1743,11 @@ impl Node {
 
     /// Somebody's own device is back when the origin knows what was done there, not when it can be
     /// reached: it is told at once, and asked for nothing else before. (An enrolled one goes on
-    /// deciding meanwhile: `answer`.) `waits`: somebody does, and no longer than `TELLS` after it began.
+    /// deciding meanwhile: `answer`. But not where a node that is asked first is there, which decides for others as well: that one is
+    /// handed at once what was done here, however long catching up is put off.) `waits`: somebody does, and no longer than `TELLS` after
+    /// it began.
     pub(crate) fn tell_first(&self, waits: bool) {
-        if self.config.enrolled() {
+        if self.config.enrolled() && self.leans().is_none() {
             return;
         }
         if !self.online() || !self.owes() {

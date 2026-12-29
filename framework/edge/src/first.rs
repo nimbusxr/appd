@@ -895,7 +895,7 @@ mod tests {
         assert_eq!(last(), Some(json!("up")));
         assert_eq!((device.db.lock().outbox(Some("pending")).len(), decides.status()["link"].clone(), decides.status()["outbox"]["pending"].clone()), (1, json!("down"), json!(1)));
         // The machine is gone too, twice. The device decides, and what it did is what will be sent.
-        for (n, key) in ["three", "four"].into_iter().enumerate() {
+        for (n, (key, next)) in [("three", None), ("four", Some("five"))].into_iter().enumerate() {
             there.store(false, Ordering::SeqCst);
             looks();
             assert_eq!((last(), shown()), (Some(json!("down")), ("down".into(), 0)), "{key}");
@@ -904,15 +904,22 @@ mod tests {
             there.store(true, Ordering::SeqCst);
             looks();
             assert_eq!((last(), shown().0), (Some(json!("up")), "up".into()));
-            device.sync().unwrap();
-            assert_eq!((shown(), decides.status()["outbox"]["pending"].clone()), (("up".into(), 0), json!(n + 2)));
+            // (At the latest when somebody does the next thing, which the machine decides. That catching up took long and failed, and is
+            // put off for that, is so for the origin.)
+            if let Some(next) = next {
+                device.rests.store(now_ms() + 60_000, Ordering::SeqCst);
+                assert_eq!(press(next), (201, false, true));
+            } else {
+                device.sync().unwrap();
+            }
+            assert_eq!((shown(), decides.status()["outbox"]["pending"].clone()), (("up".into(), 0), json!(n + 2 + usize::from(next.is_some()))));
         }
         // It is gone for good, and the origin is back: now all of it is the device's to send.
         there.store(false, Ordering::SeqCst);
         looks();
         assert_eq!(shown(), ("down".into(), 0));
         device.force(true, false);
-        assert_eq!(shown(), ("up".into(), 3));
+        assert_eq!(shown(), ("up".into(), 4));
     }
 
     /// The origin hears everything and answers nothing. Whatever a node asks it for through another, the other says so before the

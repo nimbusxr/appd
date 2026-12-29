@@ -94,7 +94,10 @@ decide (it runs what is embedded): the only new thing is whom it asks.
   itself: what the machine took, the machine sends. A screen that an edge server serves is not offline either. That an edge server
   does not reach the origin stands in its status, as `problem`, for whoever looks after it.
 - **What was done where nothing answered** is handed to the machine when it is in reach again, done
-  there too, and kept as it came for the origin to decide.
+  there too, and kept as it came for the origin to decide. That happens before the next change on that handheld, and by itself:
+  as long as a handheld has something that nobody else knows of, it decides what comes after it too, beside a machine that answers
+  everybody else. So it does not wait for its next turn to catch up, which is put off after it failed. (It was: a handheld that got no
+  answer once went on alone for fifteen seconds and more, and gave turns that others had. A test on a slow machine found it.)
 - **A question without an answer** says that a machine is gone only if it answered nothing since that was asked. The same goes for the
   origin: one record there may be busy while it answers everybody else.
 - An edge server listens for other nodes at a port of its own, and answers nothing else there (ADR 87).
