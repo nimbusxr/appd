@@ -133,6 +133,7 @@ if (["late", "died", "silent"].includes(what)) {
     if (way.gone) return a.destroy();
     const it = way.waits?.(q);
     if (it) way.waits = null;
+    if (it) a.on("close", () => { way.over = true; });
     if (it || way.silent) return way.unanswered.push(a);
     const r = await fetch(DEFAULT_URL + q.url, { method: q.method, headers, body: body.length ? body : undefined }), said = Buffer.from(await r.arrayBuffer());
     if (what === "late" && headers["x-appd-replay"]) { way.told = true; await held; }
@@ -211,9 +212,13 @@ if (what === "whose") {
   for (const node of ["box", "b"]) await sync(node);
   way.silent = true;
   const before = (await seen("box")).length, told = [], out = { asked: true };
-  for (const until = Date.now() + 25_000; Date.now() < until; await wait(1)) {
+  // Both take turns for as long as the machine waits for these numbers, and once more when it has given up. (Not many: each is told to
+  // the origin by itself afterwards.)
+  for (let more = true; more;) {
+    more = !way.over;
     told.push(await take("b"), await take("a"));
     out.asked &&= (await status("a")).first[0].asked;
+    if (more) await wait(2);
   }
   out.twice = told.length - new Set(told.map((t) => t.turn)).size;
   way.silent = false;
