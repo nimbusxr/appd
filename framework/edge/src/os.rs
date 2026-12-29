@@ -100,13 +100,24 @@ impl Thread {
 const A_FEW_SECONDS: Duration = Duration::from_secs(if cfg!(test) { 3_600 } else { 5 });
 /// Do this beside everything else, as soon as `when` says so, and after a few seconds whatever it says.
 pub fn beside(when: impl Fn() -> bool + Send + 'static, work: impl FnOnce() + Send + 'static) {
-    let _ = std::thread::Builder::new().stack_size(crate::http::STACK).spawn(move || {
+    let _goes_on = std::thread::Builder::new().stack_size(crate::http::STACK).spawn(move || {
         let since = Instant::now();
         while !when() && since.elapsed() < A_FEW_SECONDS {
             std::thread::sleep(Duration::from_millis(50));
         }
         work();
     });
+    #[cfg(test)]
+    BESIDE.with(|all| all.borrow_mut().extend(_goes_on.ok()));
+}
+#[cfg(test)]
+thread_local! { static BESIDE: std::cell::RefCell<Vec<std::thread::JoinHandle<()>>> = const { std::cell::RefCell::new(Vec::new()) }; }
+/// Until all is over that this test had done beside it. (It goes on after the node is gone for which it is done.)
+#[cfg(test)]
+pub(crate) fn until_nothing_goes_on_beside() {
+    for one in BESIDE.with(std::cell::RefCell::take) {
+        one.join().unwrap();
+    }
 }
 
 /// How long what is held here goes without asking the origin whether there is anything new.

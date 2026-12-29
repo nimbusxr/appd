@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn what_was_kept_comes_back_only_as_it_was_and_to_whom_it_belongs() {
-        let folder = std::env::temp_dir().join(format!("appd-kept-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("appd-kept-{}", crate::sign::uuid()));
         let (mine, other) = (Kept::new(folder.clone(), &Key::from_seed([1; 32])), Kept::new(folder.clone(), &Key::from_seed([2; 32])));
         assert_eq!(mine.code("a", b"one"), None);
         assert!(mine.keep("a", b"one", b"code".to_vec()));

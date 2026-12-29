@@ -1004,7 +1004,7 @@ mod tests {
     /// what the origin signed of it. All that stays is its name, where it may be begun again.
     #[test]
     fn nothing_is_left_of_a_record_that_went() {
-        let folder = std::env::temp_dir().join(format!("appd-went-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("appd-went-{}", crate::sign::uuid()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("node.db");
         let db = Db::open(file.to_str()).unwrap();
@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn whoever_leaves_leaves_no_word_of_theirs_in_the_file() {
-        let at = std::env::temp_dir().join(format!("appd-left-{}.db", std::process::id()));
+        let at = std::env::temp_dir().join(format!("appd-left-{}.db", crate::sign::uuid()));
         let file = at.to_str().unwrap();
         let db = Db::open(Some(file)).unwrap();
         db.put_artifact("d", "{}", b"code");

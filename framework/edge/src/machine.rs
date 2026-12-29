@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn the_next_start_takes_back_what_was_compiled_and_compiles_again_what_was_changed() {
-        let caches = std::env::temp_dir().join(format!("appd-machine-{}", std::process::id()));
+        let caches = std::env::temp_dir().join(format!("appd-machine-{}", crate::sign::uuid()));
         let kept = kept(caches.to_str().unwrap(), "a", &crate::sign::Key::from_seed([1; 32])).unwrap();
         let start = || {
             another_start(true, "empty");

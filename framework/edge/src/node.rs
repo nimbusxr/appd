@@ -3044,7 +3044,7 @@ mod tests {
     /// number it has. What was done with the one before stays, and one that is not whole is not taken.
     #[test]
     fn a_node_that_carries_its_application_takes_what_comes_with_the_program_and_asks_nobody() {
-        let folder = std::env::temp_dir().join(format!("appd-carries-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("appd-carries-{}", sign::uuid()));
         std::fs::create_dir_all(&folder).unwrap();
         let (file, data) = (folder.join("app.json").display().to_string(), folder.display().to_string());
         let comes = |signer: &sign::Key, generation: u64| {
@@ -3155,7 +3155,7 @@ mod tests {
     #[test]
     fn an_app_that_is_closed_before_all_is_compiled_finds_what_was() {
         const SOON: Duration = Duration::from_secs(20);
-        let folder = std::env::temp_dir().join(format!("appd-closed-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("appd-closed-{}", sign::uuid()));
         std::fs::create_dir_all(&folder).unwrap();
         let (all, digest) = ([("keys", saying("closed", 0)), ("loans", saying("closed", 9_000))], |at: usize, all: &[(&str, Vec<u8>)]| sign::digest(&manifest(all[at].0), &all[at].1));
         let (at, (out, _)) = hands();
@@ -3174,7 +3174,9 @@ mod tests {
         let asked = Incoming { method: "POST".into(), path: "/app/main/loans".into(), query: String::new(), headers: Vec::new(), body: b"{}".to_vec() };
         assert_eq!(node.handle(&asked).status, 201);
         assert_eq!(node.exec.read().unwrap().as_ref().unwrap().code(), Some(json!({ "ready": 1, "again": 1, "kept": 1 })));
+        // (What was begun for either of them still writes there.)
         second.goes_on.send(()).unwrap();
+        os::until_nothing_goes_on_beside();
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
