@@ -50,7 +50,7 @@ where it went as soon as there is a connection.
 
 ## What it showed
 
-- The default shell drew the shop's logo, its colours and the names of its screens on every
+- The default shell drew the shop's logo, its colors and the names of its screens on every
   application. An application says these now (`brand`, `mark`, `accent`, `layout`).
 - A scope could import one name from two places, and one was passed over without a word. It is
   refused now.

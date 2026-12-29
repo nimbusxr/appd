@@ -6,7 +6,7 @@ does and what is on its screens:
 | | |
 |---|---|
 | `rust/`, `go/`, `kotlin/` | For writing one, in the language a team likes. The three do the same. Each has a second part, `screens`, for a component that puts something on a screen |
-| `wasi/` | For writing one in another language, such as C or Zig. Their libraries expect an operating system, and a component has none: this answers in its place, with the little a component may have (the time, random numbers). [Six languages](../examples/languages/README.md) use it |
+| `wasi/` | For writing one in another language, such as C or C++. Their libraries expect an operating system, and a component has none: this answers in its place, with the little a component may have (the time, random numbers). The libraries of Go and Kotlin expect one too, and get the same. [The same component in seven languages](../examples/languages/README.md) shows who needs it: Zig, AssemblyScript and Rust do not |
 | `schemas/` | The building blocks that an SDK for apps draws by itself, as a JSON Schema: rows, text, pictures, shapes, and how they look. `mise run types` makes the types of it for the three SDKs above ([ADR 125](../docs/adrs/0125-the-building-blocks-have-one-schema-and-it-is-the-sdks.md)). Whoever writes a component uses `appd::blocks` in Rust, `sdk/go/screens` with `sdk/go/blocks` in Go and `appd.blocks` in Kotlin, and never sees it. `book.json` is a page made of them. `widths.json` says where blocks are whose width is a share of their place, as a browser has it: the tests of both phones go by it. `conditions.json` says which values meet a condition, `typed.json` what an input has after somebody typed, and `days.json` when a day is written with its year: the tests of every SDK that draws go by all three. **A trial**, not decided |
 | `publish/` | What is published of all this, and of `starters/`: where, under which names, and what makes and tries it ([its README](publish/README.md)) |
 | `conformance/` | The same component written with each of the three, and a check that they behave the same: `node sdk/conformance/check.mjs` |
@@ -26,7 +26,7 @@ people type and the way back are not in it: any UI library has those (ADR 117). 
 
 **Blocks (a trial).** A component can also draw its screen itself, from rows, columns, layers, letters, pictures, lines and what can
 be typed or pressed, in the words of CSS. The app shows it with the device's own views, and need not be built again for a screen or
-a look that nobody had thought of. For SwiftUI that is a second product of the same package, `AppdBlocks` (`swift/Sources/AppdBlocks`),
+a look that nobody had thought of. For SwiftUI that is another product of the same package, `AppdBlocks` (`swift/Sources/AppdBlocks`),
 for Compose a module beside the SDK, `android/blocks`; for React Native it is all there is. An app uses them for one panel, for all, or not at all. A row that is pulled
 aside, a sheet or a heading that shrinks is said beforehand too, and the app does it by itself while the finger is down.
 

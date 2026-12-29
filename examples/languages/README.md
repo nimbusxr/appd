@@ -6,12 +6,12 @@ its own, `appd_handle`, and five of the host's: what it is asked and what it ans
 
 | Language | Module | Uses |
 |---|---|---|
-| [C](c/tally.c) | 28 KB | its standard library: `printf`, `clock_gettime` |
-| [C++](cpp/tally.cpp) | 203 KB | streams, containers, `chrono`, `random` |
+| [C](c/tally.c) | 29 KB | its standard library: `printf`, `clock_gettime` |
+| [C++](cpp/tally.cpp) | 204 KB | streams, containers, `chrono`, `random` |
 | [Zig](zig/tally.zig) | 67 KB | no system at all; `std.json` |
 | [Go](go/main.go) | 4.5 MB | the SDK (`sdk/go`); standard Go: `encoding/json`, `time`, `math/rand` |
-| [Kotlin](kotlin/src/wasmWasiMain/kotlin/Tally.kt) | 335 KB | the SDK (`sdk/kotlin`); Kotlin Multiplatform (`wasmWasi`), `kotlinx.serialization` |
-| [AssemblyScript](assemblyscript/tally.ts) | 16 KB | |
+| [Kotlin](kotlin/src/wasmWasiMain/kotlin/Tally.kt) | 339 KB | the SDK (`sdk/kotlin`); Kotlin Multiplatform (`wasmWasi`), `kotlinx.serialization` |
+| [AssemblyScript](assemblyscript/tally.ts) | 17 KB | |
 | [Rust](rust/src/lib.rs) | 135 KB | the SDK (`sdk/rust`); nearly every component of the other examples is written in it |
 
 ```

@@ -10,5 +10,6 @@ import { linked } from "@nimbusxr/appd-react-native-node";
 <AppdScreens at="https://library.example/library/main/desk" node={linked} />
 ```
 
-For an app that draws its screens itself it is `new App(phone(at, linked))`, of [`@nimbusxr/appd-react-native`](../README.md). It runs on iPhone and its
-simulator from iOS 17, and on Android 11 and later with a 64-bit ARM processor. React Native's new architecture is needed.
+For an app that draws its screens itself it is `new App(phone(at, linked))`, of [`@nimbusxr/appd-react-native`](../README.md). It is built for iPhone and its
+simulator from iOS 17, and for Android 11 and later with a 64-bit ARM processor. So far it was tried in the simulator and on an emulator only. React Native's
+new architecture is needed.

@@ -93,7 +93,7 @@ stand for them), pallets with several things on them, goods going back into stoc
 let go again, and a rule that whoever packed a carton does not check it.
 
 Appointments and the yard, returns, freight booking and bills of lading, serial numbers, waves,
-labour planning, conveyors and robots.
+labor planning, conveyors and robots.
 
 [in]: https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/inbound-load-handling
 [gs1]: https://gs1.se/en/guides/how-to-guides/labeling-the-pallet/rules-and-recommendations/

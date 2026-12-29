@@ -66,7 +66,8 @@ it is written elsewhere. What the node copied is in no backup either, and what s
 **Long lists**: of more than forty in a list, a table, a column or a grid, only those are drawn that are in sight, and a few on both sides, although it is
 the page around them that scrolls.
 
-**Not here yet**: codes that are shown, a map on Android, an assistant's tools, and the node on a real iPhone.
+**Not here yet**: a map on Android, and an assistant's tools. A code that is shown is the piece `code` of [`starters/flutter`](../../starters/flutter/README.md). No app in Flutter
+has run on a real phone yet, only in the iPhone Simulator and on an Android emulator.
 
 `mise run dart:test` runs all the tests, as `mise run test` does where there is a Flutter: `dart test` here those of a press, a screen and a node, `flutter test` in
 `blocks/` where blocks are (the cases in `../schemas/widths.json`, as for both phones), what somebody hears of a screen who does not see it, the headings that stay while one scrolls, long lists, and what an input begins

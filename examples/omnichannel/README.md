@@ -31,8 +31,8 @@ catalog, prices, orders, payments ledger and stock counts.
 |---|---|---|---|
 | catalog | `catalog` | | |
 | pricing | `pricing` | catalog | `adjustment` (offer phase, validated by a hook) |
-| promotion | | pricing | registers one adjustment from its configuration |
-| campaign | | | installs one `promotion` per configured entry as its child; they come and go with it |
+| promotion | | pricing | registers one adjustment from its configuration; in no composition, `demo.mjs` installs it |
+| campaign | | | installs one `promotion` per configured entry as its child; they come and go with it; in no composition either |
 | inventory | `inventory`, `inventory.reservations`; entity `inventory/{location}/{sku}` | | |
 | cart (1.0.0, 2.0.0) | `cart`; entity `cart/{id}` | catalog, pricing | |
 | orders | `orders`; entities `order/{id}`, `customer-orders/{subject}`; the sequence `orders` | | `workflow` (validated by a hook). Gives an order its number (`HW-21490`), from the host's counter, of which a store's machine is leased blocks |
@@ -41,7 +41,7 @@ catalog, prices, orders, payments ledger and stock counts.
 | online-checkout | `checkout` | cart, orders, payments | `fulfillment-method` (offer phase, hook) |
 | shipping | | checkout, orders, inventory.reservations | registers a fulfillment method and a workflow |
 | store-inventory | `store.inventory` | inventory | |
-| store-fulfillment | `store.fulfillment`; entity `fulfillment/{orderId}` | | `listener` |
+| store-fulfillment | `store.fulfillment`; entities `fulfillment/{orderId}`, `fulfillment-board/open` | | `listener` |
 | pos (1.0.0, 2.0.0) | `pos`; entity `register/{id}` | pricing, orders, store.inventory | `tender`, `after-sale` |
 | cash-payments | | pos, payments | registers the tender `cash` |
 | payment-terminals | | pos, payments | registers the tender `card` |
@@ -125,5 +125,5 @@ application: each panel with its team and its component.
 Components hold no pictures, only keys (`products/mug`). `mise run media` makes each
 original in `media/originals` in three widths (`media.mjs`) and puts them in an S3 bucket on this
 machine, a floci container (`compose.yaml`); the shells serve from it. Where each picture
-came from, and its licence, is in `media/credits.json`. Without the bucket the shop works
-and shows each picture's main colour instead.
+came from, and its license, is in `media/credits.json`. Without the bucket the shop works
+and shows each picture's main color instead.

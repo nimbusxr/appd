@@ -10,7 +10,7 @@ the way back, the ways along the bottom, a line for what became of a press, and 
   that is so, and how much is still to be sent.
 - `owner:` how the device asks for its owner, if not as `appd_phone` does.
 - `agree:` how somebody is asked whether they agree to a sentence, before their device signs something for them. Left out, it is a question over the
-  whole app, in the application's colour.
+  whole app, in the application's color.
 
 **A link** opens the screen it names, in an app that is closed and in one that is open: `library://open?at=https://…/library/main/desk/book/42`, with a scheme
 that the app claims in `Info.plist` and in `AndroidManifest.xml`, or a page of the web where its domain says that it is this app's. The way back leads to where

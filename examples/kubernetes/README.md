@@ -99,8 +99,9 @@ away.
 | `components/garbage` | Removes what belonged to something that is gone | " |
 | `components/scheduler` | Chooses the machine for each pod | `kube-scheduler` |
 | `machine/` | Starts and ends the containers of one machine, asks them how they are, and forwards what is sent to a service | kubelet and `kube-proxy` |
+| `components/hollow-machine` | Only says that it runs its pods, and starts no container. The tests use it, and it is for trying the cluster where there is no Docker | The hollow nodes of kubemark, and KWOK |
 
-`pieces/` is what the components share, `compositions/cluster.yaml` makes one application of them, and `hello/` is the page.
+`pieces/` is what the components share, `compositions/cluster.yaml` makes one application of them (without `hollow-machine`), and `hello/` is the page.
 
 `machine/` is no component but a small program on each machine, which talks to the cluster as a kubelet does, over Kubernetes'
 own API. Whoever may talk to Docker owns the machine it runs on, and a component can reach nothing of the machine it runs on:

@@ -27,6 +27,4 @@ None of them has a camera. An app for a phone that scans hands its scanner over 
 
 An app hands over what it draws itself by name, under the same two words on all three. `components` are the larger ones these
 libraries draw: it puts its own in their place, or adds some. `pieces` are what stands among building blocks
-([`sdk/pieces.md`](../sdk/pieces.md)). Hartwell's three apps add a price and a floor plan to the first:
-`examples/omnichannel/web/app.tsx`, `examples/omnichannel/ios/Sources/Hartwell.swift` and
-`examples/omnichannel/android/src/main/kotlin/dev/appd/hartwell/Hartwell.kt`.
+([`sdk/pieces.md`](../sdk/pieces.md)). A library's app may add a plan of its shelves to the first, and a camera to the second.
