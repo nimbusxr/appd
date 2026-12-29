@@ -22,7 +22,8 @@ give("fetch", (url, { method = "GET", headers = {}, body, signal } = {}) => new 
     /** Several presses in one request: what each of them was, and an answer for each, or for the first of them: `[answer, status, headers]`. */
     asks: body?.includes('"asks"') ? JSON.parse(body).asks.map((one) => ({ ...one, body: one.body && JSON.parse(one.body) })) : undefined,
     each: (answers, then = null, more = {}) => it.says({ answers: answers.map(([answer, status = 200, headers = {}]) => ({ status, headers, answer })), then }, 200, more),
-    /** The connection breaks. */
+    /** The connection breaks: while an answer comes, and before one does. */
+    halfway: () => { on(new Response(new ReadableStream({ start(body) { body.enqueue(new TextEncoder().encode('{"status":')); body.error(new TypeError("terminated")); } }), { headers: { "x-appd": "1" } })); return soon(); },
     breaks: () => { off(new TypeError("fetch failed")); return soon(); },
   };
   signal?.addEventListener("abort", () => { it.given = true; off(signal.reason); });

@@ -133,6 +133,14 @@ test("what answers in appd's place is nobody: it is asked again, and is still th
   assert.notEqual(asked.at(-1).key, asked[0].key, "it was answered: from now on it is another");
 });
 
+test("an answer that breaks off in the middle is none: it is asked again, and is still that change", async () => {
+  const { home } = await opened(desk()), pressed = lend(home).press({ book: "Emma", reader: "Ada" }); await soon();
+  await hurried(() => asked[0].halfway());
+  assert.deepEqual([asked.length, asked[1].key, lend(home).sending], [2, asked[0].key, true]);
+  await asked[1].with({ book: "Emma" }, desk());
+  assert.deepEqual([(await pressed).what, lend(home).outcome.answer], ["done", { book: "Emma" }]);
+});
+
 test("unreachable: what this device cannot do without a connection, in its words", async () => {
   const { home } = await opened(desk()), pressed = lend(home).press(); await soon();
   await asked[0].says({ error: { code: "OFFLINE", message: "not without a connection" } }, 503);

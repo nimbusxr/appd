@@ -352,16 +352,17 @@ export class App {
   }
   /** Ask, and ask again while nobody is there to answer: what holds this application is being
    *  taken over by another process, or another region. That takes seconds, or half a minute. What else answers in appd's place (a page
-   *  to sign in to a network, a firewall, a proxy that says when everything is back) is nobody: only appd knows what became of a request. */
-  private async persist(who: number, send: () => Promise<Response>, quiet?: boolean, over?: AbortSignal): Promise<Response> {
+   *  to sign in to a network, a firewall, a proxy that says when everything is back) is nobody: only appd knows what became of a request.
+   *  And an answer that breaks off in the middle is none. */
+  private async persist(who: number, send: () => Promise<Response>, quiet?: boolean, over?: AbortSignal): Promise<{ r: Response; text: string }> {
     const until = Date.now() + 60_000;
     for (let wait = 300; ; wait = Math.min(wait * 1.6, 2500)) {
-      let r: Response | null = null, failure: unknown = null;
-      try { r = await send(); } catch (e) { failure = e; }
+      let r: Response | null = null, text = "", failure: unknown = null;
+      try { const came = await send(); text = await came.text(); r = came; } catch (e) { failure = e; }
       if (over?.aborted) throw over.reason;
       if (r && !r.headers.has("x-appd")) { r = null; failure = new TypeError("this is no answer of appd's"); }
-      if (r && !r.headers.get("retry-after")) { if (who === this.view.who) this.hush("waiting"); return r; }
-      if (Date.now() > until || (failure && !this.device.online())) { if (r) return r; throw failure; }
+      if (r && !r.headers.get("retry-after")) { if (who === this.view.who) this.hush("waiting"); return { r, text }; }
+      if (Date.now() > until || (failure && !this.device.online())) { if (r) return { r, text }; throw failure; }
       if (wait > 700 && !quiet) this.tell("waiting", undefined, who);
       await new Promise((done) => setTimeout(done, again(wait, r?.headers.get("retry-after"))));
     }
@@ -411,7 +412,7 @@ export class App {
     const headers: Record<string, string> = { accept: "application/json", ...more };
     if (session) headers.authorization = `Bearer ${session}`;
     if (said !== undefined) headers["content-type"] = "application/json";
-    const r = await this.persist(who, () => this.send(path, { method, headers, body: said, signal: over }), quiet, over), text = await r.text().catch(() => "");
+    const { r, text } = await this.persist(who, () => this.send(path, { method, headers, body: said, signal: over }), quiet, over);
     let all: any = null;
     // (For somebody else by now: nothing of it is remembered.)
     try { all = on && who === this.view.who ? on.reads(text) : JSON.parse(text); } catch { /* no JSON */ }
