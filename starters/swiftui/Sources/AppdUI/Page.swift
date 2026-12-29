@@ -112,7 +112,8 @@ struct ScreenView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Stays.window)).minY } action: { stays.top = $0 }
                 }
                 .coordinateSpace(.named(Stays.window))
-                .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom } action: { stays.height = $0 }
+                // (What the phone keeps for itself at an edge is not in this. A share of less than this is a page that is scrolled too far, by more the further down it goes.)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stays.height = $0 }
                 .onAppear { stays.scrolls = { reader.scrollTo("top", anchor: UnitPoint(x: 0, y: $0)) } }
                 .onChange(of: here.id) { _, _ in reader.scrollTo("top", anchor: .top) }
             }

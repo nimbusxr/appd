@@ -65,6 +65,27 @@ Feature: What comes late does not move what somebody looks at
     Then the desk app shows "The last that came late, before the last of thirty"
     And the desk app shows "The last of thirty"
 
+  @ios
+  Scenario: What somebody reads far down a page on an iPhone stays where it is, and all that is in view with it
+    Given a PUT request to /_admin/apps/late-far-phone/composition
+    And a request payload using an application/json payloads/long-page.json resource
+    And the request is executed
+    And the desk ios app with the following properties:
+      | app    | test-ios/build/Starter.app |
+      | device | iPhone 17                  |
+    And the desk app is opened with the "appd-starter://open?at=${sys:host.url}/late-far-phone/main/desk" link
+    And the desk app shows "The first of thirty"
+    And the "The twenty-fifth of thirty" element is scrolled into view in the desk app
+    And the desk app shows "The eighteenth of thirty"
+    And a 2nd ordered POST request to /_admin/apps/late-far-phone/scopes/main/components
+    And a request payload using an application/json payloads/late-panels.json resource for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | config.panels | [{"id":"rows","screen":"home","slot":"main","order":1,"rows":45},{"id":"now","screen":"home","slot":"main","order":249,"drawn":true,"says":"Just now"}] |
+    When the 2nd ordered request is executed
+    Then the desk app shows "Just now"
+    And the desk app shows "The twenty-fifth of thirty"
+    And the desk app shows "The eighteenth of thirty"
+
   @android
   Scenario: What somebody reads on an Android phone stays where it is when more comes above it
     Given a PUT request to /_admin/apps/late-droid/composition
