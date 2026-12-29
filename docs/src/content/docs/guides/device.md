@@ -129,12 +129,8 @@ If you have built [an app for a phone](/tutorials/screens/#on-a-phone), it gets 
 For the iPhone that is the package `AppdCamera`, and a sentence that iOS shows when it asks for the camera:
 
 ```diff lang="swift" title="library/ios/Package.swift"
-         .package(name: "AppdUI", path: "../../appd/starters/swiftui"),
-+        .package(name: "Appd", path: "../../appd/sdk/swift"),
-     ],
- …
--            dependencies: ["AppdUI"],
-+            dependencies: ["AppdUI", .product(name: "AppdCamera", package: "Appd")],
+                 .product(name: "AppdUI", package: "appd-swift"),
++                .product(name: "AppdCamera", package: "appd-swift"),
 ```
 
 ```diff lang="xml" title="library/ios/Info.plist"
@@ -158,11 +154,11 @@ For the iPhone that is the package `AppdCamera`, and a sentence that iOS shows w
 cp ios/build/Build/Products/Debug-iphonesimulator/Library ios/Info.plist ios/Library.app/
 ```
 
-For Android it is the library `appd-camera`, which brings the permission along:
+For Android it is the library `android-camera`, which brings the permission along:
 
 ```diff lang="kotlin" title="library/android/build.gradle.kts"
-     implementation(project(":appd-compose"))
-+    implementation(project(":appd-camera"))
+     implementation("us.nimbusxr.appd:compose:0.1.+")
++    implementation("us.nimbusxr.appd:android-camera:0.1.+")
 ```
 
 ```diff lang="kotlin" title="library/android/src/main/kotlin/Library.kt"
@@ -178,16 +174,14 @@ For Android it is the library `appd-camera`, which brings the permission along:
 
 ```sh
 export ANDROID_HOME="$HOME/Library/Android/sdk"
-mise -C ../appd exec gradle java -- gradle -q -p ../library/android :assembleDebug
+mise exec gradle@9.9 java@temurin-21 -- gradle -q -p android assembleDebug
 ```
 
 For Flutter it is the package `appd_camera`, for both phones. It brings Android's permission along, and the iPhone needs its sentence here too:
 
 ```diff lang="yaml" title="library/flutter/pubspec.yaml" flutter
-   appd_ui:
-     path: ../../appd/starters/flutter
-+  appd_camera:
-+    path: ../../appd/sdk/dart/camera
+   appd_ui: ^0.1.0
++  appd_camera: ^0.1.0
 ```
 
 ```diff lang="dart" title="library/flutter/lib/main.dart" flutter
@@ -223,7 +217,7 @@ You get to the book's screen without pressing anything. The camera of an Android
 
 This time the apps had to be built again, because the camera is something new in them. The next screen with a camera on it, from whichever component, needs no new app.
 
-In React Native it is the package `@nimbusxr/appd-react-native-camera`, in `appd/sdk/react-native/camera`: `pieces={{ scanner: CameraScanner }}`. The app in appd's repository has it, with the sentence in `ios/Library/Info.plist`.
+In React Native it is the package `@nimbusxr/appd-react-native-camera`: `pieces={{ scanner: CameraScanner }}`. The app in appd's repository has it, with the sentence in `ios/Library/Info.plist`.
 
 ## Ask for the owner
 
