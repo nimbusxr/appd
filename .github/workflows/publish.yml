@@ -285,16 +285,19 @@ jobs:
             name=$(tar -xzOf "$one" package/package.json | jq -r .name)
             if npm view "$name@$VERSION" version > /dev/null 2>&1; then echo "$name is there"; else npm publish "$one" --access public; fi
           done
-      # pub.dev takes a pass that GitHub gave to this run, as the action of Dart's makers does it.
+      # pub.dev takes a pass that GitHub gave to this run, as the action of Dart's makers does it. It is good for minutes, so each package gets one of its own.
       - name: pub.dev
         run: |
-          PUB_PASS=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://pub.dev" | jq -r .value)
-          echo "::add-mask::$PUB_PASS"; export PUB_PASS
           dart --disable-analytics > /dev/null; dart pub token add https://pub.dev --env-var PUB_PASS
-          # In the order in which they need each other.
+          shows() { curl -fsS "https://pub.dev/api/packages/$1" 2> /dev/null | jq -e --arg it "$VERSION" 'any(.versions[]; .version == $it)' > /dev/null; }
+          # In the order in which they need each other: pub.dev shows one after some minutes, and takes none before that needs it.
           for name in appd appd_blocks appd_phone appd_node appd_camera appd_map appd_scene appd_ui; do
             [[ -d "out/$WHICH/pub/$name" ]] || continue
-            if curl -fsS -o /dev/null "https://pub.dev/api/packages/$name/versions/$VERSION" 2> /dev/null; then echo "$name is there"; else (cd "out/$WHICH/pub/$name" && dart pub publish --force); fi
+            if shows "$name"; then echo "$name is there"; continue; fi
+            PUB_PASS=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://pub.dev" | jq -r .value)
+            echo "::add-mask::$PUB_PASS"; export PUB_PASS
+            (cd "out/$WHICH/pub/$name" && dart pub publish --force)
+            until shows "$name"; do sleep 10; done
           done
       - name: Maven Central publishes it
         id: publishes
