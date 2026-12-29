@@ -86,5 +86,24 @@ simulator and the emulator are on a Mac, with no connection:
 | only what the page asks for | 1,186 | 1,253 |
 | kept, 16 MB | 523 | 218 |
 
+On the simulated phones of GitHub's machines the online shop's front page, as the first one after the start of the app, took 0.28 seconds on Android and 0.33 on the
+iPhone with what was kept, and 5.1 and 8.8 with nothing kept. By the source it goes through these components on the phone:
+
+| component | KB |
+|---|---|
+| `deals-ui` (Kotlin) | 441 |
+| `drawing` | 328 |
+| `orders-ui` | 319 |
+| `catalog-ui` | 304 |
+| `cart-ui`, and the shell | 299 each |
+| `orders`, `catalog`, `pricing`, `cart`, `look` | 179 to 133 each |
+
+`deals-ui` draws the line at the top and the picture below it. It is the one in Kotlin that takes about as long to compile as the one in Go (which is not on this page), so
+whoever wants the very first page sooner begins there.
+
+**Pages are not kept on the disk.** Where the compiled code is kept, a page that is too would save no more than those 0.3 seconds, and at the very first start there is neither. It
+would help in one case: an update of the app brings another wasmtime, so that nothing that was compiled counts any more, and the device has no connection just then (with one, the origin
+answers until all is compiled). Then somebody waits those seconds for a page they have seen before. That is seldom, and one more place where what somebody saw lies on a device.
+
 A call is stopped after 30 seconds, whatever it waits for, and an instance has at most 64 MB. The nodes that
 stand in for phones in the scenarios interpret, as a phone does.
