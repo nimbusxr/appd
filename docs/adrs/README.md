@@ -148,7 +148,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 118 | [Only what appd answered is the origin's word](0118-only-what-appd-answered-is-the-origins-word.md) | accepted |
 | 119 | [A request that comes back to a record it is in is refused, and of two that cross one gives way](0119-a-request-that-comes-back-to-a-record-is-refused-and-of-two-that-cross-one-gives-way.md) | accepted |
 | 120 | [A version runs only where it can read all that may be stored](0120-a-version-runs-only-where-it-can-read-all-that-may-be-stored.md) | accepted |
-| 121 | [A component signs in without being told the password](0121-a-component-signs-in-without-being-told-the-password.md) | accepted |
+| 121 | [A component signs in without being told the password](0121-a-component-signs-in-without-being-told-the-password.md) | accepted; who says what stands around a password: superseded by 152 |
 | 122 | [What is registered says which release registered it](0122-what-is-registered-says-which-release-registered-it.md) | accepted |
 | 123 | [The object that knows what open pages show sleeps while nothing happens](0123-the-object-that-knows-what-open-pages-show-sleeps-while-nothing-happens.md) | accepted |
 | 124 | [An answer goes on by being asked for the rest](0124-an-answer-goes-on-by-being-asked-for-the-rest.md) | accepted |
@@ -177,3 +177,4 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 147 | [What is asked together is made of questions an older appd knows](0147-what-is-asked-together-is-made-of-questions-an-older-appd-knows.md) | accepted |
 | 148 | [A component that was given more steps lets others go first while it computes](0148-a-component-that-was-given-more-lets-others-go-first.md) | accepted, supersedes a part of 89 |
 | 151 | [A node tells the origin many changes in one request, and an origin that is slow is told as well](0151-a-node-tells-many-changes-at-once-and-a-slow-origin-too.md) | accepted, changes 50 and 51 |
+| 152 | [The composition says how a system is told a password](0152-the-composition-says-how-a-system-is-told-a-password.md) | accepted, supersedes a part of 121 |

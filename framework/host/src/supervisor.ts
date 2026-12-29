@@ -384,6 +384,8 @@ export class Supervisor extends DurableObject<Env> {
     // The manifest is as its author wrote it; the engine fills in whatever it leaves out.
     const spec: EntrySpec = { artifact: found.artifact, manifest: found.manifest as Manifest, config: typeof input === "string" ? null : (input.config ?? null) as JsonValue };
     if (typeof input === "string") return spec;
+    const unsaid = ask({ op: "passwordUnsaid", config: spec.config as any });
+    if (unsaid) throw new Refusal("BAD_OUTSIDE", unsaid);
     const unread = Object.keys(input).find((key) => !SAID.includes(key));
     if (unread) throw new Refusal("BAD_ENTRY", `nothing reads "${unread}" of ${ref}: a component of a composition says ${SAID.join(", ")}`);
     if (input.audience !== undefined && input.audience !== null) spec.audience = audience(input.audience);

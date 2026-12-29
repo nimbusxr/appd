@@ -26,7 +26,16 @@ curl -X DELETE $K/local/topics/payments.refunded            # refused, by a rule
 curl $K/local/changes                                       # and there is the line about it
 ```
 
-**A cluster of your own** is a few lines in the composition: where its brokers are and, if it asks who is there, a user, a password (or the name of a secret) and `tls`. How it lets people sign in is found out. `compositions/signed-in.yaml` is that for the same three
+**A cluster of your own** is a few lines in the composition: where its brokers are and, if it asks who is there, a user, a password (or the name of a secret) and `tls`. How it lets people sign in is found out.
+A cluster that takes PLAIN only is told the password itself, and for that the composition needs two lines more, the same for every cluster:
+
+```yaml
+says:
+  - { size: 4, of: [{ hex: 0011 0001 00000000 ffff }, { size: 2, of: PLAIN }] }
+  - { size: 4, of: [{ hex: 0024 0001 00000001 ffff }, { size: 4, of: "\0{user}\0{password}" }] }
+```
+
+`compositions/signed-in.yaml` has all of it, for the same three
 brokers, which have a second door for whoever signs in:
 
 ```sh

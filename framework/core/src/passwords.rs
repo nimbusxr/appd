@@ -5,9 +5,18 @@
 //!
 //! - `SCRAM-SHA-256` and `SCRAM-SHA-512` (RFC 5802, RFC 7677). Each side proves to the other that it knows the password, and none says it. A component is given the proof, which is
 //!   good for this one conversation.
-//! - `PLAIN` (RFC 4616). The password itself is sent, over an encrypted connection only. The host writes the message that it stands in, all of it, and all that is said before it on that
-//!   connection: a component that could say what stands around it could have it kept somewhere, and read it there. Each system has messages of its own for this, and those that are known
-//!   are in `plain`. When a component may ask for them, and when it may say something itself, is in `lines.ts` of the host.
+//! - `PLAIN` (RFC 4616). The password itself is sent, over an encrypted connection only. All that the system hears until then is written by the host, as the composition says it
+//!   (`"says"`, ADR 152): a component that could say what stands around a password could have it kept somewhere, and read it there. When a component may ask for that, and when it may
+//!   say something itself, is in `lines.ts` of the host.
+//!
+//! What the composition says is a list of messages. Each is one part or a list of parts, and a part is one of these:
+//!
+//! - text, in which `{user}` and `{password}` stand for whom it signs in as, and with what;
+//! - `{ "hex": "0011 ff" }`, bytes;
+//! - `{ "size": 4, "of": … }`, how long something is, in so many bytes with the highest first, and then that. With `"itself": true` these bytes count as well;
+//! - `{ "base64": … }`.
+//!
+//! It is no language: nothing is asked, chosen or worked out in it but a length. What cannot be said so is for a step of the host's, as SCRAM is.
 use crate::sign::{b64, unb64};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
@@ -82,19 +91,75 @@ pub struct Telling {
     pub last: bool,
 }
 
-/// All that a system hears on a connection until it was told the password itself, one message after the other, of which this is the `nth`. `speaks`: whose language they are in.
-pub fn plain(system: &str, to: &Value, encrypted: bool, speaks: &str, nth: usize) -> Result<Telling, String> {
+/// The `nth` of the messages that a system hears on a connection until it was told the password itself, as the composition says them. Whatever is wrong
+/// with that, a component is told no part of it.
+pub fn plain(system: &str, to: &Value, encrypted: bool, nth: usize) -> Result<Telling, String> {
     let (user, password) = known(system, to)?;
     if !encrypted { return Err(format!("[503] \"{system}\" wants the password itself, and the connection is not encrypted, so it is not told: say \"tls\" in the composition")); }
-    let sized = |bytes: &[u8]| [&(bytes.len() as u32).to_be_bytes()[..], bytes].concat();
-    let token = sized(format!("\0{user}\0{password}").as_bytes());
-    let all = match speaks {
-        // `SaslHandshake`, message 17 in version 1, says in which way. `SaslAuthenticate`, message 36 in version 1, has the password. Both are from nobody in particular.
-        "kafka" => [sized(b"\0\x11\0\x01\0\0\0\0\xff\xff\0\x05PLAIN"), sized(&[&b"\0\x24\0\x01\0\0\0\x01\xff\xff"[..], &token].concat())],
-        _ => return Err(format!("[503] how \"{speaks}\" is told a password is not known here")),
+    let all = to["says"].as_array().ok_or_else(|| format!("[503] \"{system}\" wants the password itself, and nothing says how it is told one: the composition does, in \"says\", beside \"password\""))?;
+    let one = all.get(nth).ok_or_else(|| format!("[503] \"{system}\" was sent all that the composition has in \"says\", and this component waits for more of it"))?;
+    let say = written(one, user, password).map_err(|_| format!("[503] \"{system}\" cannot be told the password as the composition has it in \"says\""))?;
+    Ok(Telling { say: b64(&say), last: nth + 1 == all.len() })
+}
+
+/// What is wrong with how a configuration says that systems outside are told a password. None: nothing. It is asked when a composition is applied, so that
+/// whoever writes one hears of it, and not whoever signs in.
+pub fn unsaid(config: &Value) -> Option<String> {
+    config["outside"].as_object()?.iter().filter(|(_, to)| !to["says"].is_null()).find_map(|(system, to)| {
+        let why = |why: &str| Some(format!("what the composition has in \"says\" for \"{system}\" {why}"));
+        if to["tls"] != true && to["tls"] != "own" { return why("tells it a password, and the connection is not encrypted: say \"tls\" as well"); }
+        let Some(all) = to["says"].as_array().filter(|all| !all.is_empty()) else { return why("is not a list: it has one entry for each message"); };
+        // (It has the password somewhere if it is another one with another password.)
+        let with = |password| all.iter().map(|one| written(one, "user", password)).collect::<Result<Vec<_>, _>>();
+        match (with("a"), with("b")) {
+            (Err(odd), _) | (_, Err(odd)) => why(&format!("cannot be sent: {odd}")),
+            (Ok(a), Ok(b)) if a == b => why("tells it no password: {password} stands nowhere in it"),
+            _ => None,
+        }
+    })
+}
+
+/// A part of a message, or a list of them, as bytes.
+fn written(part: &Value, user: &str, password: &str) -> Result<Vec<u8>, String> {
+    let all = |of: &Value| written(of, user, password);
+    let map = match part {
+        Value::String(text) => return said(text, user, password),
+        Value::Array(parts) => return Ok(parts.iter().map(all).collect::<Result<Vec<_>, _>>()?.concat()),
+        Value::Object(map) => map,
+        _ => return Err(format!("{part} is no text (a number needs quotes)")),
     };
-    let say = all.get(nth).ok_or_else(|| format!("\"{system}\" was told the password on this connection"))?;
-    Ok(Telling { say: b64(say), last: nth + 1 == all.len() })
+    let is = |names: &[&str]| map.contains_key(names[0]) && map.keys().all(|name| names.contains(&name.as_str()));
+    if is(&["hex"]) {
+        let text: String = part["hex"].as_str().ok_or_else(|| format!("hex {} is no text (it needs quotes)", part["hex"]))?.split_whitespace().collect();
+        let bytes = |text: &str| (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok()).collect::<Option<Vec<u8>>>();
+        return Some(&text).filter(|text| text.len() % 2 == 0 && text.bytes().all(|c| c.is_ascii_hexdigit())).and_then(|text| bytes(text)).ok_or_else(|| format!("{} is not hex, two of 0 to f for each byte", part["hex"]));
+    }
+    if is(&["base64"]) {
+        // (One inside another inside another… is longer each time.)
+        let of = all(&part["base64"])?;
+        return if of.len() > 65_536 { Err("more than 64 KB in base64 are no message".into()) } else { Ok(b64(&of).into_bytes()) };
+    }
+    if !is(&["size", "itself", "of"]) || !map.contains_key("of") { return Err(format!("a part is text, \"hex\", \"base64\" or \"size\" with \"of\", and this has {}", map.keys().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(" and "))); }
+    let bytes = part["size"].as_u64().filter(|n| (1..=8).contains(n)).ok_or("the \"size\" of a length is 1 to 8 bytes")? as usize;
+    let itself = match &part["itself"] { Value::Null => false, Value::Bool(is) => *is, _ => return Err("\"itself\" is true or false".into()) };
+    let of = all(&part["of"])?;
+    let long = (of.len() + if itself { bytes } else { 0 }) as u64;
+    if bytes < 8 && long >> (8 * bytes) != 0 { return Err(format!("a length does not fit into {bytes} bytes")); }
+    Ok([&long.to_be_bytes()[8 - bytes..], &of].concat())
+}
+
+/// Text with the user and the password in their places. A brace that has no word in it is a brace.
+fn said(text: &str, user: &str, password: &str) -> Result<Vec<u8>, String> {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some((before, after)) = rest.split_once('{') {
+        out.push_str(before);
+        rest = after;
+        let Some((word, after)) = rest.split_once('}').filter(|(word, _)| !word.is_empty() && word.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-$".contains(&c))) else { out.push('{'); continue; };
+        out.push_str(match word { "user" => user, "password" => password, _ => return Err(format!("{{{word}}} is neither {{user}} nor {{password}}")) });
+        rest = after;
+    }
+    out.push_str(rest);
+    Ok(out.into_bytes())
 }
 
 #[cfg(test)]
@@ -136,15 +201,64 @@ mod tests {
         assert!(scram("log", &to, "SCRAM-SHA-256", "a,b", "").is_err());
     }
 
+    /// A system with this in `says`. Each length in it is worked out here by hand.
+    fn told(says: Value) -> Value { json!({ "tls": true, "user": "reader", "password": "made-up", "says": says }) }
+
+    /// A log: it is told in which way somebody signs in, and then the token of RFC 4616, with a length of four bytes around each, and one around the token.
+    /// A database (PostgreSQL): who it is, and then the password, and the length counts itself. A mail server (RFC 4954): text, and the same token in base64.
     #[test]
-    fn the_password_itself_is_said_over_an_encrypted_connection_only_and_in_that_systems_own_messages() {
-        let to = json!({ "user": "reader", "password": "made-up" });
-        let said = |nth| plain("log", &to, true, "kafka", nth).map(|it| (unb64(&it.say).unwrap(), it.last));
-        assert_eq!(said(0), Ok(([&[0, 0, 0, 17, 0, 17, 0, 1, 0, 0, 0, 0, 0xff, 0xff, 0, 5][..], b"PLAIN"].concat(), false)));
-        assert_eq!(said(1), Ok(([&[0, 0, 0, 29, 0, 36, 0, 1, 0, 0, 0, 1, 0xff, 0xff, 0, 0, 0, 15][..], b"\0reader\0made-up"].concat(), true)));
-        assert!(said(2).unwrap_err().contains("was told the password"));
-        assert!((0..3).all(|nth| plain("log", &to, false, "kafka", nth).unwrap_err().contains("not encrypted")));
-        assert!(plain("log", &to, true, "smoke signals", 0).is_err());
+    fn a_composition_can_say_how_systems_of_quite_different_kinds_are_told_a_password() {
+        let sends = |says: Value| (0..2).map(|nth| plain("log", &told(says.clone()), true, nth).map(|it| (unb64(&it.say).unwrap(), it.last)).unwrap()).collect::<Vec<_>>();
+        let log = json!([
+            { "size": 4, "of": [{ "hex": "0011 0001 00000000 ffff" }, { "size": 2, "of": "PLAIN" }] },
+            { "size": 4, "of": [{ "hex": "0024 0001 00000001 ffff" }, { "size": 4, "of": "\0{user}\0{password}" }] },
+        ]);
+        assert_eq!(sends(log), [
+            (b"\0\0\0\x11\0\x11\0\x01\0\0\0\0\xff\xff\0\x05PLAIN".to_vec(), false),
+            (b"\0\0\0\x1d\0\x24\0\x01\0\0\0\x01\xff\xff\0\0\0\x0f\0reader\0made-up".to_vec(), true),
+        ]);
+        let database = json!([{ "size": 4, "itself": true, "of": [{ "hex": "0003 0000" }, "user\0{user}\0database\0books\0\0"] }, ["p", { "size": 4, "itself": true, "of": "{password}\0" }]]);
+        assert_eq!(sends(database), [(b"\0\0\0\x24\0\x03\0\0user\0reader\0database\0books\0\0".to_vec(), false), (b"p\0\0\0\x0cmade-up\0".to_vec(), true)]);
+        let mail = json!(["EHLO library.example\r\n", ["AUTH PLAIN ", { "base64": "\0{user}\0{password}" }, "\r\n"]]);
+        assert_eq!(sends(mail), [(b"EHLO library.example\r\n".to_vec(), false), (b"AUTH PLAIN AHJlYWRlcgBtYWRlLXVw\r\n".to_vec(), true)]);
+    }
+
+    #[test]
+    fn the_password_itself_is_said_over_an_encrypted_connection_only_and_only_as_the_composition_says() {
+        let to = told(json!(["{user}\n", "{password}\n"]));
+        assert!(plain("log", &to, false, 0).unwrap_err().contains("not encrypted"));
+        assert!(plain("log", &to, true, 2).unwrap_err().contains("waits for more"));
+        assert!(plain("log", &json!({ "user": "reader", "password": "made-up" }), true, 0).unwrap_err().contains("in \"says\", beside \"password\""));
+        // What stands in for something is not looked at again, and what has no word in it is not looked at.
+        let says = |text: &str, password: &str| String::from_utf8(said(text, "{password}", password).unwrap()).unwrap();
+        assert_eq!(says(r#"{"as":"{user}","with":"{password}"} { } {}"#, "{user}"), r#"{"as":"{password}","with":"{user}"} { } {}"#);
+        assert_eq!(says("{user", "x"), "{user");
+    }
+
+    #[test]
+    fn whoever_writes_a_composition_hears_at_once_what_is_wrong_with_it() {
+        let hears = |to: Value| unsaid(&json!({ "outside": { "books": { "url": "https://books" }, "log": to } }));
+        let (good, with) = (json!(["{password}\n"]), |says: Value| json!({ "tls": "own", "user": "reader", "password": { "$secret": "log/reader" }, "says": says }));
+        assert_eq!([hears(with(good.clone())), hears(told(json!([{ "base64": { "size": 1, "of": ["{password}"] } }]))), hears(json!({ "tcp": "log:1" })), unsaid(&Value::Null), unsaid(&json!({ "outside": ["log"] }))], [None, None, None, None, None]);
+        for tls in [Value::Null, json!(false), json!("yes")] { assert!(hears(json!({ "says": good, "tls": tls })).unwrap().contains("not encrypted")); }
+        for (says, why) in [
+            (json!([]), "not a list"), (json!("{password}"), "not a list"), (json!(["{user}\n"]), "stands nowhere"), (json!(["{password}", "{pasword}"]), "{pasword} is neither"), (json!(["{password}", "{$secret}"]), "is neither"),
+            (json!(["{password}", { "hex": "0g" }]), "\"0g\" is not hex"), (json!(["{password}", { "hex": "001" }]), "is not hex"), (json!(["{password}", { "hex": "+1 é" }]), "is not hex"), (json!(["{password}", { "hex": 11 }]), "hex 11 is no text"), (json!(["{password}", 11]), "11 is no text"),
+            (json!([{ "size": 9, "of": "{password}" }]), "1 to 8 bytes"), (json!([{ "size": 0, "of": "{password}" }]), "1 to 8 bytes"), (json!([{ "size": 4 }, "{password}"]), "this has \"size\""), (json!([{ "size": 4, "of": "{password}", "itself": 1 }]), "true or false"),
+            (json!([{ "size": 1, "of": ["{password}", "x".repeat(255)] }]), "does not fit into 1 bytes"), (json!(["{password}", { "hex": "00", "base64": "x" }]), "\"base64\" and \"hex\""), (json!(["{password}", { "$secret": "log/other" }]), "this has \"$secret\""), (json!(["{password}", {}]), "a part is"),
+            ((0..60).fold(json!(["{password}"]), |of, _| json!([{ "base64": of }])), "more than 64 KB"),
+        ] {
+            let no = hears(with(says.clone())).unwrap_or_default();
+            assert!(no.contains("for \"log\"") && no.contains(why), "{says}: {no}");
+        }
+    }
+
+    /// A component is told that it does not work, and nothing of what the composition has there, nor how long something is.
+    #[test]
+    fn a_component_hears_nothing_of_how_a_system_is_told() {
+        for says in [json!([{ "size": 1, "of": ["{password}", "x".repeat(250)] }]), json!(["{password} {hidden}"]), json!([{ "hidden": "{password}" }]), json!([7])] {
+            assert_eq!(plain("log", &told(says), true, 0).unwrap_err(), "[503] \"log\" cannot be told the password as the composition has it in \"says\"");
+        }
     }
 
     /// Everything a component is ever told of it: none has the password, and what is wrong is said so that somebody can put it right.
@@ -154,7 +268,7 @@ mod tests {
             (json!({ "password": "made-up" }), "nobody is named"), (json!({ "user": "reader" }), "no password for \"reader\""), (json!({ "user": "reader", "password": 20261226 }), "needs quotes"),
             (json!({ "user": "reader", "password": "made\0up" }), "no system takes"),
         ] {
-            for no in [scram("log", &to, "SCRAM-SHA-256", "abc", "").unwrap_err(), plain("log", &to, true, "kafka", 0).unwrap_err()] {
+            for no in [scram("log", &to, "SCRAM-SHA-256", "abc", "").unwrap_err(), plain("log", &to, true, 0).unwrap_err()] {
                 assert!(no.starts_with("[503]") && no.contains(why) && !no.contains("made") && !no.contains("20261226"), "{no}");
             }
         }

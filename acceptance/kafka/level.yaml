@@ -9,6 +9,7 @@ compositions:
         config:
           clusters:
             direct: { title: As it is }
+            strict: { title: Wants to be told a password }
             slow: { title: Slow }
             torn: { title: Cut off in the middle of an answer }
             hangs: { title: Says nothing any more }
@@ -22,6 +23,16 @@ compositions:
             screen-half: { title: A broker says nothing more }
           outside:
             direct: &direct { tcp: ["kafka.localhost:19292", "kafka.localhost:19293"], hosts: ["kafka.localhost:19292", "kafka.localhost:19293"] }
+            strict: &strict
+              tcp: ["localhost:19294", "localhost:19295"]
+              hosts: ["localhost:19294", "localhost:19295"]
+              tls: own
+              user: console
+              password: made-up-for-the-scenarios
+              # (As in examples/kafka/README.md.)
+              says:
+                - { size: 4, of: [{ hex: 0011 0001 00000000 ffff }, { size: 2, of: PLAIN }] }
+                - { size: 4, of: [{ hex: 0024 0001 00000001 ffff }, { size: 4, of: "\0{user}\0{password}" }] }
             slow: &slow { tcp: ["kafka.localhost:19301", "kafka.localhost:19311"], hosts: ["kafka.localhost:19301", "kafka.localhost:19311"] }
             torn: &torn { tcp: ["kafka.localhost:19302", "kafka.localhost:19312"], hosts: ["kafka.localhost:19302", "kafka.localhost:19312"] }
             hangs: &hangs { tcp: ["kafka.localhost:19303", "kafka.localhost:19313"], hosts: ["kafka.localhost:19303", "kafka.localhost:19313"] }
@@ -45,7 +56,7 @@ compositions:
       messages:
         artifact: kafka-messages@1.0.0
         limits: { steps: 20000, memory: 256 }
-        config: { outside: { direct: *direct, slow: *slow, torn: *torn, hangs: *hangs, gone: *gone, back: *back, half: *half, seen: *seen, screen-gone: *screen-gone, screen-away: *screen-away, screen-half: *screen-half } }
+        config: { outside: { direct: *direct, strict: *strict, slow: *slow, torn: *torn, hangs: *hangs, gone: *gone, back: *back, half: *half, seen: *seen, screen-gone: *screen-gone, screen-away: *screen-away, screen-half: *screen-half } }
 
       # What somebody looks at.
       console: { artifact: shell@1.0.0, web: kafka-web@1.0.0, config: { brand: Level, home: clusters } }

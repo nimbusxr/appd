@@ -2,8 +2,9 @@
 #
 #   appd dev compositions/signed-in.yaml --secrets keys/secrets.json --authority keys/authority.pem
 #
-# A user, a password and `tls` are all there is to say. How this cluster lets people sign in (SCRAM-SHA-512, SCRAM-SHA-256 or PLAIN) is found out; `mechanism` says it where a
-# password is good for one of them only.
+# A user, a password and `tls` are all there is to say where a cluster lets people sign in by SCRAM-SHA-512 or SCRAM-SHA-256: which of them is found out, and the password is told to
+# nobody. One that takes PLAIN only wants the password itself. `says` has how Kafka is told one, and is the same for every cluster. `mechanism` says in which way, where a password
+# is good for one of them only.
 application: kafka-signed-in
 
 compositions:
@@ -23,6 +24,10 @@ compositions:
               user: console
               # The password itself, or the name of a secret: no component sees it either way.
               password: { $secret: kafka/console }
+              # What Kafka hears first, by PLAIN: in which way somebody signs in (SaslHandshake), and then as whom and with what (SaslAuthenticate). appd writes it, and no component sees it.
+              says:
+                - { size: 4, of: [{ hex: 0011 0001 00000000 ffff }, { size: 2, of: PLAIN }] }
+                - { size: 4, of: [{ hex: 0024 0001 00000001 ffff }, { size: 4, of: "\0{user}\0{password}" }] }
       changes: kafka-changes@1.0.0
       brokers: kafka-brokers@1.0.0
       topics: kafka-topics@1.0.0

@@ -51,8 +51,8 @@ pub(crate) fn connected(cluster: &str, at: &str, by: &mut Option<String>) -> Res
     let Some(user) = &line.user else { return Ok(line) };
     let way = line.mechanism.clone().or_else(|| by.clone()).unwrap_or_else(|| WAYS[0].into());
     let (handshake, authenticate) = (known("SaslHandshake")?, known("SaslAuthenticate")?);
-    // (Where the broker is told the password itself, the host says this too: nothing of a component's comes before a password.)
-    if way == "PLAIN" { line.password("kafka")?; } else { send(&line, handshake, &json!({ "mechanism": way }))?; }
+    // (Where the broker is told the password itself, the composition says this too: nothing of a component's comes before a password.)
+    if way == "PLAIN" { told_the_password(&line)?; } else { send(&line, handshake, &json!({ "mechanism": way }))?; }
     let told = hear(&line, handshake)?.is;
     let takes: Vec<String> = list(&told["mechanisms"]).iter().map(text).collect();
     if takes.is_empty() { return Err(Error::status(502, format!("{} lets nobody sign in: it takes everybody, and \"user\" is not for this address, or this is the wrong port", line.at))); }
@@ -70,10 +70,14 @@ pub(crate) fn connected(cluster: &str, at: &str, by: &mut Option<String>) -> Res
         Err(Error::status(502, format!("The password for \"{user}\" was refused by {}{hint}", line.at)))
     };
     match way.as_str() {
-        "PLAIN" => { line.password("kafka")?; heard()?; }
+        "PLAIN" => { told_the_password(&line)?; heard()?; }
         _ => line.prove(&way, |said| { send(&line, authenticate, &json!({ "authBytes": said }))?; heard() })?,
     }
     *by = Some(way);
     Ok(line)
+}
+/// The next of the two messages with which Kafka is told a password (`says` in the composition).
+fn told_the_password(line: &Line) -> Result<()> {
+    line.password().map_err(|e| if e.message.contains("\"says\"") { Error { message: format!("{}. For Kafka it has two entries, which are in this console's README, to be copied", e.message), ..e } } else { e })
 }
 fn known(name: &str) -> Result<&'static Message> { Message::of(name).ok_or_else(|| Error::new(name)) }

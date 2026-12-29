@@ -121,7 +121,7 @@ test("who has said something is only slow, and asked again right away", async (t
 
 // The system writes down all that it hears. What of that a component said itself, it might get to read again.
 test("no password is told where a component has said something, and nothing of a component's comes before it", async () => {
-  const system = { tls: true, user: "reader", password: "made-up" }, say = (line, text) => ({ op: "send", line, bytes: btoa(text) }), password = (line) => ({ op: "password", line, speaks: "kafka" });
+  const system = { tls: true, user: "reader", password: "made-up", says: ["for {user}: ", "{password}. "] }, say = (line, text) => ({ op: "send", line, bytes: btoa(text) }), password = (line) => ({ op: "password", line });
   /** What the component asks for on a connection, one after the other, and what comes of each. */
   const comes = async (...asks) => {
     const it = world(bytes("welcome"), 7, undefined, true, system), whys = [];
@@ -136,10 +136,28 @@ test("no password is told where a component has said something, and nothing of a
     return [String.fromCharCode(...it.sent), ...whys.map((why) => (/before anything else/.test(why) ? "too late" : /only reads there/.test(why) ? "not yet" : why))];
   };
   const begins = (line) => say(line, "a note of 60 letters: "), proves = (line) => ({ op: "proof", line, by: "SCRAM-SHA-256", said: "" });
-  const [way, whole] = ["\0\0\0\x11\0\x11\0\x01\0\0\0\0\xff\xff\0\x05PLAIN", "\0\0\0\x1d\0\x24\0\x01\0\0\0\x01\xff\xff\0\0\0\x0f\0reader\0made-up"];
+  const way = "for reader: ", whole = "made-up. ";
   assert.deepEqual(await comes(begins, password, password), ["a note of 60 letters: ", "done", "too late", "too late"]);
   assert.deepEqual(await comes(proves, password), ["", "done", "too late"]);
   assert.deepEqual(await comes(password, begins, proves, password, begins, password), [way + whole + "a note of 60 letters: ", "done", "not yet", "not yet", "done", "done", "too late"]);
+  // Nothing says how it is told one, or not in a way that can be sent: a component hears that, and not what there is, and the system hears nothing.
+  const missing = `[503] "log" wants the password itself, and nothing says how it is told one: the composition does, in "says", beside "password"`;
+  system.says = undefined;
+  assert.deepEqual(await comes(password), ["", missing]);
+  system.says = [{ size: 1, of: ["{password}", "x".repeat(250)] }];
+  assert.deepEqual(await comes(password), ["", `[503] "log" cannot be told the password as the composition has it in "says"`]);
+});
+
+test("a component does not hear what a socket says of a password that could not be sent", async () => {
+  const it = world(null, 1, undefined, true, { tls: true, user: "reader", password: "made-up", says: ["{password}"] }), { connect } = it.env.OUTSIDE, whys = [];
+  it.env.OUTSIDE.connect = () => ({ ...connect(), writable: new WritableStream({ write: (part) => { throw new Error(`${part.length} bytes were not sent: ${String.fromCharCode(...part)}`); } }) });
+  does = async (ask) => {
+    const { line } = JSON.parse(await ask({ op: "connect", system: "log", at: "" })).ok;
+    for (const op of ["password", "read"]) whys.push(await ask({ op, line, many: 1 }).then((said) => JSON.parse(said).error.message, (e) => e.message));
+    return { ok: null };
+  };
+  await it.asks({});
+  assert.deepEqual(whys, Array(2).fill('[504] "log" does not answer at log.example:9092: the connection was lost'));
 });
 
 /** A run of a change in this world, that was last heard of so long ago. */

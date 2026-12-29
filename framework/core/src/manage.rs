@@ -780,6 +780,9 @@ mod tests {
         assert!(!may(None, Some(spec("cart", bank.clone()))));
         assert!(!may(Some(spec("cart", bank.clone())), Some(spec("cart", json!({ "config": { "outside": { "bank": { "url": "https://elsewhere", "key": { "$secret": "bank/key" } } } } })))));
         assert!(!may(Some(spec("cart", bank)), Some(spec("cart", json!({ "config": { "note": { "$secret": "other" } } })))));
+        // Nor does it have a system told a password in another way.
+        let log = |says: &str| spec("cart", json!({ "config": { "outside": { "log": { "tcp": "log:1", "tls": true, "password": { "$secret": "log/key" }, "says": [says] } } } }));
+        assert_eq!((may(Some(log("{password}\n")), Some(log("{password}\n"))), may(Some(log("{password}\n")), Some(log("a note: {password}")))), (true, false));
     }
 
     #[test]
@@ -799,5 +802,8 @@ mod tests {
             assert!(why.contains(what) && !["elsewhere:1", "https://bank", "made-up"].iter().any(|said| why.contains(said)), "{given}: {why}");
         }
         assert!(beyond(&Json::Null, &json!({ "sign": secret("books/key") })).is_some());
+        // How a system is told a password is part of what is said of it (ADR 152).
+        let says = |says: &str| json!({ "outside": { "log": { "tcp": "log:1", "tls": true, "user": "reader", "password": secret("log/reader"), "says": [says] } } });
+        assert_eq!((beyond(&says("{password}\n"), &says("{password}\n")), beyond(&says("{password}\n"), &says("a note: {password}")).is_some()), (None, true));
     }
 }

@@ -810,14 +810,14 @@ impl Line {
         }
         Ok(())
     }
-    /// Has the host tell the system the password itself, where it wants to be told that (PLAIN): over an encrypted connection only, and
-    /// in the messages this system has for it, which nobody but the host writes. `speaks`: whose language they are in, `"kafka"`. Each call
-    /// sends the next of them (for `"kafka"` there are two, the first says in which way somebody signs in), and the answer to it is this component's to read.
+    /// Has the host tell the system the password itself, where it wants to be told that (PLAIN), over an encrypted connection only. All that the
+    /// system hears until then is in the composition (`"says"`, beside `"user"` and `"password"`): each call sends the next message of it, and the
+    /// answer to that is this component's to read. It is told no message, and has no say in any.
     ///
     /// Do it before anything else: once this component has sent something on a connection itself, no password is told there any more, and
-    /// until the last of the messages is sent it can send nothing.
-    pub fn password(&self, speaks: &str) -> Result<()> {
-        host(json!({ "op": "password", "line": self.line, "speaks": speaks })).map(|_| ())
+    /// until the last of these messages is sent it can send nothing.
+    pub fn password(&self) -> Result<()> {
+        host(json!({ "op": "password", "line": self.line })).map(|_| ())
     }
 }
 

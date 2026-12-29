@@ -144,7 +144,9 @@ pub enum Request {
     OutsideLine { system: String, to: Json, at: String },
     /// What a component says next to sign in there, and the messages with which it is told the password itself, which no component sees.
     PasswordProof { system: String, to: Json, by: String, nonce: String, said: String },
-    PasswordPlain { system: String, to: Json, encrypted: bool, speaks: String, nth: usize },
+    PasswordPlain { system: String, to: Json, encrypted: bool, nth: usize },
+    /// What is wrong with how a configuration says that systems outside are told a password. None: nothing.
+    PasswordUnsaid { config: Json },
     /// What a host signs of a question (framework/core/src/steer.rs).
     QuestionMessage { asked: SteerAsked },
     /// What an operator says of whoever may steer, read.
@@ -373,6 +375,7 @@ pub struct Results {
     password_proof: Proof,
     /// In base64.
     password_plain: Telling,
+    password_unsaid: Option<String>,
     question_message: String,
     steerer: Steerer,
     steering: Steering,
@@ -665,7 +668,8 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::OutsideHeard { way, status, body } => answer(|r| &r.outside_heard, outside::heard(way, status, body.as_deref())),
         Request::OutsideLine { system, to, at } => answer(|r| &r.outside_line, outside::line(&system, &to, &at).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
         Request::PasswordProof { system, to, by, nonce, said } => answer(|r| &r.password_proof, passwords::scram(&system, &to, &by, &nonce, &said).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
-        Request::PasswordPlain { system, to, encrypted, speaks, nth } => answer(|r| &r.password_plain, passwords::plain(&system, &to, encrypted, &speaks, nth).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
+        Request::PasswordPlain { system, to, encrypted, nth } => answer(|r| &r.password_plain, passwords::plain(&system, &to, encrypted, nth).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
+        Request::PasswordUnsaid { config } => answer(|r| &r.password_unsaid, passwords::unsaid(&config)),
         Request::QuestionMessage { asked } => answer(|r| &r.question_message, asked.message()),
         Request::Steerer { said } => answer(|r| &r.steerer, steer::steerer(&said).map_err(|message| CoreError { code: "BAD_STEERER".into(), message })?),
         Request::Steering { steerers, asked, entries, now } => answer(|r| &r.steering, steer::steering(&steerers, &asked, entries, now)),

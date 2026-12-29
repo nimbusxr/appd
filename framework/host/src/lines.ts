@@ -6,7 +6,8 @@
 //
 // Where the system asks who is there, the component leads that conversation too, and the one step which takes the password is done here
 // (framework/core/src/passwords.rs, ADR 121): it is told a proof, or nothing. A system that wants the password itself has heard nothing of
-// the component by then: what it said before could be the beginning of something that is kept, with the password in the middle of it.
+// the component by then: what it said before could be the beginning of something that is kept, with the password in the middle of it. What
+// it hears in its place the composition says, one message after another (ADR 152).
 import { ask } from "./core.ts";
 import type { Step } from "./core.gen.ts";
 import { note, unb64, withSecrets } from "./runtime.ts";
@@ -54,7 +55,7 @@ export class Lines {
    *  the system is told it. Null: it asks for something else. */
   hears(text: string): Promise<Told | Uint8Array> | null {
     if (!this.all.length) return null;
-    const { op, line, bytes, many, by, said, speaks } = JSON.parse(text);
+    const { op, line, bytes, many, by, said } = JSON.parse(text);
     if (!["send", "read", "proof", "password"].includes(op)) return null;
     const on = this.all[line];
     if (!on) throw new Error(`there is no connection ${line}`);
@@ -65,7 +66,7 @@ export class Lines {
       case "send": return this.send(on, () => { this.speaks(on); return unb64(bytes); });
       default: return this.send(on, () => {
         if (on.told === null) throw new Error(`"${system}" is told the password before anything else is said on a connection, and once: this component said something there already, or it was told`);
-        const { say, last } = ask({ op: "passwordPlain", system, to, encrypted, speaks, nth: on.told });
+        const { say, last } = ask({ op: "passwordPlain", system, to, encrypted, nth: on.told });
         on.told = last ? null : on.told + 1;
         return unb64(say);
       });
@@ -109,7 +110,8 @@ export class Lines {
     if (line.over) throw line.over;
     try { return await inTime(line.socket, for_, Math.max(AT_ONCE_MS, line.since + WAIT_MS - Date.now())); } catch (e) {
       if (e instanceof Late && !line.heard) away.set(line.address, Date.now() + AWAY_MS);
-      throw line.over = new Error(`[504] "${line.system}" does not answer at ${line.address}: ${(e as Error)?.message ?? e}`);
+      // (What a socket says of what went wrong stays here: some of what was sent on it may be no business of the component's.)
+      throw line.over = new Error(`[504] "${line.system}" does not answer at ${line.address}: ${e instanceof Late ? e.message : "the connection was lost"}`);
     }
   }
 

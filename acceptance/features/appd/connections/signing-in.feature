@@ -92,6 +92,35 @@ Feature: A component signs in without being told the password
     And the response payload properties for 2nd ordered response are:
       | error.message | "provider" wants the password itself, and the connection is not encrypted, so it is not told: say "tls" in the composition |
 
+  Scenario: Whoever writes a composition hears at once that a password would be told over a connection that is not encrypted
+    Given a POST request to /_admin/apps/sign-in-open/scopes/main/components
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | artifact                         | lookout@1.0.0           |
+      | config.outside.provider.tcp      | provider.localhost:8789 |
+      | config.outside.provider.user     | reader                  |
+      | config.outside.provider.password | a-sixth-made-up-one     |
+      | config.outside.provider.says     | ["{password}"]          |
+    When the request is executed
+    Then the response payload properties are:
+      | error.code    | BAD_OUTSIDE                                                                                                                   |
+      | error.message | what the composition has in "says" for "provider" tells it a password, and the connection is not encrypted: say "tls" as well |
+
+  Scenario: Whoever writes a composition hears at once of a word in it that stands for nothing
+    Given a POST request to /_admin/apps/sign-in-misspelt/scopes/main/components
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | artifact                         | lookout@1.0.0           |
+      | config.outside.provider.tcp      | provider.localhost:8789 |
+      | config.outside.provider.tls      | true                    |
+      | config.outside.provider.user     | reader                  |
+      | config.outside.provider.password | a-seventh-made-up-one   |
+      | config.outside.provider.says     | ["{user} {pasword}"]    |
+    When the request is executed
+    Then the response payload properties are:
+      | error.code    | BAD_OUTSIDE                                                                                                  |
+      | error.message | what the composition has in "says" for "provider" cannot be sent: {pasword} is neither {user} nor {password} |
+
   # (What a component says first could be the beginning of something that the system keeps for it, with the password in the middle.)
   Scenario: The password is not told where a component has said something before
     Given a POST request to /_admin/apps/sign-in-late/scopes/main/components
