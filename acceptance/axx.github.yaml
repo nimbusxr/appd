@@ -13,5 +13,13 @@ services:
     shell: true
     ready:
       log: '"published"'
+  one-thread:
+    command: >-
+      framework/cli/appd serve --fresh --no-publish --port 8780 --data .appd/one-thread --threads 1 &
+      until curl -fsS -o /dev/null http://127.0.0.1:8780/_ready 2> /dev/null; do sleep 0.1; done;
+      APPD_URL=http://127.0.0.1:8780 framework/cli/appd publish --built acceptance/test-components/greedy && wait
+    shell: true
+    ready:
+      log: '"published"'
   edge:
     command: ../target/release/appd-edge serve --port 8790
