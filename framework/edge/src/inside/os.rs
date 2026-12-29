@@ -46,7 +46,7 @@ pub(super) fn what_was_left_for_later() {
     }
 }
 /// Something that takes long is in everybody's way: whoever asked something meanwhile goes on first.
-pub fn give_way(_: impl Fn() -> bool) {
+pub fn give_way() {
     super::paused(|| unsafe { nap(0) });
 }
 

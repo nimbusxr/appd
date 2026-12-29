@@ -29,6 +29,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # Components are WebAssembly. Compiled where the program runs; on a phone, which may not make
 # machine code, the same compiler makes code for wasmtime's interpreter (Pulley).
 wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "parallel-compilation", "pulley", "gc", "gc-drc"], optional = true }
+# The threads wasmtime compiles with, and which of them come last.
+rayon = { version = "1", optional = true }
+libc = { version = "0.2", optional = true }
 getrandom = { version = "0.3", optional = true }
 # A lock that whoever holds it may take again: a request run here holds the database throughout.
 parking_lot = { version = "0.12", optional = true }
@@ -42,7 +45,7 @@ rustls-platform-verifier = { version = "0.7", optional = true }
 
 [features]
 default = ["system"]
-system = ["dep:wasmtime", "dep:getrandom", "dep:parking_lot", "dep:httparse", "dep:httpdate", "dep:tungstenite", "dep:ureq", "dep:rustls", "dep:rustls-platform-verifier"]
+system = ["dep:wasmtime", "dep:rayon", "dep:libc", "dep:getrandom", "dep:parking_lot", "dep:httparse", "dep:httpdate", "dep:tungstenite", "dep:ureq", "dep:rustls", "dep:rustls-platform-verifier"]
 
 # The database is handed to the browser piece by piece.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

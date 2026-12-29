@@ -9,11 +9,12 @@
 //! A component is compiled before it is trusted with anything: what it may import was checked
 //! when it was published, and is checked again here, because only the five functions below exist.
 pub use crate::kept::Kept;
+use crate::os;
 use crate::runtime::Call;
 use appd_engine::Share;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::{Relaxed, SeqCst}};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use wasmtime::{Caller, Config, Engine, Error, InstancePre, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, Trap};
@@ -53,7 +54,16 @@ struct Machine {
     name: [u8; 8],
     linker: Linker<Ctx>,
     /// digest -> the component, compiled; the one used longest ago is first to go.
-    compiled: Mutex<HashMap<String, (u64, Ready)>>,
+    compiled: Mutex<HashMap<String, (u64, Compiled)>>,
+}
+/// Several nodes in one program may need a component at the same moment: the first compiles it, and the others wait for that.
+type Compiled = Arc<One>;
+#[derive(Default)]
+struct One {
+    made: OnceLock<Result<Ready, String>>,
+    /// It is compiled ahead; somebody needs it.
+    ahead: AtomicBool,
+    needed: AtomicBool,
 }
 
 /// Whether the devices of this process stand in for phones: see `stand_in_for_phones`.
@@ -98,30 +108,84 @@ fn limits(megabytes: u32) -> StoreLimits {
     StoreLimitsBuilder::new().memory_size(megabytes as usize * 1024 * 1024).instances(1).memories(1).tables(TABLES as usize).table_elements(TABLE as usize).build()
 }
 
-/// The component with this digest, ready to run on this node: one the operator enrolled, or
-/// somebody's own.
-pub fn prepared(enrolled: bool, digest: &str, wasm: &[u8], _: Share, kept: Option<&Kept>) -> Result<Ready, String> {
-    static USED: AtomicU64 = AtomicU64::new(0);
-    let (machine, now) = (machine(enrolled)?, USED.fetch_add(1, Relaxed));
-    if let Some((used, ready)) = machine.compiled.lock().unwrap().get_mut(digest) {
-        *used = now;
-        return Ok(ready.clone());
+/// Compiling takes all processors for seconds, and is done in pieces: whoever comes later stands behind all that came before. So what nobody
+/// waits for yet has threads of its own, which come last on this machine.
+struct Ahead {
+    pool: rayon::ThreadPool,
+    threads: Vec<os::Thread>,
+    /// How many wait for what is compiled there now.
+    hurry: Mutex<(usize, Vec<Box<dyn Send>>)>,
+}
+static AHEAD: OnceLock<Option<Ahead>> = OnceLock::new();
+impl Ahead {
+    fn get() -> Option<&'static Ahead> {
+        AHEAD.get_or_init(|| {
+            let pool = rayon::ThreadPoolBuilder::new().build().ok()?;
+            let threads = pool.broadcast(|_| os::Thread::comes_last());
+            Some(Ahead { pool, threads, hurry: Mutex::default() })
+        }).as_ref()
     }
-    #[cfg(test)]
-    tests::waits(digest);
-    // SAFETY: what is taken back is run as it is, so it has to be what `keep` wrote: `Kept` hands out nothing else.
-    let again = kept.and_then(|kept| kept.code(digest, &machine.name)).and_then(|code| unsafe { Module::deserialize(&machine.engine, code) }.ok());
-    let (is_kept, module) = (again.is_some(), again.map_or_else(|| Module::new(&machine.engine, wasm), Ok));
-    let code = module.and_then(|module| machine.linker.instantiate_pre(&module)).map_err(|e| format!("{e:#}"))?;
-    let ready = Ready { code, again: is_kept, kept: Arc::new(AtomicBool::new(is_kept)) };
-    let mut compiled = machine.compiled.lock().unwrap();
-    if compiled.len() >= KEPT {
-        if let Some(oldest) = compiled.iter().min_by_key(|(_, (used, _))| *used).map(|(digest, _)| digest.clone()) {
-            compiled.remove(&oldest);
+    /// Somebody waits for it, for as long as this is kept.
+    fn hurries(&'static self) -> impl Drop {
+        struct Waits(&'static Ahead);
+        impl Drop for Waits {
+            fn drop(&mut self) {
+                let mut hurry = self.0.hurry.lock().unwrap();
+                hurry.0 -= 1;
+                if hurry.0 == 0 {
+                    hurry.1.clear();
+                }
+            }
         }
+        let mut hurry = self.hurry.lock().unwrap();
+        hurry.0 += 1;
+        if hurry.0 == 1 {
+            hurry.1 = self.threads.iter().map(|thread| Box::new(thread.hurries()) as Box<dyn Send>).collect();
+        }
+        Waits(self)
     }
-    compiled.insert(digest.to_string(), (now, ready.clone()));
-    Ok(ready)
+}
+
+/// The component with this digest, ready to run on this node: one the operator enrolled, or
+/// somebody's own. `ahead`: nobody waits for it yet.
+pub fn prepared(enrolled: bool, digest: &str, wasm: &[u8], _: Share, kept: Option<&Kept>, ahead: bool) -> Result<Ready, String> {
+    static USED: AtomicU64 = AtomicU64::new(0);
+    static ONE_AHEAD: Mutex<()> = Mutex::new(());
+    let (machine, now) = (machine(enrolled)?, USED.fetch_add(1, Relaxed));
+    let one = {
+        let mut compiled = machine.compiled.lock().unwrap();
+        if compiled.len() >= KEPT && !compiled.contains_key(digest) {
+            if let Some(oldest) = compiled.iter().min_by_key(|(_, (used, _))| *used).map(|(digest, _)| digest.clone()) {
+                compiled.remove(&oldest);
+            }
+        }
+        let (used, one) = compiled.entry(digest.to_string()).or_default();
+        *used = now;
+        one.clone()
+    };
+    // (One after the other: whoever needs the one that is compiled there now waits for nothing else.)
+    let _next = ahead.then(|| ONE_AHEAD.lock().unwrap());
+    let own = Ahead::get().filter(|_| ahead);
+    // Of whoever compiles it ahead and whoever needs it the second hears of the first: and that one says that there is a hurry.
+    if ahead { &one.ahead } else { &one.needed }.store(true, SeqCst);
+    let _hurry = Ahead::get().filter(|_| one.made.get().is_none() && one.ahead.load(SeqCst) && one.needed.load(SeqCst)).map(Ahead::hurries);
+    let compile = || {
+        #[cfg(test)]
+        tests::waits(digest);
+        Module::new(&machine.engine, wasm)
+    };
+    let made = one.made.get_or_init(|| {
+        // SAFETY: what is taken back is run as it is, so it has to be what `keep` wrote: `Kept` hands out nothing else.
+        let again = kept.and_then(|kept| kept.code(digest, &machine.name)).and_then(|code| unsafe { Module::deserialize(&machine.engine, code) }.ok());
+        let (is_kept, module) = (again.is_some(), again.map_or_else(|| own.map_or_else(compile, |own| own.pool.install(compile)), Ok));
+        let code = module.and_then(|module| machine.linker.instantiate_pre(&module)).map_err(|e| format!("{e:#}"))?;
+        Ok(Ready { code, again: is_kept, kept: Arc::new(AtomicBool::new(is_kept)) })
+    });
+    // (Whoever needs it next tries again.)
+    if made.is_err() {
+        machine.compiled.lock().unwrap().remove(digest);
+    }
+    made.clone()
 }
 
 /// Where this node keeps what it compiled: in a folder of its own among an app's caches.
@@ -193,7 +257,7 @@ fn link(linker: &mut Linker<Ctx>) -> Result<(), Error> {
 }
 
 #[cfg(test)]
-pub(crate) use tests::held;
+pub(crate) use tests::{held, until_there_is_a_hurry};
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,12 +278,39 @@ mod tests {
         let mut all = HELD.lock().unwrap();
         let Some((_, says, may)) = all.iter().position(|(held, ..)| held == digest).map(|at| all.remove(at)) else { return };
         drop(all);
-        let _ = says.send(());
-        let _ = may.recv();
+        // It takes every thread there is where it is compiled.
+        let (taken, over, goes_on) = (&AtomicU64::new(0), &Mutex::new(false), &std::sync::Condvar::new());
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let _ = may.recv();
+                *over.lock().unwrap() = true;
+                goes_on.notify_all();
+            });
+            rayon::broadcast(|it| {
+                if taken.fetch_add(1, SeqCst) + 1 == it.num_threads() as u64 {
+                    let _ = says.send(());
+                }
+                drop(goes_on.wait_while(over.lock().unwrap(), |over| !*over).unwrap());
+            });
+        });
+    }
+
+    /// (Only so long where it fails.)
+    const SOON: Duration = Duration::from_secs(20);
+
+    /// Until somebody waits for what is compiled ahead.
+    pub(crate) fn until_there_is_a_hurry() {
+        let began = std::time::Instant::now();
+        while Ahead::get().unwrap().hurry.lock().unwrap().0 == 0 {
+            assert!(began.elapsed() < SOON, "nobody said that somebody waits for it");
+            std::thread::yield_now();
+        }
     }
 
     /// A component that does nothing: a module that is empty.
     const EMPTY: &[u8] = b"\0asm\x01\0\0\0";
+    /// One with four functions that do nothing: there are pieces of it for several threads.
+    const PIECES: &[u8] = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x05\x04\0\0\0\0\x0a\x0d\x04\x02\0\x0b\x02\0\x0b\x02\0\x0b\x02\0\x0b";
 
     #[test]
     fn the_next_start_takes_back_what_was_compiled_and_compiles_again_what_was_changed() {
@@ -228,7 +319,7 @@ mod tests {
         // (Another start is another process: here, one that knows of nothing compiled.)
         let start = || {
             machine(true).unwrap().compiled.lock().unwrap().remove("empty");
-            prepared(true, "empty", EMPTY, Share::default(), Some(&kept)).unwrap()
+            prepared(true, "empty", EMPTY, Share::default(), Some(&kept), false).unwrap()
         };
         let first = start();
         assert_eq!(is_kept(&first), (false, false));
@@ -241,5 +332,46 @@ mod tests {
         std::fs::write(&file, changed).unwrap();
         assert_eq!(is_kept(&start()), (false, false));
         std::fs::remove_dir_all(caches).unwrap();
+    }
+
+    #[test]
+    fn what_two_nodes_need_at_once_is_compiled_once() {
+        let (hold, (says, done)) = (held("twice"), channel());
+        let asks = || {
+            let says = says.clone();
+            std::thread::spawn(move || says.send(prepared(true, "twice", EMPTY, Share::default(), None, false).unwrap()).unwrap());
+        };
+        asks();
+        hold.begins.recv().unwrap();
+        // The first is still at it, so the second has nothing yet either.
+        asks();
+        assert!(done.recv_timeout(Duration::from_millis(300)).is_err());
+        hold.goes_on.send(()).unwrap();
+        assert!(Arc::ptr_eq(&done.recv().unwrap().kept, &done.recv().unwrap().kept));
+    }
+
+    #[test]
+    fn whoever_needs_a_component_does_not_wait_for_what_nobody_needs_yet() {
+        let (hold, (says, done)) = (held("ahead"), channel());
+        std::thread::spawn(|| prepared(true, "ahead", EMPTY, Share::default(), None, true));
+        hold.begins.recv().unwrap();
+        std::thread::spawn(move || says.send(prepared(true, "needed", PIECES, Share::default(), None, false).is_ok()));
+        assert_eq!(done.recv_timeout(SOON), Ok(true));
+        hold.goes_on.send(()).unwrap();
+    }
+
+    #[test]
+    fn what_is_compiled_ahead_is_in_a_hurry_once_somebody_needs_it_and_is_not_compiled_twice() {
+        let (hold, (says, done)) = (held("both"), channel());
+        let asks = |ahead| {
+            let says = says.clone();
+            std::thread::spawn(move || says.send(prepared(true, "both", PIECES, Share::default(), None, ahead).unwrap()).unwrap());
+        };
+        asks(true);
+        hold.begins.recv().unwrap();
+        asks(false);
+        until_there_is_a_hurry();
+        hold.goes_on.send(()).unwrap();
+        assert!(Arc::ptr_eq(&done.recv().unwrap().kept, &done.recv().unwrap().kept));
     }
 }

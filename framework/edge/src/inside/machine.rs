@@ -61,7 +61,7 @@ thread_local! {
 }
 
 /// The component with this digest, ready to run, where it may take this.
-pub fn prepared(_: bool, digest: &str, wasm: &[u8], may: Share, _: Option<&Kept>) -> Result<Ready, String> {
+pub fn prepared(_: bool, digest: &str, wasm: &[u8], may: Share, _: Option<&Kept>, _: bool) -> Result<Ready, String> {
     let name = format!("{digest}|{}", limits::kind(may));
     if let Some(module) = COMPILED.with(|all| all.borrow().get(&name).and_then(Weak::upgrade)) {
         return Ok(Ready(module));

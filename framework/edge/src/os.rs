@@ -21,10 +21,61 @@ pub fn together(times: usize, work: &(dyn Fn() + Sync)) {
     });
 }
 
-/// Something that takes long goes on by itself, and may be in somebody's way: it waits for as long as it is.
-pub fn give_way(to: impl Fn() -> bool) {
-    while to() {
-        std::thread::sleep(Duration::from_millis(5));
+/// Something that takes long is in nobody's way here: it has threads of its own, which come last (`Thread`).
+pub fn give_way() {}
+
+/// A thread that does what nobody waits for yet. The system gives it what everybody else on this machine leaves of the processors: a phone
+/// keeps its fast ones for what somebody sees.
+pub struct Thread(usize);
+impl Thread {
+    /// This one, from now on.
+    #[cfg(target_vendor = "apple")]
+    pub fn comes_last() -> Thread {
+        // SAFETY: both are about the thread that calls them.
+        unsafe {
+            libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+            Thread(libc::pthread_self() as usize)
+        }
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    pub fn comes_last() -> Thread {
+        // SAFETY: it says the number of the thread that calls it.
+        let me = Thread(unsafe { libc::gettid() } as usize);
+        me.nice(10);
+        me
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    fn nice(&self, to: i32) {
+        // SAFETY: a number that is no thread any more is refused. (So is, on some machines, to be less nice again: then it keeps coming last.)
+        unsafe { libc::setpriority(libc::PRIO_PROCESS, self.0 as _, to) };
+    }
+    /// Somebody waits for what it does, for as long as this is kept: it comes when their own would.
+    #[cfg(target_vendor = "apple")]
+    pub fn hurries(&self) -> impl Drop + Send {
+        extern "C" {
+            fn pthread_override_qos_class_start_np(thread: libc::pthread_t, class: libc::qos_class_t, relative: libc::c_int) -> *mut libc::c_void;
+            fn pthread_override_qos_class_end_np(started: *mut libc::c_void) -> libc::c_int;
+        }
+        struct Hurry(usize);
+        impl Drop for Hurry {
+            fn drop(&mut self) {
+                // SAFETY: it was started below, and is ended once.
+                unsafe { pthread_override_qos_class_end_np(self.0 as _) };
+            }
+        }
+        // SAFETY: these threads never end.
+        Hurry(unsafe { pthread_override_qos_class_start_np(self.0 as _, libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0) } as usize)
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    pub fn hurries(&self) -> impl Drop + Send {
+        struct Hurry(Thread);
+        impl Drop for Hurry {
+            fn drop(&mut self) {
+                self.0.nice(10);
+            }
+        }
+        self.nice(0);
+        Hurry(Thread(self.0))
     }
 }
 

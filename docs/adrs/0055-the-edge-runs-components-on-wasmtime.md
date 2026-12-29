@@ -41,6 +41,13 @@ machines one in Go (4.5 MB) took 4.8 seconds with one processor and 1.8 with fou
 the node itself comes before all that nobody asked for: they wait for what answers them, and if the device is cut off in the
 first seconds, that is what they still wait for.
 
+wasmtime compiles with one thread for each processor, which take one piece after the other in the order in which they came. Several
+nodes may be in one program, and somebody's page stood behind all that another one got ready. So what nobody asked for has threads
+of its own, one component at a time in the whole program, and the system is told that these come last (`Thread` in
+`framework/edge/src/os.rs`): a phone keeps its fast processors for what somebody sees. Whoever needs just what is being compiled there
+waits for the rest of it, and it does not come last any more meanwhile. (Linux allows that only where the program may
+be made less nice again.)
+
 In a browser and on an edge server the same code has one thread, and what is to be done there for each component is little: 37 took
 a quarter of a second on a Mac. But it was done in one go, and nobody was answered meanwhile. Now it is done at the end of a round, and
 whoever asked something goes on between one component and the next.

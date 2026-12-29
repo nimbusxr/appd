@@ -1403,7 +1403,6 @@ impl Node {
         let Some(exec) = self.exec.read().unwrap().clone() else {
             return offline("this node cannot reach the origin, and has not yet been given anything to run".into());
         };
-        let _answers = exec.answers();
         exec.begin();
         let asking = self.asking_on(&exec, scope, session, on, unheard);
         let subject = asking.subject.clone();
@@ -2974,7 +2973,10 @@ mod tests {
     }
     /// A component that answers "here" with 201, and has so much more in its code.
     fn answering(more: usize) -> Vec<u8> {
-        let says = r#"{"ok":{"status":201,"body":"here"}}"#;
+        saying("here", more)
+    }
+    fn saying(word: &str, more: usize) -> Vec<u8> {
+        let says = json!({ "ok": { "status": 201, "body": word } }).to_string();
         wat::parse_str(format!(
             r#"(module (import "appd" "output" (func $output (param i32 i32))) (memory (export "memory") 1) (data (i32.const 0) "{}") (data (i32.const 1024) "{}") (func (export "appd_handle") (call $output (i32.const 0) (i32.const {}))))"#,
             says.replace('"', "\\22"), "-".repeat(more), says.len(),
@@ -3012,13 +3014,47 @@ mod tests {
         // The connection is back: they are in nobody's way.
         node.force(true, false);
         assert_eq!(press("rooms").recv_timeout(SOON), Ok(200), "somebody who is answered by the origin waits for what is made ready for another");
-        // And what nobody asked for is not in theirs.
-        held["loans"].goes_on.send(()).unwrap();
-        assert!(held["rooms"].begins.recv_timeout(Duration::from_millis(200)).is_err());
+        // And what nobody asked for is not in theirs, though it has not come to its end yet.
         held["keys"].goes_on.send(()).unwrap();
         assert_eq!(waits.recv_timeout(SOON), Ok(201));
-        held["rooms"].begins.recv_timeout(SOON).expect("the rest comes after them");
+        // Whoever needs just that one waits for the rest of it, and it is in a hurry.
+        node.force(false, false);
+        let waits = press("loans");
+        machine::until_there_is_a_hurry();
+        held["loans"].goes_on.send(()).unwrap();
+        assert_eq!(waits.recv_timeout(SOON), Ok(201));
+        held["rooms"].begins.recv_timeout(SOON).expect("the rest comes one after the other");
         held["rooms"].goes_on.send(()).unwrap();
+    }
+
+    /// A release while people work. What is new may take long to compile, and what runs answers them until all of it is ready.
+    #[test]
+    fn a_newer_version_answers_once_all_of_it_is_ready_and_nobody_waits_for_it() {
+        const SOON: Duration = Duration::from_secs(20);
+        let (ours, newer) = (sign::new_key(), [("keys", saying("newer", 0)), ("loans", saying("newer", 9_000))]);
+        let (at, (out, _)) = hands();
+        let node = node(&at, None);
+        *out.lock().unwrap() = bundled(&ours, 1, Some(&saying("older", 0)));
+        node.bundle().unwrap();
+        let held: Vec<_> = newer.iter().map(|(name, code)| machine::held(&sign::digest(&manifest(name), code))).rev().collect();
+        *out.lock().unwrap() = bundle_of(&ours, 2, &newer.iter().map(|(name, code)| (*name, code.as_slice())).collect::<Vec<_>>());
+        let takes = { let node = node.clone(); std::thread::spawn(move || node.bundle()) };
+        let says = || {
+            let (node, (tells, told)) = (node.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || tells.send(node.handle(&Incoming { method: "POST".into(), path: "/app/main/keys".into(), query: String::new(), headers: Vec::new(), body: b"{}".to_vec() }).body));
+            String::from_utf8(told.recv_timeout(SOON).expect("whoever asks waits for what is made ready")).unwrap()
+        };
+        // (The largest comes first.)
+        for (n, one) in held.iter().enumerate() {
+            one.begins.recv_timeout(SOON).expect("what is new is made ready before it answers");
+            if n == 0 {
+                node.force(false, false);
+            }
+            assert_eq!((says().contains("older"), node.generation()), (true, 1));
+            one.goes_on.send(()).unwrap();
+        }
+        takes.join().unwrap().unwrap();
+        assert_eq!((says().contains("newer"), node.generation()), (true, 2));
     }
 
     /// An origin that answers everything with what is in the first of these, and writes down in the second what it was asked, and

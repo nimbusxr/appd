@@ -37,7 +37,7 @@ use appd_engine::{Copying, EpisodeView, Share, Snapshot};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// How deep components may call each other.
@@ -163,8 +163,6 @@ pub struct Exec {
     kept: Option<Arc<machine::Kept>>,
     /// Somebody was given an answer.
     answered: AtomicBool,
-    /// How many are being answered here right now.
-    asked: AtomicUsize,
     /// What is embedded here and this engine cannot run (a browser may lack what a component was built
     /// with), and why: it is as if that were not embedded here, and the rest goes on.
     pub unfit: Mutex<Vec<String>>,
@@ -331,7 +329,7 @@ impl Exec {
     #[allow(clippy::too_many_arguments)]
     pub fn new(app: &str, scopes: Option<Vec<String>>, held: Held, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool) -> Result<Exec, String> {
         let published = Published { snapshot, generation, grace: BTreeMap::new() };
-        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), asked: AtomicUsize::new(0), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
+        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
         let wanted: BTreeMap<(String, Share), String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
         for ((digest, may), name) in wanted {
             let Some(manifest) = exec.db.lock().manifest(&digest) else { continue };
@@ -343,14 +341,16 @@ impl Exec {
         Ok(exec)
     }
 
-    /// A component's code, ready to run: whoever asks first waits for it, and whoever asks meanwhile waits with them.
-    fn ready(&self, which: &(String, Share)) -> Option<&machine::Ready> {
+    /// A component's code, ready to run: whoever asks first waits for it, and whoever asks meanwhile waits with them. `ahead`: nobody
+    /// asked for it yet.
+    fn ready(&self, which: &(String, Share), ahead: bool) -> Option<&machine::Ready> {
         let part = self.parts.get(which)?;
         if part.ready.get().is_none() {
             // (Read before anybody waits: who waits here may be the one that has the database.)
             let wasm = self.db.lock().artifact(&which.0);
+            // (It hears of each who asks: of whoever needs what is compiled ahead just now, too.)
+            let made = wasm.ok_or_else(|| "its code is gone".to_string()).and_then(|wasm| machine::prepared(self.scopes.is_some(), &which.0, &wasm, which.1, self.kept.as_deref(), ahead));
             part.ready.get_or_init(|| {
-                let made = wasm.ok_or_else(|| "its code is gone".to_string()).and_then(|wasm| machine::prepared(self.scopes.is_some(), &which.0, &wasm, which.1, self.kept.as_deref()));
                 made.inspect_err(|e| {
                     os::say(&format!("{} cannot run here: {e}", part.name));
                     self.unfit.lock().unwrap().push(format!("{}: {e}", part.name));
@@ -360,25 +360,14 @@ impl Exec {
         part.ready.get().and_then(|ready| ready.as_ref().ok())
     }
     /// All that nobody asked for yet, one after the other: first what takes longest, so that whoever needs one of them all of a sudden
-    /// waits for little. Whoever is being answered here comes before all of it.
+    /// waits for little. All of it comes last: what somebody waits for goes first, at whichever node of this program.
     pub fn prepare(&self) {
         let mut all: Vec<_> = self.parts.iter().collect();
         all.sort_by_key(|(_, part)| std::cmp::Reverse(part.size));
         for (which, _) in all {
-            os::give_way(|| self.asked.load(Ordering::SeqCst) > 0);
-            self.ready(which);
+            os::give_way();
+            self.ready(which, true);
         }
-    }
-    /// Somebody is being answered here for as long as this is kept.
-    pub fn answers(&self) -> impl Drop + '_ {
-        struct Asked<'a>(&'a AtomicUsize);
-        impl Drop for Asked<'_> {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::SeqCst);
-            }
-        }
-        self.asked.fetch_add(1, Ordering::SeqCst);
-        Asked(&self.asked)
     }
     /// What nobody asked for is made ready beside everything else, and what was compiled is kept. `there`: the origin has just been
     /// heard, and answers whoever asks until then, so it begins at once: a device may be cut off at any moment. Without it, it begins once
@@ -417,7 +406,7 @@ impl Exec {
     }
     /// And does it run, now that it is asked for something?
     fn runs(&self, ep: &EpisodeView) -> bool {
-        self.placed(ep) && self.ready(&(ep.artifact.digest.clone(), ep.limits)).is_some()
+        self.placed(ep) && self.ready(&(ep.artifact.digest.clone(), ep.limits), false).is_some()
     }
     /// Where code is kept: of how many components it is ready, of how many of these an earlier start had kept it, and of how many the next one finds it kept.
     pub fn code(&self) -> Option<Value> {
@@ -626,7 +615,7 @@ impl Exec {
         if frame.depth > DEPTH {
             return Err("components called each other too deeply".into());
         }
-        let Some(module) = self.ready(&(ep.artifact.digest.clone(), ep.limits)).filter(|_| self.placed(ep)) else {
+        let Some(module) = self.ready(&(ep.artifact.digest.clone(), ep.limits), false).filter(|_| self.placed(ep)) else {
             return Err(format!("[503] offline: {} does not run on this node", ep.entry));
         };
         let text = request.to_string();
