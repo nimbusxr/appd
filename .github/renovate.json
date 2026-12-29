@@ -3,6 +3,7 @@
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits"],
   "schedule": ["before 6am on monday"],
   "packageRules": [
+    {"description": "These are this repository's own: what is built here goes by what lies here (sdk/publish/).", "matchPackageNames": ["us.nimbusxr.appd:**", "@nimbusxr/appd-**", "github.com/nimbusxr/appd/**"], "enabled": false},
     {"description": "Every minor, patch and digest update in one pull request a week.", "matchUpdateTypes": ["minor", "patch", "digest"], "groupName": "all non-major dependencies", "groupSlug": "all-non-major"},
     {"matchUpdateTypes": ["major"], "dependencyDashboardApproval": true},
     {"matchManagers": ["github-actions"], "matchUpdateTypes": ["major"], "groupName": "GitHub Actions (major)"},
