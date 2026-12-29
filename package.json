@@ -11,7 +11,7 @@
     "esbuild": "^0.28.2",
     "quicktype": "27.0.0",
     "typescript": "^7.0.2",
-    "workerd": "^1.20261223.1"
+    "workerd": "^1.20261225.1"
   },
   "workspaces": [
     "sdk/web",
