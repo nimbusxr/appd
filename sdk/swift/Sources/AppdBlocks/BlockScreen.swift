@@ -44,7 +44,11 @@ struct Room: Layout {
         return (frames, y + (last.map { $0[Edge.self] ? 0 : padding } ?? 0))
     }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
-        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? subviews.map { $0.sizeThatFits(.unspecified).width + ($0[Edge.self] ? 0 : 2 * padding) }.max() ?? 0
+        let width: CGFloat
+        if let given = proposal.width, given.isFinite { width = given } else {
+            let own = subviews.map { (view: LayoutSubview) -> CGFloat in view.sizeThatFits(.unspecified).width + (view[Edge.self] ? 0 : 2 * padding) }
+            width = own.max() ?? 0
+        }
         return CGSize(width: width, height: place(subviews, width).height)
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {

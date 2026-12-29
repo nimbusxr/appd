@@ -116,7 +116,7 @@ struct Arrange: Layout {
     private func natural(_ views: Subviews, _ whole: Whole) -> CGFloat {
         // (To what scrolls, so high says that it is only asked: see `whole`.)
         let asked = ProposedViewSize(width: nil, height: scrolls ? .infinity : nil), sight: CGFloat? = if case .sight(let sight) = whole { sight } else { nil }
-        let gaps = style.gap * Double(max(0, views.count - 1)), wide = { (view: LayoutSubview) in sight.flatMap { view[Spot.self]?.wide(in: $0) } ?? view.sizeThatFits(asked).width }
+        let gaps = style.gap * Double(max(0, views.count - 1)), wide = { (view: LayoutSubview) -> CGFloat in sight.flatMap { view[Spot.self]?.wide(in: $0) } ?? view.sizeThatFits(asked).width }
         switch rule {
         case .row: return views.reduce(gaps) { $0 + wide($1) }
         case .cells(let columns, _): return columns.shown.reduce(gaps) { $0 + columns.widths[$1] }
@@ -147,10 +147,14 @@ struct Arrange: Layout {
 
     private func row(_ views: Subviews, _ width: CGFloat, _ tall: CGFloat?, _ whole: Whole) -> Placed {
         let spots = views.map { $0[Spot.self] }, whole: CGFloat? = switch whole { case .room: width; case .sight(let sight): sight; case .nothing: nil }
-        var widths = zip(views, spots).map { view, spot in spot?.flex != nil ? spot!.across.lowerBound : whole.flatMap { spot?.wide(in: $0) } ?? view.sizeThatFits(.unspecified).width }
+        // (Its types are written out: the compiler of Xcode 26 does not find them in reasonable time.)
+        var widths: [CGFloat] = zip(views, spots).map { (view: LayoutSubview, spot: Spot?) -> CGFloat in
+            if let spot, spot.flex != nil { return spot.across.lowerBound }
+            return whole.flatMap { (room: CGFloat) -> CGFloat? in spot?.wide(in: room) } ?? view.sizeThatFits(.unspecified).width
+        }
         var lines: [Range<Int>] = [views.indices]
         if style.wraps {
-            var first = 0, used = 0.0
+            var first = 0, used: CGFloat = 0
             lines = []
             for (at, one) in widths.enumerated() {
                 if at > first, used + style.gap + one > width + 0.5 { lines.append(first..<at); (first, used) = (at, one) } else { used += (at > first ? style.gap : 0) + one }
@@ -276,7 +280,7 @@ struct Arrange: Layout {
         let one = max(0, (width - style.gap * Double(columns - 1)) / CGFloat(columns))
         var placed = Placed(size: CGSize(width: width, height: 0))
         for first in stride(from: 0, to: views.count, by: columns) {
-            let line = first..<min(first + columns, views.count), wide = { (at: Int) in views[at][Spot.self]?.wide(in: one) ?? one }
+            let line = first..<min(first + columns, views.count), wide = { (at: Int) -> CGFloat in views[at][Spot.self]?.wide(in: one) ?? one }
             let height = line.map { views[$0].sizeThatFits(ProposedViewSize(width: wide($0), height: nil)).height }.max() ?? 0
             if first > 0 { placed.size.height += style.gap }
             for at in line { placed.frames.append(CGRect(x: CGFloat(at - first) * (one + style.gap), y: placed.size.height, width: wide(at), height: height)) }
