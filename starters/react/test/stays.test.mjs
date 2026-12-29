@@ -8,7 +8,7 @@ let page, asked;
 /** A panel is so high, or has these rows in it, each 30 high. */
 const tallness = (has) => (Array.isArray(has) ? has.length * 30 : has), glass = (from, high) => ({ top: from - page.y, bottom: from - page.y + high });
 class HTMLElement { constructor(more) { Object.assign(this, { children: [], offsetTop: 0, offsetLeft: 0, offsetWidth: 0, offsetHeight: 0, offsetParent: null }, more); } }
-/** A row, which stays the same one as long as it is called so. */
+/** A row, which stays the same one as long as it is called so. One that is called a heading sticks under the head of the page. */
 const rows = new Map(), row = (name) => rows.get(name) ?? rows.set(name, ({ closest: () => page.at.get(name).panel, getBoundingClientRect: () => glass(page.at.get(name).from, page.at.get(name).high), get children() { return page.at.get(name).children; }, get isConnected() { return page.at.has(name); } })).get(name);
 const lays = (now) => {
   page = { wide: true, y: page?.y ?? 0, main: {}, side: {}, under: {}, ...now };
@@ -22,7 +22,7 @@ const lays = (now) => {
       const from = at + (own ? slot.offsetTop : 0), high = tallness(has), panel = new HTMLElement({ dataset: { key }, offsetTop: at, offsetHeight: high, offsetParent: own ? slot : body, getBoundingClientRect: () => glass(from, high) });
       if (Array.isArray(has)) {
         panel.children = [row(`all of ${key}`)]; page.at.set(`all of ${key}`, { panel, from, high, children: has.map(row) });
-        for (const [n, name] of has.entries()) page.at.set(name, { panel, from: from + n * 30, high: 30, children: [] });
+        for (const [n, name] of has.entries()) page.at.set(name, { panel, get from() { return name === "heading" ? Math.max(from + n * 30, this.its.y + 60) : from + n * 30; }, its: page, high: 30, children: [] });
       }
       page.has[id].panels.push(panel); at += high + 10;
     }
@@ -31,7 +31,7 @@ const lays = (now) => {
   page.long = 100 + both.offsetHeight + long(page.under); page.y = Math.min(page.y, Math.max(0, page.long - 600));
 };
 Object.assign(globalThis, {
-  HTMLElement, innerHeight: 600,
+  HTMLElement, getComputedStyle: (it) => ({ position: it === rows.get("heading") ? "sticky" : "static" }), innerHeight: 600,
   scrollTo: ({ top }) => { page.y = Math.min(top, page.long - 600); asked.to.push(top); },
   document: { documentElement: { style: {} }, getElementById: (id) => page.has[id].slot, querySelector: () => ({ getBoundingClientRect: () => ({ bottom: 60 }) }), querySelectorAll: (of) => { asked.looked++; return page.has[/^#(\w+)/.exec(of)?.[1]]?.panels ?? []; } },
 });
@@ -82,6 +82,11 @@ test("a row that comes at the top of a list together with a panel is made up for
   // Under what somebody reads one may come, and what they read may be gone.
   assert.deepEqual(again({ main: { late: 90, p0: 90, list: ["new", ...list, "last"], p1: 90, p2: 90 } }), []);
   assert.deepEqual(again({ main: { late: 90, p0: 90, list: [], p1: 90 } }), []);
+});
+test("a heading that sticks to the edge is not what somebody reads", () => {
+  const list = ["heading", ...Array.from({ length: 40 }, (_, i) => `r${i}`)], again = draws({ main: { p0: 90, list, p1: 90 } }); scrolls(800);
+  assert.deepEqual(again({ main: { late: 90, p0: 90, list, p1: 90 } }), [900]);
+  assert.deepEqual(again({ main: { late: 90, later: 90, p0: 90, list: ["heading", "new", ...list.slice(1)], p1: 90 } }), [1030]);
 });
 test("at its end a page that gets shorter goes back once, and not twice", () => {
   const again = draws({ main: some(30) }); scrolls(page.long - 600); const { p0, ...rest } = some(30), y = page.y;

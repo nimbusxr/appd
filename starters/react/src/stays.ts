@@ -33,9 +33,13 @@ function places(): Places {
   return { over: of("announce", "hero"), main: of("main"), side: of("side"), under: of("wide", "foot"), beside, tall: main.offsetHeight, both: both.offsetHeight };
 }
 
-/** What somebody reads in something that begins above what is in view: the first in it that begins further down than that, or goes on in view. */
+/** What somebody reads in something that begins above what is in view: the first in it that begins further down than that, or goes on in view. What sticks to
+ *  the edge, or lies over the page, is not it: that stays where it is on the glass, wherever the page goes. (A browser passes those over too.) */
 function read(of: Element, edge: number): Element | undefined {
-  for (const it of of.children) { const { top, bottom } = it.getBoundingClientRect(); if (top >= edge) return it; if (bottom > edge) return read(it, edge) ?? it; }
+  for (const it of of.children) {
+    const { top, bottom } = it.getBoundingClientRect();
+    if (bottom > edge && bottom > top && !/^(sticky|fixed)$/.test(getComputedStyle(it).position)) return top >= edge ? it : read(it, edge) ?? it;
+  }
   return undefined;
 }
 /** How far down it is in its panel. */
