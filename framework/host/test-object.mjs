@@ -7,7 +7,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import esbuild from "esbuild";
-import { core, nodeInside } from "../cli/build.mjs";
+import * as builds from "../cli/build.mjs";
+
+/** Each is built once for a file of tests, with the first thing that it loads. That belongs at its top and not into a test: behind somebody else's build in this
+ *  folder it can take a minute, and the whole process waits for it. */
+const once = (build) => { let made; return () => (made ??= build()); }, core = once(builds.core);
+export const nodeInside = once(builds.nodeInside);
 
 /** What a file of the host exports, or several together, with the core in it. `as`: what the test makes of its text first. */
 export async function load(file, as) {

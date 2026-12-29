@@ -6,11 +6,10 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, test } from "node:test";
-import { nodeInside } from "../cli/build.mjs";
 import { start } from "../edge/src/inside/module.ts";
-import { load, stored } from "./test-object.mjs";
+import { load, nodeInside, stored } from "./test-object.mjs";
 
-const module = new WebAssembly.Module(await nodeInside()), encode = (it) => new TextEncoder().encode(JSON.stringify(it)), none = new Uint8Array(0);
+const { default: server, EdgeNode } = await load("server.ts"), module = new WebAssembly.Module(await nodeInside()), encode = (it) => new TextEncoder().encode(JSON.stringify(it)), none = new Uint8Array(0);
 const real = performance.now.bind(performance);
 afterEach(() => { performance.now = real; });
 /** So much later, for the module as well. */
@@ -155,7 +154,7 @@ test("an origin that is slower than anybody waits is caught up with beside every
 });
 
 test("whoever asks a server whose node says nothing is told to ask again, and where there is no store the node is waited for", async () => {
-  const { default: server } = await load("server.ts"), never = () => new Promise(() => {}), after = (ms, it) => new Promise((on) => setTimeout(on, ms, it));
+  const never = () => new Promise(() => {}), after = (ms, it) => new Promise((on) => setTimeout(on, ms, it));
   const asks = async (node, READY) => {
     const said = await server.fetch(new Request("http://127.0.0.1:8790/library/main/loans", { headers: { host: "127.0.0.1:8790" } }), { READY, NODES: { idFromName: (name) => name, get: () => node } });
     return [said.status, said.headers.get("retry-after"), await said.json()];
@@ -167,7 +166,7 @@ test("whoever asks a server whose node says nothing is told to ask again, and wh
 
 test("how long an answer may take counts from when workerd lets the question go, whatever is written until then", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-  const { EdgeNode } = await load("server.ts"), at = origin(), left = [];
+  const at = origin(), left = [];
   /** Whatever can go on without time going by has done so. */
   const calm = async () => { for (let i = 0; i < 5; i++) await idle(); };
   // The one gate that a durable object has: what is to leave waits for all that was written before (that is workerd's: io/io-gate.c++), and only
@@ -206,7 +205,7 @@ test("how long an answer may take counts from when workerd lets the question go,
 });
 
 test("a server that is told to leave has nothing of its node's under way a moment later, however late the origin is, and who waits is told to ask again", async (t) => {
-  const { EdgeNode } = await load("server.ts"), at = origin(), within = (ms, it) => Promise.race([it, new Promise((_, no) => setTimeout(no, ms, new Error(`not within ${ms} ms`)))]);
+  const at = origin(), within = (ms, it) => Promise.race([it, new Promise((_, no) => setTimeout(no, ms, new Error(`not within ${ms} ms`)))]);
   let stays = true, looked = 0, open = 0;
   t.after(() => { stays = false; });
   const OUTSIDE = { fetch: async (url, { signal, body = none } = {}) => {
