@@ -49,13 +49,23 @@ runs:
         node framework/cli/image.mjs --built
         node framework/cli/image.mjs --built --tag appd:next --version 2
         framework/cli/appd keygen .appd/operator.json | sed -n 's/.*"key": "\(.*\)".*/APPD_OPERATORS=operator=\1/p' > acceptance/cloud/.env
+    # (What the phone itself says, which axx does not keep: it is among what is kept of a part that fails.)
+    - if: startsWith(inputs.part, 'android') || startsWith(inputs.part, 'flutter') || startsWith(inputs.part, 'react-native')
+      name: the phone's own log (in the background)
+      shell: bash
+      working-directory: acceptance
+      run: |
+        mkdir -p .axx/mobile
+        (while sleep 1; do adb -s emulator-5554 wait-for-device logcat -v time '*:I'; done > .axx/mobile/android.log 2> /dev/null) &
     - name: axx run
       shell: bash
       working-directory: acceptance
       env:
         PART: ${{ inputs.part }}
       run: |
-        profile=github workers=4 paths=() tags="not @cloud and not @ios and not @android and not @flutter and not @react-native"
+        profile=github workers=4 paths=() but=() tags="not @cloud and not @ios and not @android and not @flutter and not @react-native"
+        # What android.yml made before, the phone and the apps on it, axx has not to make.
+        made=(--set=services.{android-phone,android-app,plain-android-app,flutter-android-app,flutter-ios-app,react-native-android-app,react-native-ios-app}.enabled=false)
         case "$PART" in
           compilers*) tags+=" and @compilers" ;;
           alone*) tags+=" and not @compilers and @isolated" ;;
@@ -63,9 +73,13 @@ runs:
           others*) tags+=" and not @compilers and not @isolated and not @waits" ;;
           server*) profile=github,github-server tags+=" and not @compilers and not @device" paths=(features/appd/{offline,embeds,follows,after,limits} features/examples/{omnichannel/offline,distribution}) ;;
           cloud*) profile=cloud,github-cloud tags=@cloud workers=1 ;;
+          # (One phone on each machine: two take all of its four processors, and are slower together than one after the other.)
+          android*) tags="@android and not @flutter and not @react-native" workers=1 but=("${made[@]}") ;;
+          flutter*) tags="@android and @flutter" workers=1 but=("${made[@]}") ;;
+          react-native*) tags="@android and @react-native" workers=1 but=("${made[@]}") ;;
           *) echo "no scenarios are called $PART" >&2; exit 1 ;;
         esac
-        axx run --profile "$profile" --tags "$tags" "${paths[@]}" --shard "${PART#* }" --workers "$workers" --format progress --format junit:build/axx/junit.xml --format messages:build/axx/messages.ndjson
+        axx run --profile "$profile" --tags "$tags" "${paths[@]}" "${but[@]}" --shard "${PART#* }" --workers "$workers" --format progress --format junit:build/axx/junit.xml --format messages:build/axx/messages.ndjson
     - if: always()
       id: named
       shell: bash
@@ -81,6 +95,7 @@ runs:
           acceptance/build/axx/
           acceptance/.axx/logs/services.log
           acceptance/.axx/web/traces/
+          acceptance/.axx/mobile/
         include-hidden-files: true
         if-no-files-found: ignore
         retention-days: 7

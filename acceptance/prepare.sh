@@ -6,8 +6,11 @@ cd "$(dirname "$0")"
 # The apps for the scenarios on phones are built by services of axx.yaml, which a run starts for the scenarios that need
 # them. An old one is gone by then, so that none is ever used in the place of a new one. But a run starts nothing where
 # services are running already (`axx up` keeps them, or another run has them), and what it needs is not said
-# here: then all of it is made now, and so it is where axx does not say what is running.
-if [ "$(axx env --json | mise exec -- node -p 'try { const { ok, data } = JSON.parse(require("fs").readFileSync(0)); ok && !data.services.length && !data.up?.length } catch { false }')" = true ]; then
+# here: then all of it is made now, and so it is where axx does not say what is running. APPS_ARE_BUILT is for whoever built them for this very
+# run, and starts none of these services (.github/workflows/android.yml).
+if [ "${APPS_ARE_BUILT:-}" = true ]; then
+  :
+elif [ "$(axx env --json | mise exec -- node -p 'try { const { ok, data } = JSON.parse(require("fs").readFileSync(0)); ok && !data.services.length && !data.up?.length } catch { false }')" = true ]; then
   rm -rf ../examples/omnichannel/ios/build/Hartwell.app test-ios/build/Plain.app test-ios/build/Starter.app \
     ../examples/omnichannel/android/build/outputs/apk/debug/hartwell-debug.apk test-android/build/outputs/apk/debug/starter-debug.apk \
     test-flutter/build/app/outputs/flutter-apk/app-debug.apk test-flutter/build/ios/iphonesimulator/Runner.app \

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the edge host as the library that an app on a phone carries, and puts it into a folder: `build.sh ios <folder>` for the iPhone simulator of
-# this Mac, `build.sh iphone <folder>` for a real one, `build.sh android <folder>` for 64-bit ARM, which is what phones have, and an emulator on a Mac;
+# this Mac, `build.sh iphone <folder>` for a real one, `build.sh android <folder>` for 64-bit ARM, which is what phones have, and an emulator on a Mac,
+# or with ANDROID_ABI=x86_64 for an emulator on a machine with such a processor (`rustup target add x86_64-linux-android`);
 # `build.sh xcframework <folder>` for iPhones and for the simulators of a Mac with Apple's processor in one, as others are given it (sdk/publish/).
 # It needs what mise installs, and Xcode or the Android SDK with its NDK.
 set -eu
@@ -28,11 +29,13 @@ xcframework)
   rm -rf "$to/AppdEdge.xcframework"
   xcrun xcodebuild -create-xcframework "$@" -output "$to/AppdEdge.xcframework" ;;
 android)
-  clang=aarch64-linux-android30-clang sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+  abi="${ANDROID_ABI:-arm64-v8a}"
+  case "$abi" in arm64-v8a) cpu=aarch64 ;; x86_64) cpu=x86_64 ;; *) echo "ANDROID_ABI is arm64-v8a or x86_64" >&2; exit 1 ;; esac
+  clang=$cpu-linux-android30-clang sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
   # The newest NDK that has it: a machine often has several.
   tools="$(dirname "$(ls "$sdk"/ndk/*/toolchains/llvm/prebuilt/*/bin/$clang | sort -V | tail -1)")"
-  CC_aarch64_linux_android="$tools/$clang" AR_aarch64_linux_android="$tools/llvm-ar" CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$tools/$clang" \
-    mise exec -- cargo rustc --release --quiet -p appd-edge --lib --crate-type cdylib --target aarch64-linux-android
-  put target/aarch64-linux-android/release/libappd_edge.so "$to/arm64-v8a/libappd_edge.so" ;;
+  env "CC_${cpu}_linux_android=$tools/$clang" "AR_${cpu}_linux_android=$tools/llvm-ar" "CARGO_TARGET_$(echo $cpu | tr a-z A-Z)_LINUX_ANDROID_LINKER=$tools/$clang" \
+    mise exec -- cargo rustc --release --quiet -p appd-edge --lib --crate-type cdylib --target $cpu-linux-android
+  put target/$cpu-linux-android/release/libappd_edge.so "$to/$abi/libappd_edge.so" ;;
 *) echo "build.sh ios | iphone | xcframework | android <folder>" >&2; exit 1 ;;
 esac

@@ -38,6 +38,7 @@ jobs:
       apple: ${{ steps.needed.outputs.apple }}
       acceptance: ${{ steps.needed.outputs.acceptance }}
       server: ${{ steps.needed.outputs.server }}
+      android: ${{ steps.needed.outputs.android }}
       ios: ${{ steps.needed.outputs.ios }}
     steps:
       # A pull request is checked out as if it were merged: it differs from its first parent by what it changes.
@@ -177,10 +178,25 @@ jobs:
   # The scenarios that need no phone, split over many machines, with a cloud where one needs it.
   acceptance:
     needs: changes
-    if: needs.changes.outputs.acceptance == 'true'
+    if: needs.changes.outputs.acceptance == 'true' || needs.changes.outputs.android == 'true'
     uses: ./.github/workflows/acceptance.yml
     with:
+      phoneless: ${{ needs.changes.outputs.acceptance == 'true' }}
       server: ${{ needs.changes.outputs.server == 'true' }}
+
+  # The scenarios on Android phones, with what the first jobs of `acceptance` build. They take longest, and nothing waits for them but `android-ok`.
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    uses: ./.github/workflows/android.yml
+  android-ok:
+    if: always()
+    needs: [changes, android]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: all scenarios on Android phones passed
+        run: |
+          [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == "false" ]]
 
   # The scenarios on iPhones run on the project's own Mac, and mac-mini.yml says what it lets in. It is told of what went into main, and of a pull request
   # from a branch of this repository. There is one such machine, so nothing here waits for it: the status mac-mini on the commit says how it went.

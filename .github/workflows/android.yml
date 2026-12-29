@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: Apache-2.0
+# The scenarios on Android phones. Each machine makes a phone of its own (.github/actions/android), and beside that builds the apps that are opened on it.
+# What else it needs the first jobs of acceptance.yml build in the same run. It begins with them, and wants that only once its phone and its apps are there.
+# These machines take longest, so nothing waits for them: the check `android-ok` says how it went.
+name: android
+
+on:
+  # From ci.yml, which knows whether a change needs it.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  # Each job says which tools it needs. The others are not fetched because something is run with mise.
+  MISE_EXEC_AUTO_INSTALL: "false"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+  # What a run on main leaves for the next ones.
+  KEEP: ${{ github.ref == 'refs/heads/main' }}
+
+jobs:
+  phone:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: android 1/3, for: android, keep: true }
+          - { part: android 2/3, for: android }
+          - { part: android 3/3, for: android }
+          - { part: flutter 1/1, for: flutter, keep: true }
+          - { part: react-native 1/1, for: react-native, keep: true }
+    env:
+      FLUTTER: "3.38.1"
+      # Said to acceptance/prepare.sh, which takes away what an earlier run built.
+      APPS_ARE_BUILT: "true"
+      # What is ours in the edge host for phones is built each time, and optimized as little as the programs are here.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      # What the makers of the apps' tools are asked for only once.
+      MORE: |
+        ~/.npm
+        ~/.gradle/wrapper
+        ~/.pub-cache
+        ${{ matrix.for == 'flutter' && '~/flutter' || '' }}
+      # (Of React Native what was fetched, and not what Gradle unpacks from it: that is as much again.)
+      GRADLE: ${{ matrix.for == 'react-native' && '~/.gradle/caches/modules-2' || '~/.gradle/caches' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node go java gradle zig"
+          cache_save: false
+      - uses: ./.github/actions/rust
+        with:
+          target: x86_64-linux-android
+      - id: built
+        uses: ./.github/actions/built
+        with:
+          for: ${{ matrix.for }}
+          gradle: ${{ env.GRADLE }}
+          more: ${{ env.MORE }}
+      - if: matrix.for == 'flutter'
+        name: Flutter, from its makers
+        run: |
+          [ -d ~/flutter ] || git clone --quiet --depth 1 --branch "$FLUTTER" https://github.com/flutter/flutter.git ~/flutter
+          echo ~/flutter/bin >> "$GITHUB_PATH"
+      # (React Native is built with an older one.)
+      - if: matrix.for == 'react-native'
+        run: mise install java@temurin-17
+      # (Last in rank on this machine, or the phone beside it would not calm down.)
+      - name: the apps
+        env:
+          FOR: ${{ matrix.for }}
+        run: |
+          build() { chrt --idle 0 sh "$@"; }
+          case "$FOR" in
+            android) build examples/omnichannel/android/build.sh; build acceptance/test-android/build.sh ;;
+            flutter) build acceptance/test-flutter/build.sh android ;;
+            react-native) build examples/library/react-native/build.sh android ;;
+          esac
+      - name: the phone is there
+        run: tail -n +1 --pid="$(cat "$RUNNER_TEMP/phone.pid")" -f "$RUNNER_TEMP/phone.log"; exit "$(cat "$RUNNER_TEMP/phone.ended")"
+      - name: what acceptance.yml builds is there
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          first() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name | test("(^|/ )(appd|components .*|edge|axx)$")) | "\(.name): \(.conclusion // "not yet")"'
+          }
+          was=""
+          while true; do
+            now="$(first)" || now=""
+            [ "$now" = "$was" ] || printf '%s\n\n' "$now"
+            was="$now"
+            ! grep -vE '(success|not yet)$' <<< "$now" | grep . || { echo "What this job tries was not built." >&2; exit 1; }
+            [ -z "$now" ] || grep -q 'not yet$' <<< "$now" || break
+            sleep 5
+          done
+      - uses: ./.github/actions/scenarios
+        with:
+          part: ${{ matrix.part }}
+      - if: env.KEEP == 'true' && matrix.keep && steps.built.outputs.hit != 'true'
+        uses: ./.github/actions/built
+        with:
+          for: ${{ matrix.for }}
+          gradle: ${{ env.GRADLE }}
+          more: ${{ env.MORE }}
+          mode: save

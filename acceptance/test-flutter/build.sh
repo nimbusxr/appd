@@ -22,7 +22,7 @@ cp -R "phones/$at" .
 [ "$at" = ios ] || sed -i.was 's/minSdk = flutter.minSdkVersion/minSdk = 30/' android/app/build.gradle.kts
 f pub get --offline > /dev/null 2>&1 || f pub get > /dev/null
 case "$at" in
-android) f build apk --debug --no-pub --target-platform android-arm64 ;;
+android) f build apk --debug --no-pub --target-platform "$([ "${ANDROID_ABI:-}" = x86_64 ] && echo android-x64 || echo android-arm64)" ;;
 ios) f build ios --simulator --debug --no-pub ;;
 esac
 echo "built acceptance/test-flutter/$made"

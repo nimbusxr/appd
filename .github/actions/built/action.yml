@@ -14,6 +14,9 @@ inputs:
   ours:
     description: true for a job that builds much of what is ours. Say it with `save` too
     default: "false"
+  gradle:
+    description: What of Gradle's to keep, one path on each line, where it is not all of it. Say it with `save` too
+    default: ~/.gradle/caches
   more:
     description: Further paths to keep, one on each line. Say them with `save` too
     default: ""
@@ -37,7 +40,7 @@ runs:
           ~/.cargo/registry
           ~/.cache/go-build
           ~/go/pkg/mod
-          ~/.gradle/caches
+          ${{ inputs.gradle }}
           target
           ${{ inputs.ours == 'true' && 'dist' || '' }}
           ${{ inputs.more }}
@@ -69,7 +72,7 @@ runs:
           ~/.cargo/registry
           ~/.cache/go-build
           ~/go/pkg/mod
-          ~/.gradle/caches
+          ${{ inputs.gradle }}
           target
           ${{ inputs.ours == 'true' && 'dist' || '' }}
           ${{ inputs.more }}

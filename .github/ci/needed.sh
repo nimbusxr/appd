@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Which jobs of ci.yml a change needs, by the files it changes, one on each line of stdin. It says rust, web, apple, acceptance and server
 # (the scenarios once more, against an edge server), each true or false, and download: whether release.yml has to build and try what somebody
-# downloads, and the image; and ios: whether the project's Mac tries the apps on iPhones (mac-mini.yml). What is always run is not said here.
-# A file that no line below knows needs them all.
+# downloads, and the image; android: whether the scenarios on Android phones run; and ios: whether the project's Mac tries the apps on iPhones
+# (mac-mini.yml). What is always run is not said here. A file that no line below knows needs them all.
 #   git diff --name-only HEAD^1 HEAD | .github/ci/needed.sh
 #   .github/ci/needed.sh all | none
 set -euo pipefail
 
-rust=false web=false apple=false acceptance=false server=false download=false ios=false
+rust=false web=false apple=false acceptance=false server=false download=false android=false ios=false
 every() { rust=true web=true apple=true; }
 case "${1:-}" in
-  all) every; acceptance=true; server=true; download=true; ios=true ;;
+  all) every; acceptance=true; server=true; download=true; android=true; ios=true ;;
   none) ;;
   *)
     while IFS= read -r file; do
@@ -36,15 +36,15 @@ case "${1:-}" in
         # What release-please goes by: release.yml tries that each time.
         .github/release-please/* | release-please-config.json | .release-please-manifest.json) ;;
         .github/workflows/release.yml) download=true ;;
-        .github/workflows/* | .github/ISSUE_TEMPLATE/* | .github/*.svg | .github/*.jpg) ;;
+        .github/workflows/* | .github/actions/android/* | .github/ISSUE_TEMPLATE/* | .github/*.svg | .github/*.jpg) ;;
         *) download=true ;;
       esac
       case "$file" in
-        # What is in none of the scenarios that acceptance.yml runs: the website, the videos, the phones, and what only other workflows go by.
+        # What is in none of the scenarios that need no phone: the website, the videos, the phones, and what only other workflows go by.
         "" | *.md | docs/* | LICENSE | NOTICE | lefthook.yml | .gitignore) ;;
         sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/* | starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/*) ;;
         acceptance/demos/* | acceptance/test-ios/* | acceptance/test-android/* | acceptance/test-flutter/* | */ios/* | */android/* | */flutter/* | examples/library/react-native/*) ;;
-        .github/actions/apple-signing/*) ;;
+        acceptance/android-phone.sh | .github/actions/apple-signing/*) ;;
         .github/actions/* | .github/workflows/acceptance.yml | .github/workflows/ci.yml) acceptance=true server=true ;;
         .github/* | release-please-config.json | .release-please-manifest.json) ;;
         *)
@@ -70,7 +70,17 @@ case "${1:-}" in
         acceptance/axx.yaml | acceptance/prepare.sh | acceptance/helper.mjs | acceptance/as-a-node.mjs | .github/workflows/mac-mini.yml) ios=true ;;
         acceptance/features/*) ! grep -qs "@ios" "$file" || ios=true ;;
       esac
+      case "$file" in
+        # The same for Android, and what makes a phone there. (Nor does a file that no line knows need these: they take longest.)
+        *.md | */ios/* | */test/*) ;;
+        framework/engine/* | framework/core/* | framework/edge/* | Cargo.lock | Cargo.toml | mise.toml) android=true ;;
+        sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/web/src/* | starters/compose/* | starters/flutter/* | starters/react-native/*) android=true ;;
+        examples/omnichannel/android/* | examples/library/react-native/* | acceptance/test-android/* | acceptance/test-flutter/*) android=true ;;
+        acceptance/axx.yaml | acceptance/axx.github.yaml | acceptance/prepare.sh | acceptance/helper.mjs | acceptance/as-a-node.mjs | acceptance/android-phone.sh) android=true ;;
+        .github/actions/android/* | .github/actions/built/* | .github/actions/rust/* | .github/actions/scenarios/* | .github/workflows/android.yml) android=true ;;
+        acceptance/features/*) ! grep -qs "@android" "$file" || android=true ;;
+      esac
     done
     ;;
 esac
-printf 'rust=%s\nweb=%s\napple=%s\nacceptance=%s\nserver=%s\ndownload=%s\nios=%s\n' $rust $web $apple $acceptance $server $download $ios
+printf 'rust=%s\nweb=%s\napple=%s\nacceptance=%s\nserver=%s\ndownload=%s\nandroid=%s\nios=%s\n' $rust $web $apple $acceptance $server $download $android $ios

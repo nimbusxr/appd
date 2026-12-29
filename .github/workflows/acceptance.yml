@@ -8,6 +8,10 @@ on:
   # From ci.yml, which knows whether a change needs it.
   workflow_call:
     inputs:
+      phoneless:
+        description: Whether the change can have to do with these scenarios. If not, only what they need is built, for those on phones (android.yml).
+        type: boolean
+        required: true
       server:
         description: Whether the change can have to do with edge servers. Then what they are asked for is asked of one as well.
         type: boolean
@@ -153,6 +157,7 @@ jobs:
 
   # What is in the servers' image besides the hosts: the followers, what confines workerd, and our workerd, which workerd.yml built.
   servers:
+    if: inputs.phoneless
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -251,6 +256,7 @@ jobs:
   # Every scenario that one instance of appd is enough for, each in one of these parts. The part that takes longest decides how long all of this
   # takes: so what waits for a minute itself begins at once, and what has to be alone waits for no others.
   scenarios:
+    if: inputs.phoneless
     needs: [appd, components, edge, axx]
     name: ${{ matrix.part }}
     runs-on: ubuntu-26.04
@@ -291,7 +297,7 @@ jobs:
 
   # What nodes and devices do, once more: with an edge server in the place of the edge host.
   server:
-    if: inputs.server
+    if: inputs.phoneless && inputs.server
     needs: [appd, components, edge, axx]
     name: server ${{ matrix.shard }}/4
     runs-on: ubuntu-26.04
@@ -310,6 +316,7 @@ jobs:
 
   # And those that take a region, a zone, a server or a building's line away: each on a machine of its own, with a cloud on it (acceptance/cloud/).
   cloud:
+    if: inputs.phoneless
     needs: [appd, components, edge, servers, axx]
     name: cloud ${{ matrix.shard }}/38
     runs-on: ubuntu-26.04

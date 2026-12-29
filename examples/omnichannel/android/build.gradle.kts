@@ -15,7 +15,7 @@ android {
         versionCode = 1
         versionName = "1.0"
         // What appd's device host is built for (build.sh).
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += System.getenv("ANDROID_ABI") ?: "arm64-v8a" }
     }
     buildFeatures { compose = true }
     buildTypes { release { isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }

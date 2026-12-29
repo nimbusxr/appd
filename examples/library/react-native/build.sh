@@ -15,7 +15,7 @@ sh ../../../sdk/react-native/node/build.sh "$at"
 case "$at" in
 android)
   export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-  mise exec java@temurin-17 -- gradle --quiet --console=plain -p android :app:assembleDebug ;;
+  mise exec java@temurin-17 -- gradle --quiet --console=plain -p android "-PreactNativeArchitectures=${ANDROID_ABI:-arm64-v8a}" :app:assembleDebug ;;
 ios)
   NODE_BINARY="$(mise exec -- node -p process.execPath)"; export NODE_BINARY
   # (Which packages the app has, and what the native views in them are told, it is told again when that was changed, or when nobody waited for the end.)

@@ -3,12 +3,18 @@ name: rust
 description: >-
   Rust as mise.toml has it, for this machine and for components, and without what formats and checks code or builds for phones: that is a
   third of the time it takes. A runner of GitHub's has one that is some weeks old.
+inputs:
+  target:
+    description: What is built for besides
+    default: wasm32-unknown-unknown
 runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
       run: |
         rustup toolchain uninstall stable > /dev/null 2>&1 || true
-        rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown --no-self-update
+        rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown --target "$TARGET" --no-self-update
         rustup default stable
         rustc -V

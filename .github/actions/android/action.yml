@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+name: android
+description: >-
+  What a machine needs that builds apps for Android and makes a phone of its own for them (acceptance/android-phone.sh). The phone is made
+  in the background, while everything else is fetched and built, and is waited for after that (android.yml). It has the machine's kind of processor, so the apps and the edge host in
+  them are built for that one here: what is published is for 64-bit ARM only (sdk/publish/pack.mjs).
+runs:
+  using: composite
+  steps:
+    - name: the phone (in the background)
+      shell: bash
+      run: |
+        # (It is quick only where it may use the processor itself.)
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+        sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+        mkdir -p ~/.android/avd
+        printf 'ANDROID_ABI=x86_64\nANDROID_AVD_HOME=%s\n' ~/.android/avd >> "$GITHUB_ENV"
+        echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+        make() {
+          set -e +o pipefail
+          sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends libpulse0
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator "system-images;android-36;google_apis;x86_64" > /dev/null
+          ANDROID_AVD_HOME=~/.android/avd sh acceptance/android-phone.sh
+        }
+        { (make) > "$RUNNER_TEMP/phone.log" 2>&1; echo $? > "$RUNNER_TEMP/phone.ended"; } &
+        echo $! > "$RUNNER_TEMP/phone.pid"
+    # The machine has several NDKs, and none of the apps names one of them: Gradle would fetch another.
+    - name: the NDK that is here
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle/init.d
+        echo "allprojects { plugins.withId('com.android.base') { androidComponents { finalizeDsl { it.ndkVersion = '$(basename "$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)")' } } } }" > ~/.gradle/init.d/ndk.gradle

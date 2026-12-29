@@ -28,7 +28,11 @@ const fresh = (dir) => { rmSync(dir, { recursive: true, force: true }); mkdirSyn
 /** With what a link in it leads to, and without what only we need. */
 const copy = (from, to, not = /(?!)/) => cpSync(from, to, { recursive: true, dereference: true, filter: (path) => !not.test(path.slice(from.length)) });
 const needs = (path, how) => { if (!existsSync(path)) { console.error(`pack: ${path} is not there: ${how}`); process.exit(1); } return path; };
-const host = (what) => needs(join(edge, { ios: "AppdEdge.xcframework", android: "arm64-v8a" }[what]), `sh framework/edge/phone/build.sh ${what === "ios" ? "xcframework" : what} ${edge}`);
+const host = (what) => {
+  const at = needs(join(edge, { ios: "AppdEdge.xcframework", android: "arm64-v8a" }[what]), `sh framework/edge/phone/build.sh ${what === "ios" ? "xcframework" : what} ${edge}`);
+  if (what === "android" && readFileSync(join(at, "libappd_edge.so")).readUInt16LE(18) !== 183) { console.error(`pack: ${at} is for another processor than 64-bit ARM`); process.exit(1); }
+  return at;
+};
 
 /** In the order in which they need each other. */
 const NPM = ["sdk/web", "starters/web", "starters/react", "sdk/react-native", "sdk/react-native/node", "sdk/react-native/camera", "sdk/react-native/map", "sdk/react-native/scene", "starters/react-native"];
@@ -101,7 +105,7 @@ function pub() {
 }
 
 function maven() {
-  host("android"); copy(join(edge, "arm64-v8a"), join(ROOT, "sdk/android/node/native/arm64-v8a"));
+  copy(host("android"), join(fresh(join(ROOT, "sdk/android/node/native")), "arm64-v8a"));
   for (const group of ["sdk", "starters"]) fresh(join(out, group, "maven"));
   const gradle = (at) => run("gradle", ["--console=plain", "--quiet", "--init-script", join(import.meta.dirname, "maven.init.gradle"), `-Pappd.into=${out}`, `-Pappd.sdk=${versions.sdk}`, `-Pappd.starters=${versions.starters}`, ...(process.env.GRADLE_OFFLINE ? ["--offline"] : []), "publish"], { cwd: join(ROOT, at) });
   gradle("sdk/kotlin"); gradle("sdk/publish/android");
@@ -117,5 +121,17 @@ function swift() {
   writeFileSync(join(to, "Package.swift"), read(join(import.meta.dirname, "swift/Package.swift")).replace("URL", `${REPOSITORY}/releases/download/sdk-v${versions.sdk}/${basename(zip)}`).replace("CHECKSUM", createHash("sha256").update(readFileSync(zip)).digest("hex")));
 }
 
+/** An app carries what its packages have for each kind of processor, and phones have 64-bit ARM: what the edge host is built for besides, for an emulator (ANDROID_ABI), is in none. */
+function oneProcessor() {
+  const list = (command, args) => execFileSync(command, args, { encoding: "utf8", maxBuffer: 2 ** 28 }).split("\n");
+  const all = ["sdk", "starters"].filter((it) => existsSync(join(out, it))).flatMap((group) => readdirSync(join(out, group), { recursive: true }).flatMap((it) => {
+    const file = join(out, group, it);
+    return (it.endsWith(".tgz") ? list("tar", ["-tzf", file]) : it.endsWith(".aar") ? list("unzip", ["-Z1", file]) : [it]).filter((name) => name.endsWith(".so")).map((name) => [it, name]);
+  }));
+  const others = all.filter(([, name]) => !name.includes("arm64-v8a/"));
+  if (others.length) { console.error(`pack: for another processor than 64-bit ARM: ${others.map((it) => it.join(": ")).join(", ")}`); process.exit(1); }
+}
+
 mkdirSync(out, { recursive: true });
 for (const [what, does] of Object.entries({ npm, pub, maven, swift })) if (wanted(what)) { does(); console.log(`${what}: ${out}`); }
+oneProcessor();

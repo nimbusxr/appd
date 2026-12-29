@@ -32,8 +32,8 @@ which starts in a moment: enough for a feature, not for all of them. (On a Mac i
 the disk with every save, and does nothing else meanwhile: composing 16 stores at once takes it 20 seconds.) The
 scenarios tagged `@cloud` take regions and zones away, and run only with the profile.
 
-GitHub runs all that need no phone, for every pull request and every push to main (`.github/workflows/acceptance.yml`). A few machines build what a run
-needs, side by side, and each of some sixty others takes that as it is and runs its share. So nothing is built on those (`axx.github.yaml`), and what is
+GitHub runs all that need no iPhone, for every pull request and every push to main (`.github/workflows/acceptance.yml`, and `android.yml` beside it). A few machines build what a run
+needs, side by side, and each of some sixty others takes that as it is and runs its share. So nothing is built on those (`axx.github.yaml`) but the apps for phones, and what is
 waited for longest decides how long all of it takes. For that the scenarios are in kinds, by their tags:
 
 | | Which | Why |
@@ -44,9 +44,10 @@ waited for longest decides how long all of it takes. For that the scenarios are 
 | `cloud` | `@cloud`: they take a region, a zone, a server or a building's line away | Each has a machine and a cloud to itself, which stands after half a minute (`axx.github-cloud.yaml`, over `axx.cloud.yaml`) |
 | `others` | All the rest | |
 | `server` | What nodes and devices do (`features/appd/offline`, `embeds`, `follows`, `after` and `limits`, and of the examples what is done with no connection), once more | An edge server is in the place of the edge host there (`axx.github-server.yaml`). Only for a change that can have to do with it (`.github/ci/needed.sh`) |
+| `android`, `flutter`, `react-native` | `@android`, and of these the ones that are tagged `@flutter` and `@react-native` on machines of their own | Each has one phone, which it makes itself (`.github/actions/android`), and builds the apps that its scenarios open meanwhile. Two phones take all that such a machine has, and are slower together than one after the other. Only for a change to what these apps are made of. They take longest, and nothing waits for them (`.github/workflows/android.yml`): the check `android-ok` says how it went |
 
 Within a kind axx gives every machine the same number of them (`axx run --shard 3/16`). Of a part that fails GitHub keeps for a week what axx reported, what
-the services logged and what the browsers did. Those that need a phone run on our own machines only: the ones on iPhones also on a
+the services logged, what the browsers did, and what the phone said and showed. Those that need an iPhone run on our own machines only: also on a
 Mac of the project's (`.github/workflows/mac-mini.yml`), whenever what these apps are made of changed on main or in a pull request from a branch of this repository, and
 for any other branch when somebody asks for it (`gh workflow run mac-mini.yml -f branch=<name>`). The status `mac-mini` on the commit says how it went. Not there: the app with
 Flutter, and two that need what that Mac has not: `@duo` a phone that folds, which came with Xcode 27.1, and `@ios-18` the simulators of iOS 18.1.
