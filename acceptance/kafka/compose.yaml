@@ -41,6 +41,8 @@ services:
       KAFKA_ADVERTISED_LISTENERS: INSIDE://broker-1:9092,DIRECT://kafka.localhost:19292,SLOW://kafka.localhost:19301,TORN://kafka.localhost:19302,HANGS://kafka.localhost:19303,GONE://kafka.localhost:19304,BACK://kafka.localhost:19305,HALF://kafka.localhost:19306,SEEN://kafka.localhost:19307,SCREENGONE://kafka.localhost:19308,SCREENAWAY://kafka.localhost:19309,SCREENHALF://kafka.localhost:19310
   broker-2:
     <<: *broker
+    # Not at the same time: a broker makes up the id of its folder from the clock, and one that has the same as another is turned away for good.
+    depends_on: { broker-1: { condition: service_healthy } }
     ports: ["127.0.0.1:19293:19293"]
     environment:
       <<: *environment
