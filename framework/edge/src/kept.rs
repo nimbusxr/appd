@@ -20,13 +20,14 @@ pub struct Kept {
     key: [u8; 32],
     /// Who writes here does it one after the other.
     writes: Mutex<()>,
-    /// How many compositions this node had since its start.
+    /// How many compositions this node had since its start, and how many of these when it was removed: nothing is kept for those any more.
     had: AtomicU64,
+    gone: AtomicU64,
 }
 
 impl Kept {
     pub fn new(folder: PathBuf, key: &Key) -> Kept {
-        Kept { folder, key: key.derive(b"appd compiled"), writes: Mutex::default(), had: AtomicU64::new(0) }
+        Kept { folder, key: key.derive(b"appd compiled"), writes: Mutex::default(), had: AtomicU64::new(0), gone: AtomicU64::new(0) }
     }
     /// (The origin says what a digest is: it is nothing to make a path of.)
     fn file(&self, digest: &str) -> PathBuf {
@@ -40,9 +41,16 @@ impl Kept {
         is_mac(&self.key, &[digest.as_bytes(), compiler, &code], &said).then_some(code)
     }
 
-    /// Where it cannot be written (a full disk), it is not kept. Is it?
-    pub fn keep(&self, digest: &str, compiler: &[u8], mut code: Vec<u8>) -> bool {
+    pub fn has(&self, digest: &str) -> bool {
+        self.file(digest).exists()
+    }
+
+    /// Where it cannot be written (a full disk), it is not kept. Is it? `number`: of the composition for which it was compiled.
+    pub fn keep(&self, number: u64, digest: &str, compiler: &[u8], mut code: Vec<u8>) -> bool {
         let _one = self.writes.lock().unwrap();
+        if number <= self.gone.load(SeqCst) {
+            return false;
+        }
         let said = mac(&self.key, &[digest.as_bytes(), compiler, &code]);
         code.extend(said);
         let (file, part) = (self.file(digest), self.folder.join("part"));
@@ -63,7 +71,15 @@ impl Kept {
         if self.had.load(SeqCst) != number {
             return;
         }
-        let wanted: Vec<PathBuf> = digests.map(|digest| self.file(digest)).collect();
+        self.leave(&digests.map(|digest| self.file(digest)).collect::<Vec<_>>());
+    }
+    /// The operator removed this node. All of it goes, and what is still being compiled for what it had does not come after it.
+    pub fn nothing(&self) {
+        let _one = self.writes.lock().unwrap();
+        self.gone.store(self.had.load(SeqCst), SeqCst);
+        self.leave(&[]);
+    }
+    fn leave(&self, wanted: &[PathBuf]) {
         for file in fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|entry| entry.path()) {
             if !wanted.contains(&file) {
                 let _ = fs::remove_file(file);
@@ -81,7 +97,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("appd-kept-{}", crate::sign::uuid()));
         let (mine, other) = (Kept::new(folder.clone(), &Key::from_seed([1; 32])), Kept::new(folder.clone(), &Key::from_seed([2; 32])));
         assert_eq!(mine.code("a", b"one"), None);
-        assert!(mine.keep("a", b"one", b"code".to_vec()));
+        assert!(mine.keep(1, "a", b"one", b"code".to_vec()));
         assert_eq!(mine.code("a", b"one").as_deref(), Some(&b"code"[..]));
         // Another version of the compiler, another phone's key, the code of another component.
         assert_eq!(mine.code("a", b"two"), None);
@@ -98,7 +114,7 @@ mod tests {
             fs::write(mine.file("a"), &whole[..at]).unwrap();
             assert_eq!(mine.code("a", b"one"), None);
         }
-        mine.keep("a", b"one", b"anew".to_vec());
+        mine.keep(1, "a", b"one", b"anew".to_vec());
         assert_eq!(mine.code("a", b"one").as_deref(), Some(&b"anew"[..]));
         let (older, newer) = (mine.next(), mine.next());
         mine.only(older, [].into_iter());
@@ -110,7 +126,7 @@ mod tests {
         fs::remove_dir(&folder).unwrap();
         // A folder that cannot be: nothing is kept, and nothing is said.
         let nowhere = Kept::new("/dev/null/kept".into(), &Key::from_seed([1; 32]));
-        assert!(!nowhere.keep("a", b"one", b"code".to_vec()));
+        assert!(!nowhere.keep(1, "a", b"one", b"code".to_vec()));
         assert_eq!(nowhere.code("a", b"one"), None);
     }
 }

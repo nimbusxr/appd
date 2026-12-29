@@ -45,6 +45,9 @@ impl Kept {
     pub fn only<'a>(&self, _: u64, _: impl Iterator<Item = &'a str>) {
         match *self {}
     }
+    pub fn nothing(&self) {
+        match *self {}
+    }
 }
 pub fn kept(_: &str, _: &str, _: &crate::sign::Key) -> Option<Arc<Kept>> {
     None
@@ -52,7 +55,7 @@ pub fn kept(_: &str, _: &str, _: &crate::sign::Key) -> Option<Arc<Kept>> {
 pub fn is_kept(_: &Ready) -> (bool, bool) {
     (false, false)
 }
-pub fn keep(_: bool, _: &str, _: &Ready, kept: &Kept) {
+pub fn keep(_: bool, _: u64, _: &str, _: &Ready, kept: &Kept) {
     match *kept {}
 }
 

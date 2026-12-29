@@ -425,6 +425,9 @@ impl Node {
         let reachable = !alone;
         // (Only beside a key that is no file here: kept.rs.)
         let kept = config.caches.as_deref().filter(|_| config.key.is_some()).and_then(|caches| machine::kept(caches, name, &key));
+        if let Some(kept) = kept.as_ref().filter(|_| removed) {
+            kept.nothing();
+        }
         let node = Arc::new(Node {
             name: name.to_string(), config, db: Arc::new(Held::new(db)), key, kept, exec: RwLock::new(None), forced_down: AtomicBool::new(false), reachable: AtomicBool::new(reachable), instead: Mutex::new(None),
             dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
@@ -474,7 +477,7 @@ impl Node {
             *self.problem.lock().unwrap() = Some(format!("this device was removed, and what it had could not all be deleted: {e}"));
         }
         if let Some(kept) = &self.kept {
-            kept.only(kept.next(), std::iter::empty());
+            kept.nothing();
         }
         drop(db);
         self.tell();
@@ -3177,6 +3180,41 @@ mod tests {
         // (What was begun for either of them still writes there.)
         second.goes_on.send(()).unwrap();
         os::until_nothing_goes_on_beside();
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The operator removes a device while a component is still being compiled there. Nothing of the application stays, and nothing comes
+    /// after it once that is over. Enrolled anew, it keeps again what it is given.
+    #[test]
+    fn what_is_still_being_compiled_when_a_device_is_removed_is_not_left_there() {
+        let folder = std::env::temp_dir().join(format!("appd-removed-{}", sign::uuid()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (ours, all, (at, (out, _))) = (sign::new_key(), [("keys", saying("removed", 0)), ("loans", saying("removed", 9_000))], hands());
+        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false }, Some(folder.to_str().unwrap())).unwrap();
+        let (node, kept) = (open(), || std::fs::read_dir(folder.join("caches/a")).map_or(0, |all| all.count()));
+        // (The largest comes first, and is kept when the second begins.)
+        let second = machine::held(&sign::digest(&manifest("keys"), &all[0].1));
+        let given = |generation: u64| *out.lock().unwrap() = bundle_of(&ours, generation, &all.iter().map(|(name, code)| (*name, code.as_slice())).collect::<Vec<_>>());
+        given(1);
+        node.bundle().unwrap();
+        second.begins.recv().unwrap();
+        assert_eq!(kept(), 1);
+        let word = json!({ "app": "app", "node": node.key(), "at": now_ms() }).to_string();
+        node.told_removed(&Answered { status: 403, headers: Vec::new(), body: json!({ "gone": { "payload": word, "key": ours.public(), "signature": ours.sign(&sign::gone_message(&word)) } }).to_string().into_bytes() });
+        assert!(node.shut().is_some_and(|refused| refused.status == 403) && kept() == 0);
+        second.goes_on.send(()).unwrap();
+        os::until_nothing_goes_on_beside();
+        assert_eq!(kept(), 0);
+        // Nor where its program ended while it let go.
+        drop(node);
+        std::fs::write(folder.join("caches/a/left"), "code").unwrap();
+        let node = open();
+        assert!(node.shut().is_some() && kept() == 0);
+
+        given(2);
+        node.bundle().unwrap();
+        os::until_nothing_goes_on_beside();
+        assert_eq!((node.shut().is_none(), kept()), (true, 2));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -370,7 +370,7 @@ impl Exec {
         for (which, _) in all {
             os::give_way();
             if let (Some(ready), Some(kept)) = (self.ready(which, true), &self.kept) {
-                machine::keep(self.scopes.is_some(), &which.0, ready, kept);
+                machine::keep(self.scopes.is_some(), self.number, &which.0, ready, kept);
             }
         }
     }

@@ -207,13 +207,14 @@ pub fn kept(caches: &str, node: &str, key: &crate::sign::Key) -> Option<Arc<Kept
 pub fn is_kept(ready: &Ready) -> (bool, bool) {
     (ready.again, ready.kept.load(Relaxed))
 }
-/// Keep what was compiled for the next start, unless that was done.
-pub fn keep(enrolled: bool, digest: &str, ready: &Ready, kept: &Kept) {
-    if ready.kept.load(Relaxed) {
+/// Keep what was compiled for the composition with this number for the next start, unless that was done.
+pub fn keep(enrolled: bool, number: u64, digest: &str, ready: &Ready, kept: &Kept) {
+    // (What this program compiled may be kept by another of its nodes, or have gone since with what this one had.)
+    if ready.kept.load(Relaxed) && kept.has(digest) {
         return;
     }
     if let (Ok(machine), Ok(code)) = (machine(enrolled), ready.code.module().serialize()) {
-        ready.kept.store(kept.keep(digest, &machine.name, code), Relaxed);
+        ready.kept.store(kept.keep(number, digest, &machine.name, code), Relaxed);
     }
 }
 
@@ -338,7 +339,7 @@ mod tests {
         };
         let first = start();
         assert_eq!(is_kept(&first), (false, false));
-        keep(true, "empty", &first, &kept);
+        keep(true, 1, "empty", &first, &kept);
         assert_eq!(is_kept(&first), (false, true));
         assert_eq!(is_kept(&start()), (true, true));
         let file = std::fs::read_dir(caches.join("a")).unwrap().next().unwrap().unwrap().path();
