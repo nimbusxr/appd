@@ -3,8 +3,10 @@
 For an app that shows the screens which the components of an [appd](https://appd.nimbusxr.us) application make.
 
 ```swift
-.package(url: "https://github.com/nimbusxr/appd-swift", from: "0.1.0")
+.package(url: "https://github.com/nimbusxr/appd-swift", .upToNextMinor(from: "0.1.0"))
 ```
+
+It takes Xcode 26.2 or newer, but not 27.0, and is for iOS 17 and later. An app that is built with Xcode 26 makes nothing special of a phone that folds.
 
 A whole app for one application, and the only line it needs, is in `AppdUI`:
 

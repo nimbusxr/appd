@@ -21,6 +21,8 @@ struct Room: Equatable {
 
     init(_ proxy: GeometryProxy) {
         width = proxy.size.width
+        // (Xcode 26 knows no phone that folds: an app that is built with it has none of this.)
+        #if compiler(>=6.4)
         guard #available(iOS 27.1, *) else { return }
         // One side kept and not the other is the strip. A phone on its side keeps both, for its
         // corners and its camera.
@@ -31,6 +33,7 @@ struct Room: Equatable {
         if let bend = proxy.reservedRegions(kind: .division).first(where: { $0.isActive && $0.frame.height > $0.frame.width }) {
             fold = Fold(from: bend.frame.minX, to: bend.frame.maxX)
         }
+        #endif
     }
 
     /// The columns that `count` cards are in, each at least so wide, and how wide the
@@ -107,8 +110,10 @@ struct Strip: View {
 
             override func didMoveToWindow() {
                 super.didMoveToWindow()
+                #if compiler(>=6.4)
                 guard #available(iOS 27.1, *), guide == nil else { return }
                 guide = layoutGuide(for: .bar(onEdge: NSDirectionalRectEdge.trailing, extent: 48))
+                #endif
             }
 
             override func layoutSubviews() {

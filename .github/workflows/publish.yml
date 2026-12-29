@@ -72,10 +72,13 @@ jobs:
     strategy:
       matrix:
         include:
-          - { on: macos-latest, for: xcframework }
+          # (With the oldest Xcode that takes the Swift package: an app that is built with a newer one can link it as well.)
+          - { on: macos-26, for: xcframework, xcode: /Applications/Xcode_26.2.app }
           - { on: ubuntu-26.04, for: android }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: ${{ matrix.xcode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -135,8 +138,17 @@ jobs:
 
   swift:
     needs: packages
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        # The oldest Xcode that takes it, as the package's README and the website's tutorial say, and the newest that GitHub has with its iPhones. Each
+        # by its path: what a machine takes by itself changes from one week to the next.
+        include:
+          - { on: macos-26, xcode: /Applications/Xcode_26.2.app }
+          - { on: xcode-27, xcode: /Applications/Xcode_27.2.app }
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: ${{ matrix.xcode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
