@@ -3,7 +3,7 @@
 // framework/core/src/{sign,present}.rs; this says the same a second time, so that a change to either shows.
 import { createCipheriv, createHash, createPublicKey, diffieHellman, encapsulate, generateKeyPairSync, hkdfSync } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateRawSync, deflateSync, inflateRawSync } from "node:zlib";
@@ -121,16 +121,37 @@ export function simctl({ set, udid }, what, ...words) {
   try { return execFileSync("xcrun", ["simctl", ...set, what, ...(udid ? [udid] : []), ...words], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
 }
 
-/** What the phones that run on this machine have on their screens for a camera to read: the text of each code. */
+/** What the phones that run on this machine have on their screens for a camera to read: the text of each code. An iPhone's is read with what macOS has
+ *  for it, an Android phone's with the library that our apps there read codes with, which is here wherever one of them was built. */
 export function heldUp() {
-  const at = mkdtempSync(join(tmpdir(), "appd-held-up-")), run = (program, args, more = {}) => { try { return execFileSync(program, args, { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 26, ...more }); } catch { return Buffer.from(""); } };
+  const at = mkdtempSync(join(tmpdir(), "appd-held-up-")), run = (program, args, more = {}) => { try { return execFileSync(program, args, { stdio: ["pipe", "pipe", "ignore"], maxBuffer: 1 << 26, ...more }); } catch { return Buffer.from(""); } };
+  const lines = (said) => String(said).split("\n").filter(Boolean);
   try {
     const adb = join(process.env.ANDROID_HOME ?? join(homedir(), "Library/Android/sdk"), "platform-tools/adb");
-    const phones = simulators().map((phone) => [phone.udid, (file) => simctl(phone, "io", "screenshot", file)]);
-    for (const [, serial] of String(run(adb, ["devices"])).matchAll(/^(emulator-\d+)\tdevice$/gm)) phones.push([serial, (file) => writeFileSync(file, run(adb, ["-s", serial, "exec-out", "screencap", "-p"]))]);
-    return phones.flatMap(([name, shows]) => { const file = join(at, `${name}.png`); shows(file); return String(run("osascript", ["-l", "JavaScript", "-e", READS, file])).split("\n").filter(Boolean); });
+    const androids = [...String(run(adb, ["devices"])).matchAll(/^(emulator-\d+)\tdevice$/gm)].map(([, serial]) => serial);
+    const [zxing] = globSync(join(process.env.GRADLE_USER_HOME ?? join(homedir(), ".gradle"), "caches/modules-2/files-2.1/com.google.zxing/core/*/*/core-*.jar"));
+    if (androids.length && !zxing) throw new Error("what reads an Android phone's screen is not here: it comes with the first build of an app for Android");
+    writeFileSync(join(at, "Reads.java"), ZXING);
+    return [
+      ...simulators().flatMap((phone) => { const file = join(at, `${phone.udid}.png`); simctl(phone, "io", "screenshot", file); return lines(run("osascript", ["-l", "JavaScript", "-e", READS, file])); }),
+      ...androids.flatMap((serial) => lines(run("java", ["-cp", zxing, join(at, "Reads.java")], { input: run(adb, ["-s", serial, "exec-out", "screencap"]) }))),
+    ];
   } finally { rmSync(at, { recursive: true }); }
 }
+// (`screencap` says how wide and how high the picture is, and what else it is, and then each point's red, green, blue and how clear it is.)
+const ZXING = `import com.google.zxing.*; import com.google.zxing.common.*; import com.google.zxing.multi.qrcode.*;
+class Reads {
+  public static void main(String[] args) throws Exception {
+    var in = java.nio.ByteBuffer.wrap(System.in.readAllBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    int wide = in.getInt(), high = in.getInt();
+    var points = new int[wide * high];
+    in.position(in.limit() - points.length * 4);
+    for (int i = 0; i < points.length; i++) { int all = in.getInt(); points[i] = (all & 255) << 16 | all & 0xff00 | all >> 16 & 255; }
+    try {
+      for (var one : new QRCodeMultiReader().decodeMultiple(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(wide, high, points))), java.util.Map.of(DecodeHintType.TRY_HARDER, true))) System.out.println(one.getText());
+    } catch (NotFoundException nothing) {}
+  }
+}`;
 const READS = `ObjC.import("AppKit"); ObjC.import("CoreImage");
 function run([file]) {
   const image = $.CIImage.imageWithContentsOfURL($.NSURL.fileURLWithPath(file)); if (image.isNil()) return "";
