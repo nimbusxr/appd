@@ -7,6 +7,7 @@ Feature: An app in React Native shows what components draw
     Given the appd service with the following properties:
       | url | ${sys:operator.url} |
 
+  @android
   Scenario: An app in React Native shows a screen on Android, and what became of a press
     Given a PUT request to /_admin/apps/react-droid/composition
     And a request payload using an application/json empty content template
@@ -24,6 +25,7 @@ Feature: An app in React Native shows what components draw
     When the "Yes" button is tapped in the library app
     Then the library app shows "The paper is gone"
 
+  @ios
   Scenario: An app in React Native shows a screen on the iPhone, and what became of a press
     Given a PUT request to /_admin/apps/react-phone/composition
     And a request payload using an application/json empty content template
@@ -40,6 +42,7 @@ Feature: An app in React Native shows what components draw
     When the "Yes" button is tapped in the library app
     Then the library app shows "The paper is gone"
 
+  @android
   Scenario: What somebody does in an app in React Native with no connection is done on the phone, and kept
     Given a PUT request to /_admin/apps/react-off/composition
     And a request payload using an application/json empty content template
@@ -66,6 +69,7 @@ Feature: An app in React Native shows what components draw
     Then the library app shows "The paper is gone"
     And the library app shows "Offline. 1 change will be sent when you are back."
 
+  @android
   Scenario: A link opens a screen in an app in React Native that is open on Android
     Given a PUT request to /_admin/apps/react-droid-link/composition
     And a request payload using an application/json empty content template
@@ -82,6 +86,7 @@ Feature: An app in React Native shows what components draw
     When the library app is opened with the "appd-library://open?as=released&at=http://localhost:8787/react-droid-link/main/desk/question" link
     Then the "Throw it away" button is shown in the library app
 
+  @ios
   Scenario: A link opens a screen in an app in React Native that is open on the iPhone
     Given a PUT request to /_admin/apps/react-phone-link/composition
     And a request payload using an application/json empty content template
@@ -97,6 +102,7 @@ Feature: An app in React Native shows what components draw
     When the library app is opened with the "appd-library://open?as=released&at=${sys:host.url}/react-phone-link/main/desk/question" link
     Then the "Throw it away" button is shown in the library app
 
+  @android
   Scenario: Somebody who comes back to an app in React Native that Android had ended is where they were, and not where the first link led
     Given a PUT request to /_admin/apps/react-ended/composition
     And a request payload using an application/json empty content template
@@ -121,6 +127,7 @@ Feature: An app in React Native shows what components draw
     When the library app is brought back
     Then the "Throw it away" button is shown in the library app
 
+  @android
   Scenario: What the camera of an Android phone reads in an app in React Native reaches the component that asked for it
     Given a PUT request to /_admin/apps/react-sees/composition
     And a request payload using an application/json empty content template
@@ -138,6 +145,7 @@ Feature: An app in React Native shows what components draw
     Then within 20s the library app shows "The camera read 9780141439587"
     And the library app shows "Hold it here"
 
+  @ios
   Scenario: What the camera of an iPhone reads in an app in React Native reaches the component that asked for it
     Given a PUT request to /_admin/apps/react-looks/composition
     And a request payload using an application/json empty content template
@@ -154,6 +162,7 @@ Feature: An app in React Native shows what components draw
     Then within 20s the library app shows "The camera read 9780141439587"
     And the library app shows "Hold it here"
 
+  @android
   Scenario: Somebody takes a thing in three dimensions in an app in React Native on Android
     Given a PUT request to /_admin/apps/react-solid/composition
     And a request payload using an application/json empty content template
@@ -173,6 +182,7 @@ Feature: An app in React Native shows what components draw
     And the library app shows "Over the left one"
     And the library app shows "Without that piece"
 
+  @ios
   Scenario: Somebody takes a thing in three dimensions in an app in React Native on the iPhone
     Given a PUT request to /_admin/apps/react-solids/composition
     And a request payload using an application/json empty content template

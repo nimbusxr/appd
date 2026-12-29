@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: Apache-2.0
+# The scenarios on iPhones (`@ios`), which need a Mac and Docker together: a Mac of GitHub's has no Docker. They run on the project's Mac mini, a
+# runner of our own in the group mac-mini, which of this repository lets in only this file, as it is on main.
+#
+# This repository is public, and no stranger's code ever runs on that machine:
+# - The jobs are main's, whatever a branch changes. Only who may write here can start this file, and only on main.
+# - What is run is main, a branch of this repository, or a pull request from one. `which` asks GitHub about it, on a machine of GitHub's, and goes by the
+#   commit that GitHub names. Nobody hands in a commit: those of forks can be fetched from this repository too. A bot's is not run before it is on main.
+# - On the Mac mini a job has a token that reads, no secret and no environment.
+name: mac-mini
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: A branch of this repository. Without one, and without a pull request, it is main.
+        type: string
+      pr:
+        description: The number of a pull request from a branch of this repository.
+        type: string
+
+permissions:
+  contents: read
+
+# There is one such machine, and axx's runs wait for it too: a newer run of the same branch ends the older one.
+concurrency:
+  group: mac-mini-${{ inputs.pr || inputs.branch || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  which:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write # it runs
+    outputs:
+      sha: ${{ steps.which.outputs.sha }}
+    steps:
+      - id: which
+        env:
+          PR: ${{ inputs.pr }}
+          BRANCH: ${{ inputs.branch }}
+          REPO: ${{ github.repository }}
+          MAIN: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          no() { echo "::error::$1 is not run here: only main, a branch of this repository, and an open pull request from one, and nothing that a bot wrote." >&2; exit 1; }
+          if [ -n "$PR" ]; then
+            [[ "$PR" =~ ^[1-9][0-9]*$ ]] || no "This pull request"
+            pull=$(gh api "repos/$REPO/pulls/$PR")
+            jq -e --arg repo "$REPO" '.state == "open" and .head.repo.full_name == $repo and .user.type == "User"' <<< "$pull" > /dev/null || no "Pull request $PR"
+            sha=$(jq -r .head.sha <<< "$pull")
+          elif [ -n "$BRANCH" ]; then
+            ref=$(gh api "repos/$REPO/git/ref/heads/$(jq -rn --arg it "$BRANCH" '$it | split("/") | map(@uri) | join("/")')") || no "This branch"
+            sha=$(jq -r --arg it "refs/heads/$BRANCH" 'select(.ref == $it and .object.type == "commit") | .object.sha' <<< "$ref")
+          else
+            sha=$MAIN
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || no "This branch"
+          if [ "$sha" != "$MAIN" ]; then
+            gh api "repos/$REPO/compare/$MAIN...$sha" --jq '.commits[] | .author.type, .committer.type' > "$RUNNER_TEMP/by"
+            ! grep -qx Bot "$RUNNER_TEMP/by" || no "This branch"
+          fi
+          echo "sha=$sha" | tee -a "$GITHUB_OUTPUT"
+      - env:
+          SHA: ${{ steps.which.outputs.sha }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$REPO/statuses/$SHA" -f state=pending -f context=mac-mini -f description="The scenarios on iPhones run" -f target_url="$RUN" > /dev/null
+
+  # As they run on anybody's Mac (acceptance/README.md). What was built stays on the machine, in the checkout, and what the tools fetch stays beside it.
+  ios:
+    needs: which
+    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    timeout-minutes: 60
+    env:
+      MISE_EXEC_AUTO_INSTALL: "false"
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.which.outputs.sha }}
+          persist-credentials: false
+          clean: false
+      - name: what is on this machine
+        run: |
+          # (What git ignores is what was built. With less than 30 GB left it is all built anew.)
+          git clean -ffdq
+          [ "$(df -g . | awk 'NR == 2 { print $4 }')" -ge 30 ] || git clean -ffdxq
+          kept=$(dirname "$GITHUB_WORKSPACE")/kept
+          mkdir -p "$kept"
+          printf '%s\n' "CARGO_HOME=$kept/cargo" "RUSTUP_HOME=$kept/rustup" "GRADLE_USER_HOME=$kept/gradle" "GOMODCACHE=$kept/go/mod" "GOCACHE=$kept/go/build" "npm_config_cache=$kept/npm" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node rust go java gradle zig"
+          cache: false
+      - id: axx
+        run: |
+          echo "version=$(sed -n 's/^axx: //p' acceptance/axx.yaml)" >> "$GITHUB_OUTPUT"
+      - uses: nimbusxr/setup-axx@cfc1e87f950e75986c4909a8501c4bf332081ef9 # v0.1.1
+        with:
+          version: ${{ steps.axx.outputs.version }}
+      # (All that axx would build when the run starts: in a checkout with nothing in it that takes longer than a service may.)
+      - name: appd and the components
+        run: |
+          npm ci --no-audit --no-fund
+          mise run build
+          mise exec -- cargo build --release --quiet -p appd-edge
+      # (Not the app with Flutter: that has to be installed, and here is only what mise keeps in its own folder. And one app in React Native is for Android.)
+      - name: axx run
+        working-directory: acceptance
+        run: |
+          rm -rf .axx/logs .axx/mobile build/axx
+          echo $$ > "$RUNNER_TEMP/axx.pid"
+          exec axx run --tags "@ios and not @flutter" --workers 3 --set packs.mobile-ios.devices=3 --set packs.mobile-ios.keep=false \
+            --set services.react-native-android-app.enabled=false --set packs.mobile-core.traces=failed --set packs.mobile-core.videos=failed \
+            --format progress --format junit:build/axx/junit.xml --format messages:build/axx/messages.ndjson
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: scenarios-ios
+          path: |
+            acceptance/build/axx/
+            acceptance/.axx/logs/services.log
+            acceptance/.axx/mobile/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      # axx takes away what it started. Where the run was ended halfway it may not have come to that.
+      - if: always()
+        name: nothing of it is left
+        run: |
+          left=0
+          docker compose -f acceptance/compose.yaml down --volumes --remove-orphans --timeout 1 || left=1
+          for pid in $(lsof -nP -tiTCP:8780-8812 -sTCP:LISTEN); do
+            case "$(lsof -a -p "$pid" -d cwd -Fn | sed -n 's/^n//p')/" in "$GITHUB_WORKSPACE"/*) kill "$pid" || true ;; esac
+          done
+          [ -s "$RUNNER_TEMP/axx.pid" ] || exit $left
+          # (Its simulators have its number in their names. Those it makes them from stay: they are axx's, for all its runs.)
+          phones=~/Library/Caches/axx/mobile/simulators
+          [ -d "$phones" ] || exit $left
+          xcrun simctl --set "$phones" list devices --json | jq -r --arg its "axx-$(cat "$RUNNER_TEMP/axx.pid")-" '.devices[][] | select(.name | startswith($its)) | .udid' | while read -r phone; do
+            xcrun simctl --set "$phones" shutdown "$phone" || true
+            xcrun simctl --set "$phones" delete "$phone"
+          done
+          exit $left
+
+  # (On a machine of GitHub's: on the Mac mini no job has a token that writes.)
+  told:
+    needs: [which, ios]
+    if: always() && needs.which.outputs.sha != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          RESULT: ${{ needs.ios.result }}
+          SHA: ${{ needs.which.outputs.sha }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RESULT" in success) state=success said=passed ;; cancelled) state=error said="were ended halfway" ;; *) state=failure said=failed ;; esac
+          gh api "repos/$REPO/statuses/$SHA" -f state="$state" -f context=mac-mini -f description="The scenarios on iPhones $said" -f target_url="$RUN" > /dev/null

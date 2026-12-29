@@ -7,6 +7,7 @@ Feature: A Flutter app shows what components draw
     Given the appd service with the following properties:
       | url | ${sys:operator.url} |
 
+  @android
   Scenario: An app that is nothing but the starter in Flutter shows a screen on Android, its pieces and what became of a press
     Given a PUT request to /_admin/apps/flutter-droid/composition
     And a request payload using an application/json empty content template
@@ -25,6 +26,7 @@ Feature: A Flutter app shows what components draw
     And the desk app shows "You took the left box"
     And the desk app shows "Without that piece"
 
+  @ios
   Scenario: An app that is nothing but the starter in Flutter shows a screen on the iPhone, its pieces and what became of a press
     Given a PUT request to /_admin/apps/flutter-phone/composition
     And a request payload using an application/json empty content template
@@ -42,6 +44,7 @@ Feature: A Flutter app shows what components draw
     And the desk app shows "You took the left box"
     And the desk app shows "Without that piece"
 
+  @android
   Scenario: What the camera of an Android phone reads in a Flutter app reaches the component that asked for it
     Given a PUT request to /_admin/apps/flutter-droid-scan/composition
     And a request payload using an application/json empty content template
@@ -59,6 +62,7 @@ Feature: A Flutter app shows what components draw
     Then within 20s the desk app shows "The camera read 9780141439587"
     And the desk app shows "Hold it here"
 
+  @ios
   Scenario: What the camera of an iPhone reads in a Flutter app reaches the component that asked for it
     Given a PUT request to /_admin/apps/flutter-phone-scan/composition
     And a request payload using an application/json empty content template
@@ -75,6 +79,7 @@ Feature: A Flutter app shows what components draw
     Then within 20s the desk app shows "The camera read 9780141439587"
     And the desk app shows "Hold it here"
 
+  @android
   Scenario: What somebody does in a Flutter app with no connection is done on the phone, and kept
     Given a PUT request to /_admin/apps/flutter-off/composition
     And a request payload using an application/json empty content template
@@ -101,6 +106,7 @@ Feature: A Flutter app shows what components draw
     Then the desk app shows "The paper is gone"
     And the desk app shows "Offline. 1 change will be sent when you are back."
 
+  @android
   Scenario: A link opens a screen in a Flutter app that is open on Android, and the way back leads to where somebody was
     Given a PUT request to /_admin/apps/flutter-droid-link/composition
     And a request payload using an application/json empty content template
@@ -120,6 +126,7 @@ Feature: A Flutter app shows what components draw
     Then the "The left box" button is shown in the desk app
     And the desk app does not show "Throw it away"
 
+  @ios
   Scenario: A link opens a screen in a Flutter app that is open on the iPhone, and the way back leads to where somebody was
     Given a PUT request to /_admin/apps/flutter-phone-link/composition
     And a request payload using an application/json empty content template
@@ -138,6 +145,7 @@ Feature: A Flutter app shows what components draw
     Then the "The left box" button is shown in the desk app
     And the desk app does not show "Throw it away"
 
+  @android
   Scenario: Somebody who comes back to a Flutter app that Android had ended is where they were, and not where the first link led
     Given a PUT request to /_admin/apps/flutter-ended/composition
     And a request payload using an application/json empty content template

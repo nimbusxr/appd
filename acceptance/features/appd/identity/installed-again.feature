@@ -10,7 +10,7 @@ Feature: Whoever installs a deleted app again is not signed in as whoever had it
       | dir     | ..                                      |
       | timeout | 3m                                      |
 
-  @flutter
+  @flutter @ios
   Scenario: Nobody is signed in to an app made with Flutter that was deleted and installed again
     Given a PUT request to /_admin/apps/again-flutter/composition
     And a request payload using an application/json empty content template
@@ -35,7 +35,7 @@ Feature: Whoever installs a deleted app again is not signed in as whoever had it
     Then the desk app shows "This is the locker of visitor"
     And the desk app does not show "This is the locker of ada"
 
-  @react-native
+  @react-native @ios
   Scenario: Nobody is signed in to an app made with React Native that was deleted and installed again
     Given a PUT request to /_admin/apps/again-react/composition
     And a request payload using an application/json empty content template

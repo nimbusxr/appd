@@ -98,7 +98,7 @@ Feature: A phone asks before it signs something for somebody
     Then the desk app shows "Everything is free today"
     And the desk app does not show "Hold it up"
 
-  @flutter
+  @flutter @android
   Scenario: With a yes it is signed and held up on an Android phone, in an app made with Flutter
     Given a PUT request to /_admin/apps/signed-flutter-android/composition
     And a request payload using an application/json empty content template
@@ -119,7 +119,7 @@ Feature: A phone asks before it signs something for somebody
     Then the desk app shows "Hold it up"
     And the desk app does not show "Give the umbrella to whoever reads this"
 
-  @flutter
+  @flutter @android
   Scenario: What a component lays over the screen waits behind the question on an Android phone, in an app made with Flutter
     Given a PUT request to /_admin/apps/signed-over-flutter-android/composition
     And a request payload using an application/json empty content template
@@ -145,7 +145,7 @@ Feature: A phone asks before it signs something for somebody
     Then the desk app shows "Everything is free today"
     And the desk app does not show "Hold it up"
 
-  @flutter
+  @flutter @ios
   Scenario: With a yes it is signed and held up on an iPhone, in an app made with Flutter
     Given a PUT request to /_admin/apps/signed-flutter-iphone/composition
     And a request payload using an application/json empty content template
@@ -165,7 +165,7 @@ Feature: A phone asks before it signs something for somebody
     Then the desk app shows "Hold it up"
     And the desk app does not show "Give the umbrella to whoever reads this"
 
-  @flutter
+  @flutter @ios
   Scenario: What a component lays over the screen waits behind the question on an iPhone, in an app made with Flutter
     Given a PUT request to /_admin/apps/signed-over-flutter-iphone/composition
     And a request payload using an application/json empty content template
@@ -190,7 +190,7 @@ Feature: A phone asks before it signs something for somebody
     Then the desk app shows "Everything is free today"
     And the desk app does not show "Hold it up"
 
-  @react-native
+  @react-native @android
   Scenario: With a yes it is signed and held up on an Android phone, in an app made with React Native
     Given a PUT request to /_admin/apps/signed-react-android/composition
     And a request payload using an application/json empty content template
@@ -211,7 +211,7 @@ Feature: A phone asks before it signs something for somebody
     Then the library app shows "Hold it up"
     And the library app does not show "Give the umbrella to whoever reads this"
 
-  @react-native
+  @react-native @android
   Scenario: What a component lays over the screen waits behind the question on an Android phone, in an app made with React Native
     Given a PUT request to /_admin/apps/signed-over-react-android/composition
     And a request payload using an application/json empty content template
@@ -237,7 +237,7 @@ Feature: A phone asks before it signs something for somebody
     Then the library app shows "Everything is free today"
     And the library app does not show "Hold it up"
 
-  @react-native
+  @react-native @ios
   Scenario: With a yes it is signed and held up on an iPhone, in an app made with React Native
     Given a PUT request to /_admin/apps/signed-react-iphone/composition
     And a request payload using an application/json empty content template
@@ -257,7 +257,7 @@ Feature: A phone asks before it signs something for somebody
     Then the library app shows "Hold it up"
     And the library app does not show "Give the umbrella to whoever reads this"
 
-  @react-native
+  @react-native @ios
   Scenario: What a component lays over the screen waits behind the question on an iPhone, in an app made with React Native
     Given a PUT request to /_admin/apps/signed-over-react-iphone/composition
     And a request payload using an application/json empty content template

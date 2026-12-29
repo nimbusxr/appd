@@ -1,6 +1,8 @@
-# Runners of GitHub that actionlint does not know yet.
+# Runners that actionlint does not know: some of GitHub's, and one of ours.
 self-hosted-runner:
   labels:
     - ubuntu-26.04
     - ubuntu-26.04-arm
     - xcode-27
+    # The project's own (mac-mini.yml).
+    - mac-mini

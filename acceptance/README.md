@@ -46,7 +46,8 @@ waited for longest decides how long all of it takes. For that the scenarios are 
 | `server` | What nodes and devices do (`features/appd/offline`, `embeds`, `follows`, `after` and `limits`, and of the examples what is done with no connection), once more | An edge server is in the place of the edge host there (`axx.github-server.yaml`). Only for a change that can have to do with it (`.github/ci/needed.sh`) |
 
 Within a kind axx gives every machine the same number of them (`axx run --shard 3/16`). Of a part that fails GitHub keeps for a week what axx reported, what
-the services logged and what the browsers did. Those that need a phone run on our own machines only.
+the services logged and what the browsers did. Those that need a phone run on our own machines only: the ones on iPhones also where
+somebody starts `.github/workflows/mac-mini.yml`, on a Mac of the project's, for main, a branch or a pull request (`gh workflow run mac-mini.yml -f branch=<name>`), but for the app with Flutter.
 
 On Linux a container does not reach what listens on 127.0.0.1 of the machine. The scenarios in which a container asks appd need a way there,
 which GitHub's machines are given (`.github/actions/scenarios`: `what containers ask of this machine is led to 127.0.0.1`); on a Mac there is one.
