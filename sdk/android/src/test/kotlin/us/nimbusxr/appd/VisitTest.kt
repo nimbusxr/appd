@@ -2,6 +2,7 @@ package us.nimbusxr.appd
 
 import us.nimbusxr.appd.Host.Companion.button
 import us.nimbusxr.appd.Host.Companion.enter
+import us.nimbusxr.appd.Host.Companion.sign
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -102,8 +103,9 @@ class VisitTest {
     @Test fun `who they are from then on may be what they came back with`() = onMain {
         val (phone, home) = phone()
         assertTrue(home.action(pass).press().await().isDone)
-        until { phone.host.asked.last().session == "ada" }
-        assertEquals(listOf(obj("came" to back, "session" to "")) to "ada", phone.host.changes.map { it.body } to phone.host.asked.last().session)
+        assertEquals(listOf(obj("came" to back, "session" to "")), phone.host.changes.map { it.body })
+        assertTrue(home.state == Screen.State.Here && phone.app.view.value.who == 1)
+        assertTrue(home.action(sign).press(mapOf("name" to "Ada")).await().isDone && phone.host.changes.last().session == "ada")
     }
 
     @Test fun `without a connection nobody is led away from what they have`() = onMain {

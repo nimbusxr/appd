@@ -222,13 +222,17 @@ final class AppdApp {
   // ---- asking -----------------------------------------------------------------------------------
   FutureOr<void> _keep(String name, String value) => device.keep('$_from$name', value);
   /// Whose this is from now on. Of whoever it was nothing is on it any more, at once, and what this device was given for them is deleted: then
-  /// it is asked for what is there for whoever it is now.
-  Future<void> signed([String token = '']) async {
+  /// it is asked for what is there for whoever it is now. `fresh`: they have this screen already, it came with the answer that let them in.
+  Future<void> signed([String token = '', Screen? fresh]) async {
     final was = session; if (token == was) return;
     session = token; unawaited(Future.sync(() => _keep('session', token)));
     // (A key counts only for whoever sent it: asked again in another's name, a change would be done once more.)
     presses.forget(); unawaited(Future.sync(() => _keep('unanswered', '')));
-    if (was.isEmpty) return;
+    if (was.isNotEmpty) await _forgets(fresh);
+    // (A node hears who is here by what they ask it. That is little, for all of it is there.)
+    if (_node.isNotEmpty) fresh?.soon(quiet: true);
+  }
+  Future<void> _forgets(Screen? fresh) async {
     hands.forget();
     for (final it in [..._screens.values]) { if (!_awake.contains(it)) it.forget(); }
     _keeps(0); for (final it in _awake) { it.forget(); }
@@ -236,7 +240,7 @@ final class AppdApp {
     _nav = const [];
     _say(view._with(who: view.who + 1, notice: (null,), ways: [for (final way in view.ways) Way(Json({...way._said.value as Map}..remove('badge')..remove('mode')), way.to)]));
     if (_node.isNotEmpty) { try { await _send('POST', '/_edge/nodes/${Place.written(_node)}/leave', const {}, null); } catch (_) { /* it is away itself */ } }
-    _load();
+    for (final it in _awake) { if (it != fresh) unawaited(it.load()); }
   }
   Future<Heard> _send(String method, String path, Map<String, String> headers, String? body, {Over? over}) => device.ask(method, Uri.parse('${_to.origin}$path'), {...headers, ..._word}, body, over: over);
   /// The last change asked for at each path, while it has no answer: written down, with its key, before it is sent. Sent again, even after the
@@ -294,12 +298,12 @@ final class AppdApp {
   }
   /// Ask a route of the application, as whoever is here. To press a button is the way to do what an action says; this is for what an app has to
   /// know that no panel told it. Where somebody else is here before it is answered, it fails, as it does where nobody answers.
-  Future<Answered> ask(String method, String path, {Object? body, Screen? on, bool then = false, bool reads = false, bool lasts = false, bool quiet = false, Over? over, String? key}) async {
+  Future<Answered> ask(String method, String path, {Object? body, Screen? on, bool then = false, String? as, bool reads = false, bool lasts = false, bool quiet = false, Over? over, String? key}) async {
     // A change has a key of its own: sent again with it, it still happens once. (What is said to sign in is not written down; signing in twice does no harm.)
     final session = this.session, who = view.who, one = Sends(method, path, body == null ? null : sent(body), lasts: lasts, key: key), noted = looksOnly(method) ? null : _keyed([one]);
     if (noted != null) await noted;
-    final r = await _asked(who, session, method, '$base${_bare(path)}', one.said, {...?on?.says(then: then, reads: reads), 'idempotency-key': ?one.key}, quiet: quiet, over: over);
-    final all = Json.of(r.body), both = then && all.has('answer'), answer = both ? all['answer'] : all;
+    final r = await _asked(who, session, method, '$base${_bare(path)}', one.said, {...?on?.says(then: then, as: as, reads: reads), 'idempotency-key': ?one.key}, quiet: quiet, over: over);
+    final all = Json.of(r.body), both = (then || as != null) && all.has('answer') && all.has('then'), answer = both ? all['answer'] : all;
     final away = r.headers.containsKey('retry-after') || answer['error']['code'].text == 'OFFLINE';
     final answered = Answered(r.status, all, answer, both ? all['then'] : const Json(null), away, r.headers['x-appd-pending'], session, one.key ?? '', alone: r.headers.containsKey('x-appd-offline'));
     if (lasts) _told([one], [answered]);

@@ -105,7 +105,7 @@ struct Answer {
     init(_ body: JSON, _ http: HTTPURLResponse, to request: URLRequest) {
         status = http.statusCode
         // Both are in one answer where both were asked for; where it did not come to that, there is only why.
-        let both = request.value(forHTTPHeaderField: "x-then") != nil && body.has("answer") && body.has("then")
+        let both = ["x-then", "x-then-as"].contains { request.value(forHTTPHeaderField: $0) != nil } && body.has("answer") && body.has("then")
         (answer, then) = both ? (body["answer"], body["then"]) : (body, .null)
         alone = http.value(forHTTPHeaderField: "x-appd-offline") == "true"
         pending = http.value(forHTTPHeaderField: "x-appd-pending")
@@ -173,11 +173,11 @@ struct Answer {
     }
 
     /// One request, as it is sent; none where a component did not say which. `then`: the address of a screen to have in
-    /// the same answer.
-    func request(_ method: String, _ path: String, body: JSON? = nil, then: String? = nil, watch: String? = nil, presented: String? = nil) -> URLRequest? {
-        request(method, at: site.base + path, body: body, then: then, watch: watch, presented: presented)
+    /// the same answer. `theirs`: that of whoever is here from this answer on (`Screen.asks(as:)`).
+    func request(_ method: String, _ path: String, body: JSON? = nil, then: String? = nil, theirs: String? = nil, watch: String? = nil, presented: String? = nil) -> URLRequest? {
+        request(method, at: site.base + path, body: body, then: then, theirs: theirs, watch: watch, presented: presented)
     }
-    private func request(_ method: String, at address: String, body: JSON?, then: String?, watch: String?, presented: String?) -> URLRequest? {
+    private func request(_ method: String, at address: String, body: JSON?, then: String?, theirs: String? = nil, watch: String?, presented: String?) -> URLRequest? {
         guard !method.isEmpty, let url = URL(string: address) else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.httpMethod = method
@@ -186,6 +186,7 @@ struct Answer {
         if !session.isEmpty { request.setValue("Bearer \(session)", forHTTPHeaderField: "authorization") }
         request.setValue(watch, forHTTPHeaderField: "x-watch")
         request.setValue(then, forHTTPHeaderField: "x-then")
+        request.setValue(theirs, forHTTPHeaderField: "x-then-as")
         request.setValue(presented, forHTTPHeaderField: "x-appd-presented")
         if let body, method != "GET" {
             request.httpBody = try? JSONSerialization.data(withJSONObject: body.any, options: [.fragmentsAllowed, .sortedKeys])

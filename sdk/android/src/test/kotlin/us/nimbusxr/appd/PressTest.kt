@@ -525,6 +525,38 @@ class PressTest {
         assertTrue("whoever is here now can press it", home.action(sign).press(ada).await().isDone)
     }
 
+    @Test fun `whoever signs in has their screen with the answer that let them in, and nothing more is asked for it`() = onMain {
+        for (node in listOf(false, true)) {
+            val phone = Phone(this, node = node); val (home) = phone.shows(); val before = phone.host.asked.size
+            phone.host.lines = listOf("Grace")
+            assertTrue(home.action(enter).press(mapOf("pin" to "1234")).await().isDone)
+            assertTrue("it is there as soon as they are", home.state == Screen.State.Here && home.lines == listOf("Grace") && phone.app.view.value.who == 1)
+            assertTrue(phone.host.asked[before].then == null && phone.host.asked[before].theirs!!.startsWith("token desk"))
+            assertFalse("of what the one before had, nothing is said to be here", "main/" in phone.host.asked[before].theirs!!)
+            // A machine that carries the application is asked once more, so that it knows who is there.
+            if (node) until { phone.host.asked.size == before + 2 } else delay(30.milliseconds)
+            assertEquals(listOf(null, "ada").take(if (node) 2 else 1), phone.host.asked.drop(before).map { it.session })
+            assertTrue(home.action(sign).press(ada).await().isDone && phone.host.changes.last().session == "ada")
+            until { home.lines == listOf("Grace", "Ada") }
+        }
+    }
+
+    @Test fun `an older host says only who somebody is, and then their screen is asked for, and one that refuses lets nobody in`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows()
+        phone.host.letsIn = false
+        phone.host.held = setOf("desk")
+        assertTrue(home.action(enter).press(mapOf("pin" to "1234")).await().isDone)
+        assertTrue(home.state == Screen.State.Opening && phone.app.view.value.who == 1)
+        phone.host.held = emptySet()
+        until { home.state == Screen.State.Here }
+        assertEquals("ada", phone.host.reads.last().session)
+        phone.host.letsIn = true
+        assertFalse(home.action(button("Come in", "POST", "nowhere", null, "session" to "token")).press().await().isDone)
+        assertTrue(phone.app.view.value.who == 1 && home.state == Screen.State.Here)
+        assertTrue(home.action(button("Come in", "POST", "enter", null, "session" to "clé")).press().await().isDone)
+        assertNull("no header takes that name", phone.host.changes.last().theirs)
+    }
+
     @Test fun `somebody else is here before what another pressed is answered, and they are told nothing of it, nor to wait`() = onMain {
         val phone = Phone(this, node = true); val (home) = phone.shows(); val went = mutableListOf<Place>()
         val all = { letter: String -> button("Write to all", "POST", "letters", obj("letter" to letter), "aside" to true, "done" to "Ada wrote", "go" to "line/7") }

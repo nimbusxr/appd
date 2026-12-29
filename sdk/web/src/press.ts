@@ -300,13 +300,13 @@ export class Presses {
     this.late = false; this.app.stale(all ? fresh : null, quiet);
   }
   /** Send it, and ask for the screen as it is afterwards in the same answer: not while others wait, the last of them does; nor for
-   *  what is done aside, whose screen may be older than one that others brought; and not where it leads somewhere else, or is for
-   *  somebody else. */
+   *  what is done aside, whose screen may be older than one that others brought; and not where it leads somewhere else. Where the answer
+   *  says who somebody is from now on, the screen is theirs. */
   private send({ of, action, body, visit }: One, key?: string, quiet = false): Promise<Answered | null> {
     if (action.sign) return this.app.signs(action, action.sign, body, of.on).catch(() => null);
-    const secret = action.session !== undefined;
+    const { session } = action, secret = session !== undefined, then = !action.go && !action.aside && (!visit || visit.went) && this.line.waits.length <= 1;
     return this.app.ask(action.method, action.path, secret ? { ...body, session: this.app.session } : body, {
-      on: of.on, then: !secret && !action.go && !action.aside && (!visit || visit.went) && this.line.waits.length <= 1, lasts: !secret && !action.each, quiet, key,
+      on: of.on, then: then && !secret, as: then ? session : undefined, lasts: !secret && !action.each, quiet, key,
     }).catch(() => null);
   }
 
@@ -352,7 +352,12 @@ export class Presses {
       : unknown(answer) ? { what: "unreachable", said: answer.error.message }
       : { what: "refused", said: answer?.error?.message, why: answer?.error?.why, status, fields: inputs(answer, action.body) };
     // (Nothing is known of the buttons for whoever comes now, but of the one that let them in.)
-    if (ok && action.session !== undefined) { await app.signed(action.session ? answer?.[action.session] : ""); this.known.set(of.key, of); }
+    if (ok && action.session !== undefined) {
+      const token = action.session ? answer?.[action.session] : "";
+      await app.signed(token, r.then ? of.on : undefined); this.known.set(of.key, of);
+      // (The screen that came along is that person's.)
+      r = { ...r, session: token };
+    }
     // What went well without a word of its own is no longer refused, or out of reach.
     if (!ok || outcome.said) app.tell(outcome.what, outcome.said); else if (!only) app.hush("refused", "unreachable");
     if (of.last === one) of.outcome = outcome;

@@ -55,6 +55,6 @@ starters bring one, in the system's own window, where people are signed in alrea
 | In an app, the address is known | none | 2, or 1 where it leads nowhere else |
 | In an app, the answer has it | 1 | the same |
 
-The press goes out before any screen is asked for, and the screen that they had left is not asked for where it leads somewhere else. Nothing is loaded for any of this before somebody presses.
+The press goes out before any screen is asked for, and the screen that they had left is not asked for where it leads somewhere else. Where it signs them in, the screen that comes with it is theirs (ADR 153). Nothing is loaded for any of this before somebody presses.
 
 **How we know.** `sdk/schemas/visits.json` has the cases of what is opened and what is believed, for all SDKs. Each SDK has a test for each way that it can end (`sdk/web/test/visit.test.mjs`). `features/appd/visits` shows it on a running host, with an office outside where a toll is paid: in a browser, and in the apps for an iPhone, for Android, in Flutter and in React Native.

@@ -129,7 +129,7 @@ import Testing
         view.cancel()
         await until { !home.shown }
         #expect(home.lines == ["Ada"] && line.state == .here)
-        phone.host.blind = .cut
+        (phone.host.blind, phone.host.letsIn) = (.cut, false)
         #expect(await line.action(Host.enter, in: "line").press(["pin": "1234"]).value.isDone)
         await until { line.state == .away }
         #expect(line.state == .away && line.panels.isEmpty)

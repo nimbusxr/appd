@@ -191,12 +191,14 @@ export class Screen {
   }
 
   // ---- asking for it ----------------------------------------------------------------------------
-  /** What goes with a request made from here. `reads`: the answer has the screen in it. @internal */
-  says({ then, reads }: { then?: boolean; reads?: boolean }): Record<string, string> {
-    const { app } = this, [first, id] = this.place.split("/"), headers: Record<string, string> = {};
+  /** What goes with a request made from here. `reads`: the answer has the screen in it. `as`: the property of the answer that has the session of whoever
+   *  is here from then on, and the screen is theirs: for them nothing of it is here yet. @internal */
+  says({ then, reads, as }: { then?: boolean; reads?: boolean; as?: string }): Record<string, string> {
+    const { app } = this, [first, id] = this.place.split("/"), headers: Record<string, string> = {}, theirs = !!as && /^[\w.-]+$/.test(as);
     // What reads a screen is noted: this page hears when something of it changes.
-    if (app.watch && (then || reads)) headers["x-watch"] = `${app.watch}/${app.noted(this)}`;
+    if (app.watch && (then || theirs || reads)) headers["x-watch"] = `${app.watch}/${app.noted(this)}`;
     if (then) headers["x-then"] = this.address();
+    if (theirs) headers["x-then-as"] = `${as} ${this.address([])}`;
     // On the screen of what somebody's own device showed, everything is asked on the strength of it.
     if (id && first === app.view.shell.shown) headers["x-appd-presented"] = decodeURIComponent(id);
     return headers;
@@ -205,9 +207,9 @@ export class Screen {
   private readonly reader = new Reader();
   /** What is in an answer to what was asked from here. @internal */
   reads(text: string): any { return this.awake ? this.reader.read(text) : JSON.parse(text); }
-  private address(): string {
+  private address(had: Iterable<Panel> = this.had.values()): string {
     const q = new URLSearchParams(), at = this.app.at;
-    const { version } = this.app.view.shell, has = [...this.had.values()].map((p) => `${p.key}=${p.version}`);
+    const { version } = this.app.view.shell, has = Array.from(had, (p) => `${p.key}=${p.version}`);
     if (version) has.unshift(`shell=${version}`);
     if (has.length) q.set("have", has.join("|"));
     if (at) { q.set("lat", at.lat.toFixed(6)); q.set("lng", at.lng.toFixed(6)); }

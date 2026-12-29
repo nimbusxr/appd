@@ -6,6 +6,8 @@ import Foundation
 @MainActor final class Host: Wire {
     struct Asked {
         let method: String, path: String, body: JSON, key: String, then: String?, watch: String?, session: String?
+        /// The screen that is to be of whoever the answer lets in, after the property that has their session.
+        var theirs: String?
         /// What whoever asks says that they have.
         var has: [String] { URLComponents(string: path)?.queryItems?.first { $0.name == "have" }?.value?.split(separator: "|").map(String.init) ?? [] }
     }
@@ -14,6 +16,8 @@ import Foundation
     /// older host knows nothing of it. And how many of them are done before it says how far it is.
     private(set) var lists: [(all: [Asked], then: String?)] = []
     var older = false, most = 32
+    /// An older host knows nothing of a screen for whoever its answer lets in.
+    var letsIn = true
 
     // What is in the book, and what was asked for.
     var lines: [String] = [], letters = "", ink: [String] = []
@@ -84,7 +88,7 @@ import Foundation
         if url.hasPrefix("http://host/_edge/nodes/here") { return reply(200, told(String(url.dropFirst("http://host/_edge/nodes/here".count))), [:], request) }
         if url == "http://host/library/_together" { return try await several(JSON(data: request.httpBody ?? Data()), request) }
         let path = String(url.dropFirst("http://host/library/main/".count)), at = String(path.split(separator: "?")[0])
-        let asks = Asked(method: request.httpMethod!, path: path, body: request.httpBody.map(JSON.init(data:)) ?? .null, key: header("idempotency-key") ?? "", then: header("x-then"), watch: header("x-watch"), session: header("authorization").map { String($0.dropFirst(7)) })
+        let asks = Asked(method: request.httpMethod!, path: path, body: request.httpBody.map(JSON.init(data:)) ?? .null, key: header("idempotency-key") ?? "", then: header("x-then"), watch: header("x-watch"), session: header("authorization").map { String($0.dropFirst(7)) }, theirs: header("x-then-as"))
         asked.append(asks)
         // Everybody's own: of what somebody else did, nothing is said.
         if path == "_changes" {
@@ -148,7 +152,8 @@ import Foundation
     }
     /// With the screen beside it, where that was asked for.
     private func joined(_ status: Int, _ said: JSON, _ headers: [String: String], _ request: URLRequest) -> (JSON, HTTPURLResponse) {
-        guard let then = request.value(forHTTPHeaderField: "x-then") else { return reply(status, said, headers, request) }
+        let theirs = request.value(forHTTPHeaderField: "x-then-as").map { $0.split(separator: " ").map(String.init) }, lets = letsIn && !node && theirs.map { !said[$0[0]].isNull } == true
+        guard let then = lets ? theirs?.last : request.value(forHTTPHeaderField: "x-then") else { return reply(status, said, headers, request) }
         return reply(status, ["status": .number(Double(status)), "answer": said, "then": view(then)], headers, request)
     }
 

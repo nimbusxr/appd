@@ -21,7 +21,7 @@ give("WebSocket", class { constructor() { socket = this; } });
 export const asked = [];
 give("fetch", (url, { method = "GET", headers = {}, body, signal } = {}) => new Promise((on, off) => {
   const it = {
-    url: url.replace("http://here", ""), path: url.replace("http://here", "").split("?")[0], method, body: body && JSON.parse(body), key: headers["idempotency-key"], then: headers["x-then"], watch: headers["x-watch"], by: headers.authorization, given: false,
+    url: url.replace("http://here", ""), path: url.replace("http://here", "").split("?")[0], method, body: body && JSON.parse(body), key: headers["idempotency-key"], then: headers["x-then"], theirs: headers["x-then-as"], watch: headers["x-watch"], by: headers.authorization, given: false,
     /** Answers it. */
     says: (body, status = 200, more = {}) => { on(new Response(JSON.stringify(body), { status, headers: { "x-appd": "1", ...more } })); return soon(); },
     /** Something else answers in appd's place. */

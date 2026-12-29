@@ -40,7 +40,7 @@ import kotlin.time.Duration.Companion.seconds
  * by its key.
  */
 internal class Host : Wire {
-    class Asked(val method: String, val path: String, val body: JsonElement, val key: String, val then: String?, val watch: String?, val session: String?) {
+    class Asked(val method: String, val path: String, val body: JsonElement, val key: String, val then: String?, val watch: String?, val session: String?, /** The screen that is to be of whoever the answer lets in, after the property that has their session. */ val theirs: String? = null) {
         /** What whoever asks says that they have. */
         val has get() = "http://host/$path".toHttpUrl().queryParameter("have")?.split("|") ?: emptyList()
     }
@@ -74,6 +74,8 @@ internal class Host : Wire {
     val lists = mutableListOf<Several>()
     var older = false
     var most = 32
+    /** An older host knows nothing of a screen for whoever its answer lets in. */
+    var letsIn = true
 
     /** What goes wrong with changes, one after another; and with reads, for as long as it is there. */
     var faults = listOf<Fault>()
@@ -139,7 +141,7 @@ internal class Host : Wire {
         if (url == "http://host/library/_together") return several(json(Buffer().also(request.body!!::writeTo).readUtf8()), request)
         val path = url.removePrefix("http://host/library/main/"); val at = URLDecoder.decode(path.substringBefore("?"), "UTF-8")
         val body = request.body?.let { body -> json(Buffer().also(body::writeTo).readUtf8()) } ?: JsonNull
-        val asks = Asked(request.method, path, body, request.header("idempotency-key") ?: "", request.header("x-then"), request.header("x-watch"), request.header("authorization")?.removePrefix("Bearer "))
+        val asks = Asked(request.method, path, body, request.header("idempotency-key") ?: "", request.header("x-then"), request.header("x-watch"), request.header("authorization")?.removePrefix("Bearer "), request.header("x-then-as"))
         asked += asks
         // Everybody's own: of what somebody else did, nothing is said.
         if (path == "_changes") {
@@ -195,8 +197,10 @@ internal class Host : Wire {
     }
     private fun reply(status: Int, body: JsonElement, vararg headers: Pair<String, String>) = Reply(status, (mapOf("x-appd" to "1") + headers).toHeaders(), body)
     /** With the screen beside it, where that was asked for. */
-    private fun joined(status: Int, said: JsonElement, asks: Asked, vararg headers: Pair<String, String>) =
-        reply(status, if (asks.then == null) said else obj("status" to status, "answer" to said, "then" to view(asks.then)), *headers)
+    private fun joined(status: Int, said: JsonElement, asks: Asked, vararg headers: Pair<String, String>): Reply {
+        val theirs = asks.theirs?.split(" ")?.takeIf { (name) -> letsIn && !node && said.has(name) }?.last()
+        return reply(status, (theirs ?: asks.then)?.let { obj("status" to status, "answer" to said, "then" to view(it)) } ?: said, *headers)
+    }
 
     // ---- the guest book -----------------------------------------------------------------------------
 

@@ -17,6 +17,26 @@ void main() {
     expect(app.session, 'visitor', reason: 'the origin says that it is over');
   });
 
+  test('whoever signs in has their screen with the answer that let them in, and an older host says only who they are', () async {
+    Map<String, Object?> entry(String text, [String session = 'token']) => {...desk(text), 'panels': [{'from': 'main/books', 'id': 'said', 'version': text, 'blocks': [{'text': text}, {'action': {'label': 'Come in', 'method': 'POST', 'path': '/sessions', 'body': {'badge': 7}, 'session': session}}]}]};
+    for (final before in ['', 'visitor']) {
+      final (app, home, device) = await opened(); unawaited(home.load()); await soon(); await device.all.last.says(entry('For anybody')); await app.signed(before); device.all.clear();
+      final comes = button(home).press(); await soon(); final asked = device.changes.single;
+      expect([asked.headers['x-then'], asked.headers['x-then-as']], [null, 'token desk'], reason: 'of what the one before had, nothing is said to be here');
+      await asked.says({'status': 200, 'answer': {'token': 'ada'}, 'then': entry('For Ada')});
+      expect([await comes is Done, app.session, drawn(home), home.view.state], [true, 'ada', 'For Ada', ScreenState.here]);
+      expect(device.all, hasLength(1), reason: 'nothing more is asked for it');
+      // Refused, somebody is who they were.
+      device.all.clear(); final refuses = button(home).press(); await soon(); await device.changes.single.says(refused, status: 422);
+      expect([await refuses is Refused, app.session, drawn(home)], [true, 'ada', 'For Ada']);
+      device.all.clear(); final again = button(home).press(); await soon(); await device.changes.single.says({'token': 'grace'});
+      expect([await again is Done, app.session, device.all.last.method, device.all.last.headers['authorization']], [true, 'grace', 'GET', 'Bearer grace']);
+      await device.all.last.says(entry('For Grace', 'clé')); expect(drawn(home), 'For Grace');
+      device.all.clear(); unawaited(button(home).press()); await soon();
+      expect(device.changes.single.headers.containsKey('x-then-as'), isFalse, reason: 'no header takes that name');
+    }
+  });
+
   test('done: the words, the answer and the screen come at once', () async {
     final (app, home, device) = await opened(); final pressed = button(home).press({'book': 'Emma', 'reader': 'Ada'}); await soon();
     final asked = device.changes.single;

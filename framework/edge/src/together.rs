@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// What is said with the list and is of the list alone, or is said for each.
-const ITS_OWN: [&str; 5] = ["x-then", "content-length", "content-type", "idempotency-key", "x-appd-replay"];
+const ITS_OWN: [&str; 6] = ["x-then", "x-then-as", "content-length", "content-type", "idempotency-key", "x-appd-replay"];
 const OFFLINE: &str = "x-appd-offline";
 
 impl Node {

@@ -587,9 +587,11 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         if (!talk.has(press)) return
         // The screen as it is afterwards comes with the answer; if others wait behind it, the last one of them brings it.
         // One that leads somewhere else has no use for it; and what is done aside may be older than what others brought.
+        // Where the answer says who somebody is from now on, it is theirs.
         val last = !aside && talk.line.size == 1; val from = press.screen.takeIf { it.shown } ?: shown.lastOrNull()
-        val on = from?.takeIf { last && !sessions && !asks && action["go"].text.isEmpty() }; val read = tick()
-        val request = talk.request(method, path, body, on?.asks, on?.let { noted(it, read) }, press.screen.presented, key)
+        val on = from?.takeIf { last && !asks && action["go"].text.isEmpty() }; val read = tick()
+        val theirs = if (sessions) on?.asks(action["session"].text) else null
+        val request = talk.request(method, path, body, on?.asks.takeIf { !sessions }, on?.takeIf { !sessions || theirs != null }?.let { noted(it, read) }, press.screen.presented, key, theirs)
         val heard = talk.ask(request, again = true) { if (talk.has(press)) tell(Notice.What.Waiting) }
         // It was ended meanwhile: somebody signed out, or another application was opened.
         if (!talk.has(press)) return
@@ -608,7 +610,9 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         become(next)
         val leaves = finish(press, outcome, null, JsonNull, read, talk)
         forget()
-        shown.toList().forEach { if (!(leaves && it === press.screen)) it.load() }
+        val has = on != null && !answer.then.isNull && this.talk?.let { on.take(answer.then, read, it, answer.alone) } == true
+        // (A node hears who is here by what they ask it. That is little, for all of it is there.)
+        shown.toList().forEach { if (!(leaves && it === press.screen) && !(has && it === on && talk.site.node == null)) it.load() }
         press.outcome.complete(outcome)
     }
 
@@ -680,7 +684,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         }
     }
     private suspend fun ask(request: Request?, action: JsonElement, talk: Talk): Outcome {
-        val again = request?.newBuilder()?.removeHeader("x-then")?.removeHeader("x-watch")?.build()
+        val again = request?.newBuilder()?.removeHeader("x-then")?.removeHeader("x-then-as")?.removeHeader("x-watch")?.build()
         while (talk === this.talk) {
             delay(pace.look)
             val answer = (talk.ask(again) as? Talk.Heard.Said)?.answer

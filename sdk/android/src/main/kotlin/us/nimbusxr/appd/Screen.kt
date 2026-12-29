@@ -317,14 +317,16 @@ class Screen internal constructor(internal val app: AppdApp, /** Its address und
      * The address it is asked for at: the shell's own, or one below it. Asked for as data, it is what the screen is made of.
      * What is here of it already is not sent again.
      */
-    internal val asks: String
-        get() {
-            val here = mutableMapOf<String, String>()
-            val has = listOf("shell" to app.view.value.shell.version).filter { (_, version) -> version.isNotEmpty() } + next.panels.map { it.id to it.version }
-            if (has.isNotEmpty()) here["have"] = has.joinToString("|") { (name, version) -> "$name=$version" }
-            app.position?.let { (lat, lng) -> here["lat"] = "%.6f".format(Locale.ROOT, lat); here["lng"] = "%.6f".format(Locale.ROOT, lng) }
-            return jsonOf(here).asking(address)
-        }
+    internal val asks: String get() = asks(next.panels)
+    /** The same for whoever is here once somebody has signed in, with the property of the answer that has their session: nothing of it is here yet for them. */
+    internal fun asks(session: String): String? = if (session.matches(Regex("[A-Za-z0-9_.-]+"))) "$session ${asks(emptyList())}" else null
+    private fun asks(having: List<Panel>): String {
+        val here = mutableMapOf<String, String>()
+        val has = listOf("shell" to app.view.value.shell.version).filter { (_, version) -> version.isNotEmpty() } + having.map { it.id to it.version }
+        if (has.isNotEmpty()) here["have"] = has.joinToString("|") { (name, version) -> "$name=$version" }
+        app.position?.let { (lat, lng) -> here["lat"] = "%.6f".format(Locale.ROOT, lat); here["lng"] = "%.6f".format(Locale.ROOT, lng) }
+        return jsonOf(here).asking(address)
+    }
     private val address: String get() = app.view.value.shell.kind.inAddress.let { if (at.isEmpty()) it else "$it/$at" }
     internal fun asking(panel: Panel, more: JsonElement) = jsonOf(mapOf("panel" to panel.name, "part" to "blocks", "more" to more)).asking(address)
 

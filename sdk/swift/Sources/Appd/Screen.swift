@@ -250,7 +250,10 @@ public final class Screen: Identifiable {
 
     /// The address it is asked for at: the shell's own, or one below it. Asked for as data, it is what the
     /// screen is made of. What is here of it already is not sent again.
-    var asks: String {
+    var asks: String { asks(having: panels) }
+    /// The same for whoever is here once somebody has signed in, with the property of the answer that has their session: nothing of it is here yet for them.
+    func asks(as session: String) -> String? { session.range(of: #"^[\w.-]+$"#, options: .regularExpression) == nil || !session.allSatisfy(\.isASCII) ? nil : "\(session) \(asks(having: []))" }
+    private func asks(having panels: [Panel]) -> String {
         var here: [String: JSON] = [:]
         let has = (app.shell.version.isEmpty ? [] : ["shell=\(app.shell.version)"]) + panels.map { "\($0.id)=\($0.version)" }
         if !has.isEmpty { here["have"] = .string(has.joined(separator: "|")) }

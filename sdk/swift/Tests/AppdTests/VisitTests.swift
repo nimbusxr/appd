@@ -94,8 +94,8 @@ import Testing
     func session() async {
         let (phone, home, _) = await phone()
         #expect(await home.action(Self.pass).press().value.isDone)
-        await until { phone.host.asked.last?.session == "ada" }
-        #expect(phone.host.changes.map(\.body) == [["came": back, "session": ""]] && phone.host.asked.last?.session == "ada")
+        #expect(phone.host.changes.map(\.body) == [["came": back, "session": ""]] && home.state == .here && phone.app.who == 1)
+        #expect(await home.action(Host.sign).press(["name": "Ada"]).value.isDone && phone.host.changes.last!.session == "ada")
     }
 
     @Test("without a connection nobody is led away from what they have")

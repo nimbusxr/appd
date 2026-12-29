@@ -13,7 +13,7 @@ interface Deps {
   vouched(answer: Response, scope: string): Promise<Response>;
 }
 /** What is said with the list and is of the list alone, or is said for each. */
-const ITS_OWN = ["x-then", "content-length", "content-type", "idempotency-key", "x-appd-replay", "x-appd-promise", "x-appd-signature", FOLLOWS];
+const ITS_OWN = ["x-then", "x-then-as", "content-length", "content-type", "idempotency-key", "x-appd-replay", "x-appd-promise", "x-appd-signature", FOLLOWS];
 
 export async function together(request: Request, url: URL, app: string, { send, does, vouched }: Deps): Promise<Response> {
   const { list, refused } = ask({ op: "together", body: await request.text() });

@@ -585,9 +585,9 @@ public final class AppdApp {
         if let on, !seen, !go { on.load() }
     }
     /// One as it is sent by itself, with the key that it keeps from now on.
-    private func asking(_ press: Press, of talk: Talk, _ body: JSON?? = nil, then: String? = nil, watch: String? = nil) -> URLRequest? {
+    private func asking(_ press: Press, of talk: Talk, _ body: JSON?? = nil, then: String? = nil, theirs: String? = nil, watch: String? = nil) -> URLRequest? {
         let action = press.action, path = action["path"].text, each = action["each"].isTrue
-        guard var request = talk.request(action["method"].text, path, body: body ?? press.sends, then: then, watch: watch, presented: press.screen.presented) else { return nil }
+        guard var request = talk.request(action["method"].text, path, body: body ?? press.sends, then: then, theirs: theirs, watch: watch, presented: press.screen.presented) else { return nil }
         // Each press of a key is another one. What starts a session may hold a password: no trace of it is written down.
         press.key = talk.keys.give(&request, at: path, each: each, write: !action.has("session") && !each, had: press.key, with: talk.line.compactMap(\.key))
         return request
@@ -602,9 +602,10 @@ public final class AppdApp {
         let asks = press.leads != nil && !press.went
         // The screen as it is afterwards comes with the answer; if others wait behind it, the last one of them brings it.
         // One that leads somewhere else has no use for it; and what is done aside may be older than what others brought.
+        // Where the answer says who somebody is from now on, it is theirs.
         let last = !aside && talk.line.count == 1, from = press.screen.shown ? press.screen : shown.last
-        let on = last && !sessions && !asks && action["go"].text.isEmpty ? from : nil, read = tick()
-        let request = asking(press, of: talk, body, then: on?.asks, watch: on.flatMap { noted($0, read) })
+        let on = last && !asks && action["go"].text.isEmpty ? from : nil, read = tick(), theirs = sessions ? on?.asks(as: action["session"].text) : nil
+        let request = asking(press, of: talk, body, then: sessions ? nil : on?.asks, theirs: theirs, watch: sessions && theirs == nil ? nil : on.flatMap { noted($0, read) })
         let heard = await talk.ask(request, again: true) { if talk.has(press) { tell(.waiting) } }
         guard talk.has(press) else { return }
         // The screens are asked for again when it is over, and once no other waits.
@@ -633,7 +634,9 @@ public final class AppdApp {
         become(next)
         let leaves = finish(press, outcome, on: nil, .null, read, by: talk)
         forget()
-        for screen in shown where !(leaves && screen === press.screen) { screen.load() }
+        let has = !answer.then.isNull && self.talk.map { on?.take(answer.then, read, by: $0, alone: answer.alone) == true } == true
+        // (A node hears who is here by what they ask it. That is little, for all of it is there.)
+        for screen in shown where !(leaves && screen === press.screen) && !(has && screen === on && talk.site.node == nil) { screen.load() }
     }
     /// One has its answer, and nobody is another for it. `on`: the screen that comes with it. `seen`: it shows this already.
     private func came(_ press: Press, _ answer: Answer, _ request: URLRequest?, of talk: Talk, on: Screen?, _ read: Int, seen: Bool = false) {
@@ -717,7 +720,7 @@ public final class AppdApp {
     }
     private func ask(_ request: URLRequest?, again action: JSON, of talk: Talk) async -> Outcome {
         var request = request
-        for name in ["x-then", "x-watch"] { request?.setValue(nil, forHTTPHeaderField: name) }
+        for name in ["x-then", "x-then-as", "x-watch"] { request?.setValue(nil, forHTTPHeaderField: name) }
         while talk === self.talk {
             try? await Task.sleep(for: .seconds(pace.look))
             if case .answer(let answer) = await talk.ask(request), !answer.kept { return .of(action, status: answer.status, answer: answer.answer) }

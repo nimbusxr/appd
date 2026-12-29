@@ -132,7 +132,7 @@ internal class Answer private constructor(
 ) {
     /** Both are in one answer where both were asked for; where it did not come to that, there is only why. */
     private constructor(reply: Reply, both: Boolean) : this(reply.status, if (both) reply.body["answer"] else reply.body, if (both) reply.body["then"] else JsonNull, reply.headers["x-appd-offline"] == "true", reply.headers["x-appd-pending"])
-    constructor(reply: Reply, to: Request) : this(reply, to.header("x-then") != null && reply.body.has("answer") && reply.body.has("then"))
+    constructor(reply: Reply, to: Request) : this(reply, listOf("x-then", "x-then-as").any { to.header(it) != null } && reply.body.has("answer") && reply.body.has("then"))
     /** One of several that were asked for together. */
     constructor(one: JsonElement) : this(one["status"].number?.toInt() ?: 0, one["answer"], JsonNull, one["headers"]["x-appd-offline"].text == "true", one["headers"]["x-appd-pending"].text.ifEmpty { null })
 
@@ -196,10 +196,13 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
     fun has(press: Press) = line.firstOrNull() === press || press in aside || press in looking || press in away
     fun over(press: Press) { line -= press; aside -= press; looking -= press; away -= press }
 
-    /** One request, as it is sent; null where a component did not say which. `then`: the address of a screen to have in the same answer. */
-    fun request(method: String, path: String, body: JsonElement? = null, then: String? = null, watch: String? = null, presented: String? = null, key: String? = null): Request? =
-        request(method, (site.base + path).toHttpUrlOrNull(), body, then, watch, presented, key)
-    private fun request(method: String, address: HttpUrl?, body: JsonElement?, then: String?, watch: String?, presented: String?, key: String?): Request? {
+    /**
+     * One request, as it is sent; null where a component did not say which. `then`: the address of a screen to have in the same answer. `theirs`:
+     * that of whoever is here from this answer on (`Screen.asks`).
+     */
+    fun request(method: String, path: String, body: JsonElement? = null, then: String? = null, watch: String? = null, presented: String? = null, key: String? = null, theirs: String? = null): Request? =
+        request(method, (site.base + path).toHttpUrlOrNull(), body, then, watch, presented, key, theirs)
+    private fun request(method: String, address: HttpUrl?, body: JsonElement?, then: String?, watch: String?, presented: String?, key: String?, theirs: String? = null): Request? {
         if (method.isEmpty()) return null
         val request = Request.Builder().url(address ?: return null)
         // A place may come out of a link that anybody wrote: what cannot be sent there is left out.
@@ -209,6 +212,7 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
         if (session.isNotEmpty()) say("authorization", "Bearer $session")
         say("x-watch", watch)
         say("x-then", then)
+        say("x-then-as", theirs)
         say("x-appd-presented", presented)
         if (method == "GET") return request.build()
         if (!onlyLooks(method)) say("idempotency-key", key ?: Keys.new())

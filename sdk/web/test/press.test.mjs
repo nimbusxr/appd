@@ -529,6 +529,54 @@ test("somebody signs in or out: what was pressed before and not sent yet is not 
   assert.deepEqual([(await enters).what, (await early).what, app.session, asked.filter((a) => a.path.endsWith("/keys")).length], ["done", "unreachable", "emma", 0]);
 });
 
+test("whoever signs in has their screen with the answer that let them in: nothing more is asked for it", async () => {
+  const IN = { label: "Sign in", method: "POST", path: "/sessions", session: "token" }, entry = (text) => screen("home", { id: "said", blocks: [{ text }, { action: IN }] }), enter = (on) => on.view.panels[0].pieces[1].action.press({ badge: 7 });
+  for (const before of ["", "visitor"]) {
+    const { app, home } = await opened(entry("For anybody"));
+    await app.signed(before);
+    asked.length = 0;
+    const enters = enter(home); await soon();
+    assert.deepEqual([asked[0].by, asked[0].then, asked[0].theirs], [before ? "Bearer visitor" : undefined, undefined, "token desk"], "of what the one before had nothing is said to be here");
+    await asked[0].with({ token: "emma" }, entry("For Emma"));
+    assert.deepEqual([(await enters).what, app.session, drawn(home), home.view.state], ["done", "emma", "For Emma", "here"]);
+    await soon();
+    assert.deepEqual(asked.length, 1);
+    // It hears what changes, as before.
+    void home.load(); await soon();
+    assert.deepEqual([asked[1].by, asked[1].url.includes("have=")], ["Bearer emma", true]);
+    await asked[1].says(entry("For Emma"));
+  }
+});
+
+test("an older host, or a machine that answers by itself, says only who somebody is: then their screen is asked for", async () => {
+  const IN = { label: "Sign in", method: "POST", path: "/sessions", session: "token" }, entry = (text) => screen("home", { id: "said", blocks: [{ text }, { action: IN }] });
+  const { app, home } = await opened(entry("For anybody")); await app.signed("visitor");
+  const enters = home.view.panels[0].pieces[1].action.press(); await soon(); await asked[0].says({ token: "emma" });
+  assert.deepEqual([(await enters).what, home.view.state, asked[1].method, asked[1].by], ["done", "opening", "GET", "Bearer emma"]);
+  await asked[1].says(entry("For Emma")); assert.equal(drawn(home), "For Emma");
+  // Refused, somebody is who they were. And whose answer has a name that no header takes has it as before.
+  asked.length = 0;
+  void home.view.panels[0].pieces[1].action.press(); await soon(); await asked[0].says({ error: { message: "Nobody is called that" } }, 422);
+  assert.deepEqual([app.session, drawn(home)], ["emma", "For Emma"]);
+  const odd = await opened(screen("home", { id: "said", blocks: [{ text: "Hello" }, { action: { ...IN, session: "clé" } }] }));
+  void odd.home.view.panels[0].pieces[1].action.press(); await soon();
+  assert.equal(asked.at(-1).theirs, undefined);
+});
+
+test("through a machine that carries the application whoever signs in is asked for once more, so that it knows who is there", async () => {
+  const IN = { label: "Sign in", method: "POST", path: "/sessions", session: "token" }, entry = (text) => screen("home", { id: "said", blocks: [{ text }, { action: IN }] });
+  const { app, home } = await opened(entry("For anybody")); await app.signed("visitor");
+  void home.load(); await soon(); await asked.at(-1).says(entry("For a visitor"), 200, { "x-appd-offline": "true" }); await soon();
+  asked.length = 0;
+  void home.view.panels[0].pieces[1].action.press(); await soon();
+  await asked.find((a) => a.method === "POST").with({ token: "emma" }, entry("For Emma"));
+  const leaves = asked.find((a) => a.path.endsWith("/leave"));
+  assert.equal(leaves.by, undefined); await leaves.says({}); await soon();
+  assert.equal(drawn(home), "For Emma", "she sees it before the machine is asked");
+  const again = asked.findLast((a) => a.path === "/app/main/desk");
+  assert.deepEqual([again.by, again.url.includes("have=")], ["Bearer emma", true]);
+});
+
 test("what is handed over goes where the component asks for it, and what is besides under its own name", async () => {
   const INK = { label: "Sign", method: "POST", path: "/lines", body: { ink: { $value: "ink/colour" }, by: "desk" } }, { home } = await opened(screen("home", { id: "said", blocks: [{ action: INK }] }, { id: "ink", blocks: [] }));
   const sign = () => home.view.panels[0].pieces[0].action, sent = async (given) => { void sign().press(given); await soon(); const { body } = asked.at(-1); await asked.at(-1).with({}, null); await soon(); return body; };

@@ -513,6 +513,38 @@ import Testing
         #expect(await home.action(Host.sign).press(["name": "Ada"]).value.isDone, "whoever is here now can press it")
     }
 
+    @Test("whoever signs in has their screen with the answer that let them in: nothing more is asked for it", arguments: [false, true])
+    func signsInAtOnce(node: Bool) async {
+        let phone = Phone(node: node), (home, _) = await phone.shows(), before = phone.host.asked.count
+        phone.host.lines = ["Grace"]
+        #expect(await home.action(Host.enter).press(["pin": "1234"]).value.isDone)
+        #expect(home.state == .here && home.lines == ["Grace"] && phone.app.who == 1, "it is there as soon as they are")
+        #expect(phone.host.asked[before].then == nil && phone.host.asked[before].theirs?.hasPrefix("token desk") == true)
+        #expect(phone.host.asked[before].theirs?.contains("main/") == false, "of what the one before had, nothing is said to be here")
+        // A machine that carries the application is asked once more, so that it knows who is there.
+        if node { await until { phone.host.asked.count == before + 2 } } else { try? await Task.sleep(for: .milliseconds(30)) }
+        #expect(phone.host.asked.count == before + (node ? 2 : 1) && phone.host.asked.last!.session == (node ? "ada" : nil))
+        #expect(await home.action(Host.sign).press(["name": "Ada"]).value.isDone && phone.host.changes.last!.session == "ada")
+        await until { home.lines == ["Grace", "Ada"] }
+    }
+
+    @Test("an older host says only who somebody is, and then their screen is asked for; one that refuses lets nobody in")
+    func signsInAsBefore() async {
+        let phone = Phone(), (home, _) = await phone.shows()
+        phone.host.letsIn = false
+        phone.host.held = ["desk"]
+        #expect(await home.action(Host.enter).press(["pin": "1234"]).value.isDone)
+        #expect(home.state == .opening && phone.app.who == 1)
+        phone.host.held = []
+        await until { home.state == .here }
+        #expect(phone.host.reads.last!.session == "ada")
+        phone.host.letsIn = true
+        #expect(await !home.action(Host.button("Come in", "POST", "nowhere", nil, ["session": "token"])).press().value.isDone)
+        #expect(phone.app.who == 1 && home.state == .here)
+        #expect(await home.action(Host.button("Come in", "POST", "enter", nil, ["session": "clé"])).press().value.isDone)
+        #expect(phone.host.changes.last!.theirs == nil, "no header takes that name")
+    }
+
     @Test("somebody else is here before what another pressed is answered: they are told nothing of it, nor to wait")
     func late() async {
         let phone = Phone(node: true), (home, _) = await phone.shows(), all = { Host.button("Write to all", "POST", "letters", ["letter": .string($0)], ["aside": true, "done": "Ada wrote", "go": "line/7"]) }

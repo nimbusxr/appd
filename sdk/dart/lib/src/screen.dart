@@ -186,20 +186,22 @@ final class Screen {
   }
 
   // ---- asking for it --------------------------------------------------------------------------
-  /// What goes with a request made from here. `reads`: the answer has the screen in it.
-  Map<String, String> says({bool then = false, bool reads = false}) {
-    final parts = place.parts.toList();
+  /// What goes with a request made from here. `reads`: the answer has the screen in it. `as`: the property of the answer that has the session of
+  /// whoever is here from then on, and the screen is theirs: for them nothing of it is here yet.
+  Map<String, String> says({bool then = false, bool reads = false, String? as}) {
+    final parts = place.parts.toList(), theirs = as != null && RegExp(r'^[\w.-]+$').hasMatch(as);
     return {
       // What reads a screen is noted: this device hears when something of it changes.
-      if (app.watch.isNotEmpty && (then || reads)) 'x-watch': '${app.watch}/${app.noted(this)}',
+      if (app.watch.isNotEmpty && (then || theirs || reads)) 'x-watch': '${app.watch}/${app.noted(this)}',
       if (then) 'x-then': _address(),
+      if (theirs) 'x-then-as': '$as ${_address(const [])}',
       // On the screen of what somebody's own device showed, everything is asked on the strength of it.
       if (parts.length > 1 && parts.first == app.view.shell['shown'].text) 'x-appd-presented': parts[1],
     };
   }
   String _path() => [app.kind, place.address].where((one) => one.isNotEmpty).join('/');
-  String _address() {
-    final version = app.view.shell['version'].text, has = [if (version.isNotEmpty) 'shell=$version', for (final one in _had.values) '${one.key}=${one.version}'];
+  String _address([Iterable<Panel>? had]) {
+    final version = app.view.shell['version'].text, has = [if (version.isNotEmpty) 'shell=$version', for (final one in had ?? _had.values) '${one.key}=${one.version}'];
     return has.isEmpty ? _path() : asking(_path(), {'have': has.join('|')});
   }
   Future<void>? _reading;

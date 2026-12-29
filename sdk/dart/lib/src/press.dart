@@ -318,12 +318,14 @@ class Presses {
     _late = false; _app.stale(all ? fresh : null, quiet: quiet);
   }
   /// Send it, and ask for the screen as it is afterwards in the same answer: not while others wait, the last of them does; nor for what is done
-  /// aside, whose screen may be older than one that others brought; and not where it leads somewhere else, or is for somebody else.
+  /// aside, whose screen may be older than one that others brought; and not where it leads somewhere else. Where the answer says who somebody is from
+  /// now on, the screen is theirs.
   Future<Answered?> _send(_One one, {String? key, bool quiet = false}) async {
     final action = one.action, secret = action.has('session') && !action['session'].isNull;
+    final then = (one.visit?.went ?? true) && action['go'].isNull && !action['aside'].isTrue && _line.waits.length <= 1;
     try {
       return await _app.ask(action['method'].text, action['path'].text, body: secret ? {...?(one.body as Map?), 'session': _app.session} : one.body, on: one.of.on, key: key,
-        then: !secret && (one.visit?.went ?? true) && action['go'].isNull && !action['aside'].isTrue && _line.waits.length <= 1, lasts: !secret && !action['each'].isTrue, quiet: quiet);
+        then: then && !secret, as: then && secret ? action['session'].text : null, lasts: !secret && !action['each'].isTrue, quiet: quiet);
     } catch (_) { return null; }
   }
 
@@ -370,17 +372,22 @@ class Presses {
       : isUnknown(answer) ? Unreachable(said: error['message'].word)
       : Refused(r.status, said: error['message'].word, why: error['why'].word, fields: inputs(answer, action['body']));
     // (Nothing is known of the buttons for whoever comes now, but of the one that let them in.)
-    if (r.ok && !action['session'].isNull) { final name = action['session'].text; await _app.signed(name.isEmpty ? '' : answer[name].text); _known[of.key] = of; }
+    var whose = r.session;
+    if (r.ok && !action['session'].isNull) {
+      final name = action['session'].text; whose = name.isEmpty ? '' : answer[name].text;
+      await _app.signed(whose, r.then.isNull ? null : of.on); _known[of.key] = of;
+    }
     // What went well without a word of its own is no longer refused, or out of reach.
     if (!r.ok || outcome.said != null) { _app.tell(r.ok ? Told.done : outcome is Unreachable ? Told.unreachable : Told.refused, outcome.said); } else if (!only) { _app.hush({Told.refused, Told.unreachable}); }
     if (of.last == one) of.outcome = outcome;
     _look(of);
     // (The screen that comes with it shows it, and whatever had been answered before it was sent.)
-    if (!_takes(of, r, by) && r.ok && !only) of.owed.add(at);
+    if (!_takes(of, r, by, whose) && r.ok && !only) of.owed.add(at);
     if (outcome case Done(:final go?) when of.on.isShown) scheduleMicrotask(() => _app.onGo?.call(go));
     return _hears(one, outcome);
   }
-  bool _takes(_Known of, Answered r, int by) { final took = !r.then.isNull && of.on.take(r.then, r.session, by, alone: r.alone); if (took) _fresh = of.on; return took; }
+  /// `whose` screen it is, where it is not whoever asked.
+  bool _takes(_Known of, Answered r, int by, [String? whose]) { final took = !r.then.isNull && of.on.take(r.then, whose ?? r.session, by, alone: r.alone); if (took) _fresh = of.on; return took; }
 
   /// This screen shows all that had been answered by then.
   void caughtUp(Screen on, int by) { for (final one in _known.values) { if (one.on == on && one.owed.isNotEmpty) { one.owed = one.owed.where((at) => at > by).toList(); _look(one); } } }

@@ -146,7 +146,7 @@ class ScreenTest {
         drawn.cancel()
         until { !home.shown }
         assertTrue(home.lines == listOf("Ada") && line.state == Screen.State.Here)
-        phone.host.blind = Fault.Silent
+        phone.host.blind = Fault.Silent; phone.host.letsIn = false
         assertTrue(line.action(enter, "line").press(mapOf("pin" to "1234")).await().isDone)
         until { line.state == Screen.State.Away }
         assertTrue(line.state == Screen.State.Away && line.view.value.panels.isEmpty())

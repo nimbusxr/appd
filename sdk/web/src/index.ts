@@ -67,7 +67,7 @@ export interface View {
 export interface Answered { ok: boolean; status: number; body: any; answer: any; then: any; away: boolean; alone: boolean; pending: string | null; session: string; key: string }
 /** `on`: the screen it is asked from. `lasts`: sent again after its answer was lost, it is the same change, and not one more. `key`: it
  *  is this change, which was sent before. */
-interface Asks { on?: Screen; then?: boolean; reads?: boolean; lasts?: boolean; quiet?: boolean; over?: AbortSignal; key?: string }
+interface Asks { on?: Screen; then?: boolean; as?: string; reads?: boolean; lasts?: boolean; quiet?: boolean; over?: AbortSignal; key?: string }
 /** A change that is about to be sent. `said`: its body as it is sent. `key`: its own, from the first time that it is sent. @internal */
 export interface Sends { method: string; path: string; said?: string; lasts?: boolean; key?: string }
 /** One of those that have no answer. */
@@ -313,20 +313,24 @@ export class App {
   private keep(k: string, v: string): Promise<void> | undefined { try { return (this.device.set(this.from + k, v) as Promise<void> | undefined)?.catch(() => { /* not kept */ }); } catch { /* not kept */ } }
   /** Whose page this is from now on. Of whoever it was nothing is on it any more, at once, and what this device was given for them is
    *  deleted: then it is asked for what is there for whoever it is now. */
-  signed(token = ""): Promise<void> { return this.becomes(token); }
-  /** `elsewhere`: it was said to another page of the application, which sees to what is kept. */
-  private async becomes(token: string, elsewhere = false): Promise<void> {
+  signed(token = "", fresh?: Screen): Promise<void> { return this.becomes(token, false, fresh); }
+  /** `elsewhere`: it was said to another page of the application, which sees to what is kept. `fresh`: whoever it is now has this screen already: it came
+   *  with the answer that let them in. */
+  private async becomes(token: string, elsewhere = false, fresh?: Screen): Promise<void> {
     const was = this.session; if (token === was) return;
     this.session = token; if (!elsewhere) this.keep("session", token);
     void this.offerTools();
     // (A key counts only for whoever sent it: asked again in another's name, a change would be done once more.)
     this.presses.forget(); this.hands.forget(); if (!elsewhere) this.keep("unanswered", "");
-    if (!was) return;
-    this.keeps(0); for (const it of this.awake) it.forget();
-    // (The ways in stay, or the page would jump: without what they say of somebody. Which there are the next answer says.)
-    this.nav = []; this.say({ who: this.view.who + 1, notice: null, ways: this.view.ways.map(({ badge: _, mode: __, ...way }) => way) });
-    if (this.node && !elsewhere) await this.send(`/_edge/nodes/${encodeURIComponent(this.node)}/leave`, { method: "POST" }).catch(() => {});
-    this.load();
+    if (was) {
+      this.keeps(0); for (const it of this.awake) it.forget();
+      // (The ways in stay, or the page would jump: without what they say of somebody. Which there are the next answer says.)
+      this.nav = []; this.say({ who: this.view.who + 1, notice: null, ways: this.view.ways.map(({ badge: _, mode: __, ...way }) => way) });
+      if (this.node && !elsewhere) await this.send(`/_edge/nodes/${encodeURIComponent(this.node)}/leave`, { method: "POST" }).catch(() => {});
+      for (const it of this.awake) if (it !== fresh) void it.load();
+    }
+    // (A node hears who is here by what they ask it. That is little, for all of it is there.)
+    if (this.node) fresh?.soon(true);
   }
   /** The last change asked for at each path, while it has no answer: written down, with its key, before it is sent. Sent again, even
    *  after the page was closed, it is the same change, and not one more; unless something else was asked for there since. Several, where
@@ -384,13 +388,13 @@ export class App {
   /** Ask a route of the application, as whoever is at the page. To press a button is the way to do what an
    *  action says; this is for what a page has to know that no panel told it. Where somebody else is at the page before it is
    *  answered, it fails, as it does where nobody answers: what comes is not for them. */
-  async ask(method: string, path: string, body?: unknown, { on, then, reads, lasts, quiet, over, key }: Asks = {}): Promise<Answered> {
+  async ask(method: string, path: string, body?: unknown, { on, then, as, reads, lasts, quiet, over, key }: Asks = {}): Promise<Answered> {
     // A change has a key of its own: sent again with it, it still happens once.
     // (What is said to sign in is not written down; signing in twice does no harm.)
     const { session } = this, { who } = this.view, one: Sends = { method, path, said: body === undefined ? undefined : JSON.stringify(body), lasts, key }, noted = looks(method) ? undefined : this.keyed([one]);
     if (noted) await noted;
-    const { r, all } = await this.requests(who, session, this.base + path.replace(/^\//, ""), one, { ...on?.says({ then, reads }), ...(one.key && { "idempotency-key": one.key }) }, { on, quiet, over });
-    const both = then && all && "answer" in all, answer = both ? all.answer : all, away = !!r.headers.get("retry-after") || answer?.error?.code === "OFFLINE";
+    const { r, all } = await this.requests(who, session, this.base + path.replace(/^\//, ""), one, { ...on?.says({ then, as, reads }), ...(one.key && { "idempotency-key": one.key }) }, { on, quiet, over });
+    const both = (then || as) && all && "answer" in all && "then" in all, answer = both ? all.answer : all, away = !!r.headers.get("retry-after") || answer?.error?.code === "OFFLINE";
     const answered = { ok: r.ok, status: r.status, body: all, answer, then: both ? all.then : null, away, alone: r.headers.has("x-appd-offline"), pending: r.headers.get("x-appd-pending"), session, key: one.key ?? "" };
     if (lasts) this.told([one], [answered]);
     if (who !== this.view.who) throw new Error("somebody else is here now");

@@ -218,6 +218,10 @@ const tokenOf = (request: Request): string => ask({ op: "token", authorization: 
  *  same scope to read afterwards: both are answered at once, as { status, answer, then }, so a
  *  client that acts and then draws again makes one round trip, not two.
  *
+ *  Where the answer says who somebody is from now on, the screen is to be that person's: `x-then-as: token desk/loans` names the
+ *  property of the answer that has their session, and the path. It has a name of its own because whoever does not know it, an older host
+ *  or a node that answers by itself, would make the screen of whoever asked: from them the answer comes alone, and the client asks for the screen.
+ *
  *  How long whoever asks waits for it is measured (times.ts), of what a component answered:
  *  since `from`, when this host had the request. */
 async function business(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, from = Date.now()): Promise<Response> {
@@ -246,16 +250,27 @@ async function business(request: Request, env: Env, ctx: ExecutionContext, url: 
   const first = means(request).looks ? await look(request, env, ctx, url, app, scope, path, from) : await once(request, env, ctx, url, app, scope, path, request.headers.get("idempotency-key"), from);
   // (To a node goes what there is, and where that leaves off: it asks for the rest itself.)
   if (request.method === "GET" && first.headers.has(FOLLOWS) && !request.headers.has("x-appd-node")) return onward(request, first, env, ctx, url, app, scope, path);
-  const then = request.headers.get("x-then");
-  if (!then || means(request).looks) return first;
+  if (means(request).looks) return first;
+  const headers = new Headers(request.headers), theirs = await sessionIn(first, request);
+  const then = theirs ? theirs.then : request.headers.get("x-then");
+  if (!then) return first;
   const next = new URL(`/${encodeURIComponent(app)}/${encodeURIComponent(scope)}/${then.replace(/^\/+/, "")}`, url);
-  const headers = new Headers(request.headers);
-  headers.delete("x-then");
-  headers.delete("content-length");
+  for (const name of ["x-then", "x-then-as", "content-length"]) headers.delete(name);
+  // (Nor does a node's word on who asked go along with it, or its wish to hear who that is.)
+  if (theirs) { headers.set("authorization", `Bearer ${theirs.token}`); for (const name of ["x-appd-grant", VOUCH]) headers.delete(name); }
   const second = await look(new Request(next, { method: "GET", headers }), env, ctx, next, app, scope, within(next), Date.now());
   const kept: Record<string, string> = {};
   for (const name of ["x-served-by", "x-generation", "x-variant", "idempotency-replayed", "retry-after", "x-appd-took"]) if (first.headers.get(name)) kept[name] = first.headers.get(name)!;
   return json({ status: first.status, answer: await first.json().catch(() => null), then: second.ok ? await second.json().catch(() => null) : null }, first.status, kept);
+}
+
+/** The session that an answer gives whoever asked, and the screen they want to see with it (`x-then-as`). Only what this answer itself gave them counts, and
+ *  nothing where it was asked on the strength of what somebody else showed. */
+async function sessionIn(answer: Response, request: Request): Promise<{ token: string; then: string } | null> {
+  const [, name, then] = /^(\S+) (\S+)$/.exec(request.headers.get("x-then-as") ?? "") ?? [];
+  if (!name || !answer.ok || request.headers.has("x-appd-presented")) return null;
+  const said = await answer.clone().json().catch(() => null) as Record<string, unknown> | null, token = said && Object.hasOwn(said, name) ? said[name] : null;
+  return typeof token === "string" && /^[\x21-\x7e]+$/.test(token) ? { token, then: then! } : null;
 }
 
 /** A request that only looks, made by somebody who waits for the answer. */
@@ -317,7 +332,7 @@ async function once(request: Request, env: Env, ctx: ExecutionContext, url: URL,
   // It is kept until it is answered, to be finished if its sender does not come back. Not what
   // is said to the scope's identity component: nobody is to find a PIN here.
   const { generation } = await published(env, app), secret = ask({ op: "replaySecret", app, scope, method: request.method, path, now: Date.now() });
-  const sent: Sent | null = secret ? null : { app, method: request.method, url: request.url, scope, path, headers: [...request.headers].filter(([name]) => ["authorization", "content-type", "accept"].includes(name) || (name.startsWith("x-") && name !== "x-then" && name !== "x-watch")), body, generation };
+  const sent: Sent | null = secret ? null : { app, method: request.method, url: request.url, scope, path, headers: [...request.headers].filter(([name]) => ["authorization", "content-type", "accept"].includes(name) || (name.startsWith("x-") && !["x-then", "x-then-as", "x-watch"].includes(name))), body, generation };
   // An enrolled node says beforehand what the change is given, and gives it the same if it has
   // to carry it out itself.
   const promise = request.headers.get("x-appd-promise"), node = request.headers.get("x-appd-node");
