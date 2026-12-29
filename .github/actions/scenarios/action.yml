@@ -12,7 +12,7 @@ runs:
   steps:
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
-        pattern: built-*
+        pattern: ${{ startsWith(inputs.part, 'cloud') && 'built-*' || 'built-[!s]*' }}
         path: ${{ runner.temp }}
         merge-multiple: true
     # (All of it is newer than the checkout, so that nothing is built again.)
@@ -40,21 +40,31 @@ runs:
         install_args: "node"
         cache_save: false
     - uses: ./.github/actions/browser
+    # The servers' image, and the one they are given while people work; and who manages the cloud.
+    - if: startsWith(inputs.part, 'cloud')
+      name: the servers' images
+      shell: bash
+      run: |
+        docker load --quiet --input .data/lines.tar
+        node framework/cli/image.mjs --built
+        node framework/cli/image.mjs --built --tag appd:next --version 2
+        framework/cli/appd keygen .appd/operator.json | sed -n 's/.*"key": "\(.*\)".*/APPD_OPERATORS=operator=\1/p' > acceptance/cloud/.env
     - name: axx run
       shell: bash
       working-directory: acceptance
       env:
         PART: ${{ inputs.part }}
       run: |
-        workers=4 tags="not @cloud and not @ios and not @android and not @flutter and not @react-native"
+        profile=github workers=4 tags="not @cloud and not @ios and not @android and not @flutter and not @react-native"
         case "$PART" in
           compilers*) tags+=" and @compilers" ;;
           alone*) tags+=" and not @compilers and @isolated" ;;
           waits*) tags+=" and not @compilers and not @isolated and @waits" workers=10 ;;
           others*) tags+=" and not @compilers and not @isolated and not @waits" ;;
+          cloud*) profile=cloud,github-cloud tags=@cloud workers=1 ;;
           *) echo "no scenarios are called $PART" >&2; exit 1 ;;
         esac
-        axx run --profile github --tags "$tags" --shard "${PART#* }" --workers "$workers" --format progress --format junit:build/axx/junit.xml --format messages:build/axx/messages.ndjson
+        axx run --profile "$profile" --tags "$tags" --shard "${PART#* }" --workers "$workers" --format progress --format junit:build/axx/junit.xml --format messages:build/axx/messages.ndjson
     - if: always()
       id: named
       shell: bash

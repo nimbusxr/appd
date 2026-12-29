@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nimbusxr/axx/main/schemas/v0/axx.schema.json
+# On GitHub's machines (.github/workflows/acceptance.yml), over the profile `cloud`: the scenarios that only a cloud can show. The servers' image
+# and all that is published were built by other machines before. There are two processes in the east, since no other scenario runs beside these.
+run:
+  tags: "@cloud"
+  workers: 1
+services:
+  appd:
+    command: docker compose -f acceptance/cloud/compose.yaml up --wait && exec docker compose -f acceptance/cloud/compose.yaml logs --follow --since 1s
+    env:
+      COMPOSE_PROFILES: ""
+  edge:
+    command: ../target/release/appd-edge serve --port 8790

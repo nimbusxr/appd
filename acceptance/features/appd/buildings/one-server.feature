@@ -14,7 +14,7 @@ Feature: A building with one edge server keeps what it confirmed, whatever becom
       | timeout | 8m                                                  |
 
   Scenario: Its program is killed three times, and it still has what it confirmed
-    When the building command is run with 'try crash --servers 1 --seconds 30'
+    When the building command is run with 'try crash --servers 1 --seconds 30 --built'
     Then the building command's output has the following properties:
       | servers | 1         |
       | right   | true      |
@@ -23,7 +23,7 @@ Feature: A building with one edge server keeps what it confirmed, whatever becom
       | twice   | 0         |
 
   Scenario: Its container is gone with its own disk, and the one that takes its place has it all from the store
-    When the building command is run with 'try anew --servers 1 --seconds 40'
+    When the building command is run with 'try anew --servers 1 --seconds 40 --built'
     Then the building command's output has the following properties:
       | servers | 1         |
       | right   | true      |
@@ -32,7 +32,7 @@ Feature: A building with one edge server keeps what it confirmed, whatever becom
       | twice   | 0         |
 
   Scenario: It is given a new image, and nobody waits longer than eight seconds, not counting what Docker takes to replace the container
-    When the building command is run with 'try update --servers 1 --seconds 30'
+    When the building command is run with 'try update --servers 1 --seconds 30 --built'
     Then the building command's output has the following properties:
       | servers | 1                   |
       | right   | true                |

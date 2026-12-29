@@ -20,7 +20,7 @@ Feature: Three edge servers of one building are one node that outlives any of th
       | timeout | 5m                          |
 
   Scenario: What leaves the building is swallowed without a word, and nobody waits longer than five seconds
-    When the building command is run with 'try silent --seconds 40'
+    When the building command is run with 'try silent --seconds 40 --built'
     Then the building command's output has the following properties:
       | right      | true      |
       | failed     | undefined |
@@ -29,7 +29,7 @@ Feature: Three edge servers of one building are one node that outlives any of th
       | renumbered | 0         |
 
   Scenario: The server in charge loses its power while the way out is gone, and another goes on for it
-    When the building command is run with 'try kill'
+    When the building command is run with 'try kill --built'
     Then the building command's output has the following properties:
       | right      | true      |
       | failed     | undefined |
@@ -38,7 +38,7 @@ Feature: Three edge servers of one building are one node that outlives any of th
       | renumbered | 0         |
 
   Scenario: The server in charge is cut off from the other two, and only one side decides
-    When the building command is run with 'try cut'
+    When the building command is run with 'try cut --built'
     Then the building command's output has the following properties:
       | right      | true      |
       | failed     | undefined |
@@ -47,7 +47,7 @@ Feature: Three edge servers of one building are one node that outlives any of th
       | renumbered | 0         |
 
   Scenario: All three lose their power, and nothing anybody was told is lost
-    When the building command is run with 'try power --seconds 40'
+    When the building command is run with 'try power --seconds 40 --built'
     Then the building command's output has the following properties:
       | right  | true      |
       | failed | undefined |
@@ -55,7 +55,7 @@ Feature: Three edge servers of one building are one node that outlives any of th
       | twice  | 0         |
 
   Scenario: The servers are given a new image one after another, and nobody waits longer than five seconds
-    When the building command is run with 'try update'
+    When the building command is run with 'try update --built'
     Then the building command's output has the following properties:
       | right      | true                |
       | failed     | undefined           |

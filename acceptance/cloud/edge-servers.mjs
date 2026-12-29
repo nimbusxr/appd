@@ -4,7 +4,7 @@
 // meanwhile, and what the cloud has in the end compared with what people were told. A building has three servers,
 // or one (--servers 1).
 //
-//   node acceptance/cloud/edge-servers.mjs try <case>... [--servers 1] [--seconds 50] [--abrupt] [--from <image>]    each case in a building of its own, at once
+//   node acceptance/cloud/edge-servers.mjs try <case>... [--servers 1] [--seconds 50] [--abrupt] [--from <image>] [--built]    each case in a building of its own, at once
 //   node acceptance/cloud/edge-servers.mjs down [<app> <scope>]             remove every building this started, or one
 //
 // Or servers that stay, for a scope of an application that runs (examples/mission/machines.mjs):
@@ -27,7 +27,8 @@
 //   update   each is given another image, one after another (with --from an older one: that is what they begin with)
 //   (`cut-2` is `cut` once more, in another building.)
 //
-// It needs a cloud (`mise run cloud`, or `mise run serve`) and Docker, and at most three cases at a time.
+// It needs a cloud (`mise run cloud`, or `mise run serve`) and Docker, and at most three cases at a time. The handhelds' program is
+// built first, unless it is said (`--built`) that this was done already.
 //
 // Handhelds (`appd-edge`) take turns (acceptance/test-components/turns): a turn is one person's, which only
 // somebody who knows of all of them can see to. Asked of the building afterwards: whatever somebody was
@@ -44,7 +45,7 @@ import { again, docker, dockerWith } from "../../framework/cli/docker.mjs";
 import { IMAGE, image } from "../../framework/cli/image.mjs";
 import { DEFAULT_URL, ROOT, api, placeAmong } from "../host.mjs";
 
-const { values: flags, positionals: [command, ...cases] } = parseArgs({ args: import.meta.main ? process.argv.slice(2) : [], allowPositionals: true, options: { servers: { type: "string", default: "3" }, seconds: { type: "string", default: "50" }, abrupt: { type: "boolean" }, from: { type: "string" }, on: { type: "boolean" }, off: { type: "boolean" } } });
+const { values: flags, positionals: [command, ...cases] } = parseArgs({ args: import.meta.main ? process.argv.slice(2) : [], allowPositionals: true, options: { servers: { type: "string", default: "3" }, seconds: { type: "string", default: "50" }, abrupt: { type: "boolean" }, built: { type: "boolean" }, from: { type: "string" }, on: { type: "boolean" }, off: { type: "boolean" } } });
 const run = promisify(execFile), SECONDS = Number(flags.seconds), HANDHELDS = 6, MACHINES = [1, 2, 3].slice(0, Number(flags.servers)), ONE = MACHINES.length === 1, PREFIX = "appd-edge-";
 /** The image the servers are given while people work. (The name of the first may say a version itself.) */
 const NEXT = `${IMAGE}${/:[^/]*$/.test(IMAGE) ? "-" : ":"}next`;
@@ -393,7 +394,7 @@ if (!import.meta.main) { /* somebody else's to use */ } else if (command === "tr
   const can = Object.keys(HAPPENS).filter((c) => !ONE || !["cut", "half"].includes(c)), asked = cases.length ? cases : can;
   for (const c of asked) if (!can.includes(c.split("-")[0])) throw new Error(`no case "${c}" with so many servers: ${can.join(", ")}`);
   await image(); if (!flags.from && asked.some((c) => c.startsWith("update"))) await image({ tag: NEXT, version: "2" });
-  await run("cargo", ["build", "--release", "-q", "-p", "appd-edge"], { cwd: ROOT });
+  if (!flags.built) await run("cargo", ["build", "--release", "-q", "-p", "appd-edge"], { cwd: ROOT });
   // Whoever stops this in the middle is left with no buildings.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => Promise.all([...standingNow].map((b) => b.down())).finally(() => process.exit(130)));
   const results = await Promise.all(asked.map((c) => attempt(c).then((r) => { console.log(JSON.stringify(r)); return r; })));

@@ -60,6 +60,8 @@ services:
     image: appd-kafka-connect
     mem_limit: 500m
     init: true
+    # The bucket it reads is the cloud's (../cloud/compose.yaml), which is on this machine.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     command: [/opt/kafka/bin/connect-distributed.sh, /connect.properties]
     environment: { KAFKA_HEAP_OPTS: -Xmx160m }
     configs: [{ source: connect, target: /connect.properties }]

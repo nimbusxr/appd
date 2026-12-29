@@ -32,19 +32,20 @@ which starts in a moment: enough for a feature, not for all of them. (On a Mac i
 the disk with every save, and does nothing else meanwhile: composing 16 stores at once takes it 20 seconds.) The
 scenarios tagged `@cloud` take regions and zones away, and run only with the profile.
 
-GitHub runs all that need no phone and no cloud, for every pull request and every push to main (`.github/workflows/acceptance.yml`). A few machines build what a run
-needs, side by side, and each of twenty-five others takes that as it is and runs its share. So nothing is built on those (`axx.github.yaml`), and what is
-waited for longest decides how long all of it takes. For that the scenarios are in four kinds, by their tags:
+GitHub runs all that need no phone, for every pull request and every push to main (`.github/workflows/acceptance.yml`). A few machines build what a run
+needs, side by side, and each of some sixty others takes that as it is and runs its share. So nothing is built on those (`axx.github.yaml`), and what is
+waited for longest decides how long all of it takes. For that the scenarios are in five kinds, by their tags:
 
 | | Which | Why |
 |---|---|---|
 | `compilers` | `@compilers`: they build a component while they run | Their machine has the compilers. The others have Node and nothing else, so a new scenario that builds something needs this tag |
 | `waits` | `@waits`: half a minute and more goes by in them in which nobody does anything, until a line that says nothing is taken for lost, say | They all begin at once, whatever else there is |
 | `alone` | `@isolated`: they kill the process that everybody shares | One after another, and nobody waits for them |
+| `cloud` | `@cloud`: they take a region, a zone, a server or a building's line away | Each has a machine and a cloud to itself, which stands after half a minute (`axx.github-cloud.yaml`, over `axx.cloud.yaml`) |
 | `others` | All the rest | |
 
 Within a kind axx gives every machine the same number of them (`axx run --shard 3/16`). Of a part that fails GitHub keeps for a week what axx reported, what
-the services logged and what the browsers did. The others run on our own machines only.
+the services logged and what the browsers did. Those that need a phone run on our own machines only.
 
 On Linux a container does not reach what listens on 127.0.0.1 of the machine. The scenarios in which a container asks appd need a way there,
 which GitHub's machines are given (`.github/actions/scenarios`: `what containers ask of this machine is led to 127.0.0.1`); on a Mac there is one.

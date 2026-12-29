@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# The acceptance tests (acceptance/): axx runs every scenario that needs no phone and no cloud, as it does on anybody's machine. What that takes is built once, on
+# The acceptance tests (acceptance/): axx runs every scenario that needs no phone, as it does on anybody's machine. What that takes is built once, on
 # several machines side by side, and handed to many others, each of which runs its share (.github/actions/scenarios). acceptance/README.md says
 # how they are shared.
 name: acceptance
@@ -146,6 +146,49 @@ jobs:
           ours: true
           mode: save
 
+  # What is in the servers' image besides the hosts: the followers, what confines workerd, and our workerd, which workerd.yml built.
+  servers:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node"
+          cache_save: ${{ env.KEEP }}
+      - id: built
+        uses: ./.github/actions/built
+        with:
+          for: servers
+          ours: true
+      - uses: ./.github/actions/docker-hub-mirror
+      - run: npm ci --no-audit --no-fund
+      # The programs are built in a container, which keeps what it needs in this volume.
+      - run: |
+          mkdir -p .data target/servers
+          ours=ghcr.io/nimbusxr/workerd:$(node framework/cli/workerd.mjs named)
+          (docker pull --quiet "$ours" && node framework/cli/workerd.mjs take "$ours") &
+          (docker build --quiet --tag appd-lines acceptance/cloud && docker save --output .data/lines.tar appd-lines) &
+          docker volume create --opt type=none --opt o=bind --opt "device=$PWD/target/servers" appd-relay-build
+          node framework/cli/image.mjs programs
+          sudo chown -R "$(id -u)" target/servers
+          wait
+      - run: tar --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/servers.tar.zst" .data/image .data/lines.tar .data/workerd
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: built-servers
+          path: ${{ runner.temp }}/servers.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - if: env.KEEP == 'true' && steps.built.outputs.hit != 'true'
+        uses: ./.github/actions/built
+        with:
+          for: servers
+          ours: true
+          mode: save
+
   # axx with the packs of this project, and what it says of the features before any of them runs.
   axx:
     runs-on: ubuntu-26.04
@@ -187,7 +230,7 @@ jobs:
         with:
           save: true
 
-  # Every one of these scenarios, each in one of these parts. The part that takes longest decides how long all of this
+  # Every scenario that one instance of appd is enough for, each in one of these parts. The part that takes longest decides how long all of this
   # takes: so what waits for a minute itself begins at once, and what has to be alone waits for no others.
   scenarios:
     needs: [appd, components, edge, axx]
@@ -227,3 +270,21 @@ jobs:
       - uses: ./.github/actions/scenarios
         with:
           part: ${{ matrix.part }}
+
+  # And those that take a region, a zone, a server or a building's line away: each on a machine of its own, with a cloud on it (acceptance/cloud/).
+  cloud:
+    needs: [appd, components, edge, servers, axx]
+    name: cloud ${{ matrix.shard }}/38
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/scenarios
+        with:
+          part: cloud ${{ matrix.shard }}/38
