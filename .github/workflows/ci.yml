@@ -172,7 +172,7 @@ jobs:
           persist-credentials: false
       - run: xcrun swift test --package-path sdk/swift
 
-  # The scenarios that need no phone and no cloud, against a host that is up.
+  # The scenarios that need no phone, split over many machines, with a cloud where one needs it.
   acceptance:
     needs: changes
     if: needs.changes.outputs.acceptance == 'true'

@@ -146,10 +146,10 @@ Feature: appd: spatiotemporal composability and durable objects
     And the hartwell.yaml file in the compositions folder contains "embed: false"
     # demo: [voice 11.8s] [show diagram] [as operator] [hold response] [supervisor --> engine] appd is the daemon that reads this file. It works out what can start and in what order, and it runs all of it on workerd, Cloudflare's open-source runtime.
     When the request is executed on supervisor
-    # demo: [voice 15.3s] [show api] [pause 2s] Right now, forty-four components are running. Each one is a WebAssembly module in its own sandbox. It has no network and no files of its own, so when it needs something, it asks appd for it by name.
+    # demo: [voice 15.3s] [show api] [pause 2s] Right now, forty-six components are running. Each one is a WebAssembly module in its own sandbox. It has no network and no files of its own, so when it needs something, it asks appd for it by name.
     And the 2nd ordered request is executed on supervisor
     Then the response payload properties for 2nd ordered response on supervisor are:
-      | components.active | 44   |
+      | components.active | 46   |
       | settled           | true |
     # demo: [cut]
     And the request is executed on router

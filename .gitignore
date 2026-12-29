@@ -27,8 +27,6 @@ examples/*/components/*/build/
 acceptance/test-components/*/build/
 sdk/kotlin/build/
 sdk/conformance/*/build/
-# The film `axx demo` renders (acceptance/README.md).
-/appd.mp4
 .gradle/
 .kotlin/
 .build/
