@@ -57,4 +57,7 @@ starters bring one, in the system's own window, where people are signed in alrea
 
 The press goes out before any screen is asked for, and the screen that they had left is not asked for where it leads somewhere else. Where it signs them in, the screen that comes with it is theirs (ADR 153). Nothing is loaded for any of this before somebody presses.
 
+Android takes an app its connection a few seconds after another one went in front of it, a browser's tab too, and gives it back together with the app. The node in the app found the origin out of reach meanwhile, and for up to a second it still thought so when they were back: it refused the press that they came back
+for. So before a node says that something cannot be done here, it asks once more whether the origin is there. That holds for whatever somebody presses in such a moment, on a phone that comes out of a tunnel as well.
+
 **How we know.** `sdk/schemas/visits.json` has the cases of what is opened and what is believed, for all SDKs. Each SDK has a test for each way that it can end (`sdk/web/test/visit.test.mjs`). `features/appd/visits` shows it on a running host, with an office outside where a toll is paid: in a browser, and in the apps for an iPhone, for Android, in Flutter and in React Native.

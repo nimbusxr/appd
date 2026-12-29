@@ -48,6 +48,32 @@ Feature: A press takes somebody outside from an app on a phone, and back into it
     When the "Pay one crown" text is tapped in the desk app
     Then the desk app shows "The toll is paid"
 
+  @android
+  Scenario: Somebody takes their time outside, and Android takes the app its connection meanwhile: they are back, and it is paid
+    Given a PUT request to /_admin/apps/visit-longer/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.desk.artifact           | shell@1.0.0              |
+      | scopes.main.components.toll.artifact           | toll@1.0.0               |
+      | scopes.main.components.toll.config.office      | ${sys:models.url}/office |
+      | scopes.main.components.greeter.artifact        | greeter@1.0.0            |
+      | scopes.main.components.greeter.config.visitors | true                     |
+    And the request is executed
+    And the helper command with the following properties:
+      | command | mise exec -- node acceptance/helper.mjs |
+      | dir     | ..                                      |
+      | timeout | 2m                                      |
+    And the desk android app with the following properties:
+      | apk        | test-android/build/outputs/apk/debug/starter-debug.apk |
+      | device     | appd-phone                                             |
+      | host ports | 8787, 8086                                             |
+    And the desk app is opened with the "appd-starter://open?at=http://localhost:8787/visit-longer/main/desk/bridge" link
+    And the "Pay the toll" button is tapped in the desk app
+    And the desk app shows "Toll 1 is one crown."
+    And the helper command is run with "until /visit-longer/_health ok=true --steady 9"
+    When the "Pay one crown" text is tapped in the desk app
+    Then the desk app shows "The toll is paid"
+
   @flutter
   Scenario: They pay in a window over the app and are back in it on an Android phone, in an app made with Flutter
     Given a PUT request to /_admin/apps/visit-flutter-android/composition

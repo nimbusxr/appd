@@ -303,6 +303,8 @@ pub struct Node {
     last_mesh: AtomicU64,
     /// When it last asked whether anybody is at the origin at all, while it thought nobody was.
     pub(crate) last_probe: AtomicU64,
+    /// How many times it began to ask that because somebody was about to hear that something cannot be done here (`is_there_again`).
+    looked: AtomicU64,
     /// What was run here every so often, and which time was the last (`wake`).
     woken: Mutex<BTreeMap<String, u64>>,
     /// How long the answers took that this node gave by itself (times.rs).
@@ -422,7 +424,7 @@ impl Node {
         let kept = config.caches.as_deref().filter(|_| config.key.is_some()).and_then(|caches| machine::kept(caches, name, &key));
         let node = Arc::new(Node {
             name: name.to_string(), config, db: Arc::new(Held::new(db)), key, kept, exec: RwLock::new(None), forced_down: AtomicBool::new(false), reachable: AtomicBool::new(reachable), instead: Mutex::new(None),
-            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
+            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
         });
         if !removed {
             node.load();
@@ -560,6 +562,28 @@ impl Node {
         self.put_nothing_off();
         self.failed.store(0, Ordering::SeqCst);
         self.dirty.store(true, Ordering::SeqCst);
+    }
+    /// The origin was out of reach. Whether it is there now.
+    fn finds_it(&self) -> bool {
+        if self.there() && !self.reachable.swap(true, Ordering::SeqCst) {
+            self.is_back();
+            self.tell();
+        }
+        self.reaches()
+    }
+    /// The same, for somebody who wants what cannot be done here, before they are told so. What was so a moment ago says little: a phone takes an
+    /// app's connection away while another app is in front of it, and gives it back together with the app. (However many want to know, it
+    /// is asked once: whoever finds it being asked goes by that, if it began after they came. `since`: how many times it had been asked then.)
+    fn is_there_again(&self, since: u64) -> bool {
+        if self.config.on_its_own() || self.forced_down.load(Ordering::SeqCst) || self.leaves() {
+            return false;
+        }
+        let _one = self.alone(&["/_health".into()]);
+        if self.reaches() || self.looked.load(Ordering::SeqCst) > since {
+            return self.reaches();
+        }
+        self.looked.fetch_add(1, Ordering::SeqCst);
+        self.finds_it()
     }
     /// Whether the origin can be reached, asked now if that is only what was so when something was last asked there: as long as others
     /// answer first, nobody finds out that it has gone. (Once a second, however many want to know.)
@@ -1043,6 +1067,14 @@ impl Node {
     }
     /// The same. `unheard`: the origin was just asked with this already, and did not answer.
     pub(crate) fn answer_after(&self, incoming: &Incoming, on: Option<&Asker>, unheard: bool) -> Response {
+        let (since, online) = (self.looked.load(Ordering::SeqCst), self.online());
+        let answer = self.answer_now(incoming, on, unheard);
+        // Somebody wants something done that cannot be done here, and the origin was taken for unreachable before they came. (Whoever only looks
+        // is not kept waiting: a screen is asked for again as soon as the origin is back. Nor is another node, which has others to ask.)
+        let refused = answer.status == 503 && !looks(&incoming.method) && answer.headers.iter().any(|(name, _)| name == "x-appd-offline");
+        if refused && !online && !unheard && on.is_none() && self.is_there_again(since) { self.answer_now(incoming, on, unheard) } else { answer }
+    }
+    fn answer_now(&self, incoming: &Incoming, on: Option<&Asker>, unheard: bool) -> Response {
         let began = Instant::now();
         // What the origin would not take in, it is not told of afterwards either.
         let may = carries(&incoming.path);
@@ -2456,10 +2488,7 @@ impl Node {
         let now = now_ms();
         if !self.reachable.load(Ordering::SeqCst) && !self.forced_down.load(Ordering::SeqCst) && now.saturating_sub(self.last_probe.load(Ordering::SeqCst)) >= 1_000 {
             self.last_probe.store(now, Ordering::SeqCst);
-            if self.there() && !self.reachable.swap(true, Ordering::SeqCst) {
-                self.is_back();
-                self.tell();
-            }
+            self.finds_it();
         }
         self.tell_first(false);
         // (Where it caught up with an origin that was slow it may still wait for that: `tells`. Nothing else does.)
@@ -2868,6 +2897,43 @@ mod tests {
         let said = node.answer(&pressed, None);
         assert_eq!((said.status, serde_json::from_slice::<Value>(&said.body).unwrap()["error"]["code"].clone()), (503, json!("MOVING")));
         assert!(node.reaches() && !node.owes());
+    }
+
+    /// A phone takes an app's connection away while another app is in front of it, and gives it back together with the app. What somebody does
+    /// in the moment in which they are back is not refused by what was so before.
+    #[test]
+    fn what_cannot_be_done_here_is_not_refused_before_the_origin_was_asked_once_more() {
+        let (lines, there) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(true)));
+        let (heard, is) = (lines.clone(), there.clone());
+        let node = node(&answers(move |line| {
+            heard.lock().unwrap().push(line.split(' ').take(2).collect::<Vec<_>>().join(" "));
+            match (is.load(Ordering::SeqCst), line.contains("/_health")) {
+                (true, true) => (200, ITS, "{}"),
+                (true, false) => (201, ITS, r#"{"token":"ada"}"#),
+                // Whoever asks meanwhile finds it being asked.
+                (false, _) => { std::thread::sleep(Duration::from_millis(300)); (502, "", "") }
+            }
+        }), None);
+        let asks = |method: &str| node.answer(&Incoming { method: method.into(), path: "/app/main/sessions".into(), query: String::new(), headers: vec![("idempotency-key".into(), "emma".into())], body: b"{}".to_vec() }, None).status;
+        let asked = || std::mem::take(&mut *lines.lock().unwrap());
+        node.is_gone();
+        assert_eq!((asks("POST"), asked(), node.reaches()), (201, vec!["GET /app/_health".to_string(), "POST /app/main/sessions".to_string()], true));
+        // Whoever only looks has their answer at once: a screen is asked for again as soon as the origin is back.
+        node.is_gone();
+        assert_eq!((asks("GET"), asked()), (503, vec![]));
+        // Cut off on purpose it asks nobody.
+        node.force(false, false);
+        assert_eq!((asks("POST"), asked()), (503, vec![]));
+        node.force(true, false);
+        // It is still away. However many want to know, it is asked once.
+        there.store(false, Ordering::SeqCst);
+        node.is_gone();
+        let said: Vec<u16> = std::thread::scope(|all| {
+            let all: Vec<_> = (0..6).map(|_| all.spawn(|| node.answer(&Incoming { method: "POST".into(), path: "/app/main/sessions".into(), query: String::new(), headers: Vec::new(), body: b"{}".to_vec() }, None).status)).collect();
+            all.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        let times = asked().len();
+        assert!(said == [503; 6] && (1..=2).contains(&times) && !node.reaches(), "{said:?}, asked {times} times");
     }
 
     /// A firewall does not like one request. The origin is there all the same, and hears the others: but for
