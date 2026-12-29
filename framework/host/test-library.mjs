@@ -40,16 +40,23 @@ const { Entity, Component } = await side(class {
 async function record(ask, { id, method, args: [given] }) {
   const { roll } = desks.get(id.split(/[.-]/)[0]);
   await turns(Math.floor(roll() * 3));
+  if (method === "looks") return (await ask({ op: "state.get", key: "total" })) ?? 0;
+  // (One record asks another, which nobody else asked.)
+  if (method === "hands") return ask({ op: "entity", kind: "book", id: `${given.to}.count`, method: given.n ? "adds" : "looks", args: [given.n] });
   if (method === "adds") { const total = ((await ask({ op: "state.get", key: "total" })) ?? 0) + given; await ask({ op: "state.put", key: "total", value: total }); return total; }
   const all = [...((await ask({ op: "state.get", key: "all" })) ?? []), given];
   await ask({ op: "state.put", key: "all", value: all });
   return all.length;
 }
-async function lends(ask, { args: [{ method, body }] }) {
+async function lends(ask, { args: [{ method, body, query }] }) {
+  if (method === "GET" && query?.by) return { status: 200, body: await ask({ op: "entity", kind: "book", id: `${query.by}.hand`, method: "hands", args: [{ to: query.to }] }) };
+  if (method === "GET" && query?.of) return { status: 200, body: await Promise.all(query.of.split(",").map((desk) => ask({ op: "entity", kind: "book", id: `${desk}.count`, method: "looks", args: [] }))) };
   if (method === "GET") return { status: 200, body: { screen: true } };
   const { desk, n, how } = body, { roll } = desks.get(desk.split("-")[0]), on = (id, method, given) => ask({ op: "entity", kind: "book", id: `${desk}.${id}`, method, args: [given] });
   if (how === "refused") throw new Error("[422] nobody has it");
   const total = await on("count", "adds", n);
+  if (body.to) await on("hand", "hands", { to: body.to, n });
+  for (const more of body.also ?? []) await ask({ op: "entity", kind: "book", id: `${more}.count`, method: "adds", args: [n] });
   await turns(Math.floor(roll() * 3));
   if (how === "late") throw new Error("[409] somebody was quicker");
   return { status: 201, body: { total, lines: await on("lines", "writes", { key: body.key, total }) } };
@@ -61,12 +68,12 @@ let count = 0;
 export const forgets = () => { timers = []; };
 /** A library's desk, in three processes that share what is stored. `slow`: how much time goes by at each turn, at most. `registry`: what
  *  the registry says, where somebody goes by that. A desk may have
- *  others beside it, `${desk}-2`. `older`: what a process answers by itself that has run since the beginning, which one
+ *  others beside it, `${desk}-2`. `copy`: whether a node may have its records. `older`: what a process answers by itself that has run since the beginning, which one
  *  that is started later does not. */
-export function library(roll, slow, { registry, older = () => undefined } = {}) {
+export function library(roll, slow, { registry, copy, older = () => undefined } = {}) {
   const app = `library${++count}`, desk = `desk${count}`, key = "main/loans#1", never = new Promise(() => {});
   const episode = { key, entry: "main/loans", scope: "main", name: "loans", family: "main/loans", arm: "main/loans", seq: 1, state: "active", artifact: { name: "loans", version: "1.0.0", digest: "d1" }, config: null,
-    view: {}, provides: {}, entities: { book: { schema: 1, reads: [] } }, limits: { steps: 1, memory: 1 } };
+    view: {}, provides: {}, entities: { book: { schema: 1, reads: [], copy } }, limits: { steps: 1, memory: 1 } };
   const served = (method, path) => ({ method, path, episode: key, entrypoint: "Loans", phase: "service", open: true });
   const published = { episodes: { [key]: episode }, routes: { main: [served("POST", "/loans"), served("GET", "/desk")] }, tables: {}, splits: {}, generation: 1, grace: {} };
   const objects = new Map(), quiet = new Proxy({}, { get: (_, asked) => (asked === "then" ? undefined : async () => undefined) });

@@ -24,7 +24,7 @@ import { DurableObject } from "cloudflare:workers";
 import { ask } from "./core.ts";
 import { away } from "./again.ts";
 import { says, wrong } from "./logs.ts";
-import { changesOf, loadedAs, propsOf, published, using, workerFor, wrote } from "./runtime.ts";
+import { ALONG, changesOf, gathers, loadedAs, propsOf, published, using, workerFor, wrote } from "./runtime.ts";
 import type { Env, Who } from "./runtime.ts";
 import type { Doc, EpisodeView, Found, InLine, Keeps, Owed, Owner, Ran, Stored } from "./core.gen.ts";
 import type { Seen } from "./watch.ts";
@@ -49,7 +49,7 @@ const LOOKED_MS = 2_000;
 export interface Theirs { schema: number | null; doc: Doc }
 /** What the component's side says of an operation (shim.js.txt). `there`: an enrolled node did it.
  *  `noted`: how many operations are not in the record yet. */
-interface Said { value?: unknown; failed?: string; wrote: boolean; there?: boolean; noted?: number }
+interface Said { value?: unknown; failed?: string; wrote: boolean; put?: boolean; there?: boolean; noted?: number }
 /** Or it is done, and is stored once this host has kept what belongs to that. `found`: what there is then. `wrote`: it changes
  *  the entity, and something is to be run after that. */
 interface Held { found: Pick<Found, "any" | "said">; wrote: boolean; store: () => Promise<Said> }
@@ -59,8 +59,9 @@ interface Named { app: string; scope: string; kind: string; id: string }
 interface Recorded { doc: Doc | null; noted: { n: number; request: string | null; keys: { key: string; value?: unknown }[]; at: number }[]; counted: Record<string, number>[]; state: Stored[] }
 type Counted = { request: string; wrote: Record<string, number>; at: number };
 /** An operation that came: which one it is, and for one that was asked for from within other records, which wait for it, how
- *  whoever looks for a ring sees it (framework/core/src/circles.rs). `facet`: it was handed over there. `off`: it is not to be. */
-interface Came { n: number; line?: InLine; facet?: any; off?: boolean }
+ *  whoever looks for a ring sees it (framework/core/src/circles.rs). `facet`: it was handed over there. `off`: it is not to be.
+ *  `put`: it put something into the record or took it out, be it what was so already. */
+interface Came { n: number; line?: InLine; facet?: any; off?: boolean; put?: boolean }
 
 export class EntityHost extends DurableObject<Env> {
   // The component does one operation at a time, in the order they came. Here nothing waits for
@@ -104,11 +105,17 @@ export class EntityHost extends DurableObject<Env> {
     return this.unlessCrossed(who, async (one) => (await this.hand(by, id, method, args, who, one)).done);
   }
   /** The same, for a request that reads for a watch: how much of the entity it has seen is said with the answer,
-   *  which may be that it was refused. */
-  async watched(by: By, id: string, method: string, args: unknown[], who?: Who | null): Promise<{ seen: Seen; value?: unknown; failed?: string }> {
+   *  which may be that it was refused. And for one whose node takes copies with the answer (runtime.ts, `gathers`): whether it
+   *  put anything into it, and which other records it asked in turn that are to go along. (Where that was there already nothing was
+   *  written, but the node may have an older copy, in which it is not.) */
+  async watched(by: By, id: string, method: string, args: unknown[], who?: Who | null): Promise<{ seen: Seen; wrote: boolean; asked?: string[]; value?: unknown; failed?: string }> {
+    if (who?.watch === ALONG) return gathers(who.replay ?? who.look ?? "", new Set(), async (names) => ({ ...await this.seen(by, id, method, args, who), asked: [...names] }));
+    return this.seen(by, id, method, args, who);
+  }
+  private seen(by: By, id: string, method: string, args: unknown[], who?: Who | null): Promise<{ seen: Seen; wrote: boolean; value?: unknown; failed?: string }> {
     return this.unlessCrossed(who, async (one) => {
-      const { done, seen } = await this.hand(by, id, method, args, who, one);
-      try { return { seen, value: await done }; } catch (e) { if (away(e)) throw e; return { seen, failed: (e as Error).message ?? String(e) }; }
+      const { done, seen } = await this.hand(by, id, method, args, who, one), wrote = () => !!one.put || this.writes > seen[1];
+      try { const value = await done; return { seen, wrote: wrote(), value }; } catch (e) { if (away(e)) throw e; return { seen, wrote: wrote(), failed: (e as Error).message ?? String(e) }; }
     });
   }
   // Two requests may cross: each is in the record that the other one waits for. No host sees that by itself, and
@@ -164,7 +171,7 @@ export class EntityHost extends DurableObject<Env> {
       const facet = await this.own(by, id), seen: Seen = [this.life, this.writes];
       if (one.off) throw new Error("crossed: it was called off");
       one.facet = facet;
-      const done = using(this.env, by.episode, () => alone ? this.whole(facet, by, id, method, args, who, one.n) : this.one(facet, by, id, method, args, who, one.n));
+      const done = using(this.env, by.episode, () => alone ? this.whole(facet, by, id, method, args, who, one) : this.one(facet, by, id, method, args, who, one));
       const over = done.then(() => {}, () => { this.mine = null; });
       this.going.add(over);
       void over.then(() => this.going.delete(over));
@@ -382,18 +389,19 @@ export class EntityHost extends DurableObject<Env> {
     await facet.invoke(by.kind, "", "$keep", [{ doc, upto, counted, state, there }], null);
   }
 
-  private async one(facet: any, by: By, id: string, method: string, args: unknown[], who: Who | null | undefined, n: number, own = false): Promise<unknown> {
+  private async one(facet: any, by: By, id: string, method: string, args: unknown[], who: Who | null | undefined, came: Came, own = false): Promise<unknown> {
     const named = { app: by.app, scope: by.episode.scope, kind: by.kind, id };
     let said: Said;
     try {
-      const did = (await facet.invoke(by.kind, id, method, args, who ?? null, by.merge ? { own } : null, n)) as Said | Held;
+      const did = (await facet.invoke(by.kind, id, method, args, who ?? null, by.merge ? { own } : null, came.n)) as Said | Held;
       said = "store" in did ? await this.stored(by, id, did, who) : did;
     } catch (e) { // the component's side itself broke: how far it got is not known
       this.tell(named);
       throw e;
     }
     // This run of the request was left behind: an enrolled node did it meanwhile.
-    if (said.there) return this.carried(facet, by, id, method, args, who, n);
+    if (said.there) return this.carried(facet, by, id, method, args, who, came);
+    came.put = said.put;
     if (said.wrote) this.tell(named);
     if ((said.noted ?? 0) >= MANY && !this.reading) {
       // Nobody's answer waits for this, and operations go on; only what changes the record does.
@@ -409,15 +417,15 @@ export class EntityHost extends DurableObject<Env> {
   /** The request ran at an enrolled node already, and that node's copy of this entity carries
    *  what it did here. What the entity answered there is the answer; nothing is done twice.
    *  Where this run asks something that one did not, it is done here, as this host's own. */
-  private async carried(facet: any, by: By, id: string, method: string, args: unknown[], who: Who | null | undefined, n: number): Promise<unknown> {
+  private async carried(facet: any, by: By, id: string, method: string, args: unknown[], who: Who | null | undefined, came: Came): Promise<unknown> {
     const kept = (await changesOf(this.env, by.app, who!.replay!).next(who!.replay!, "merged", `${by.app}/${by.episode.scope}/${by.kind}/${id}#${method}`)) as { ok?: unknown; error?: string } | null;
-    if (!kept) return this.one(facet, by, id, method, args, who, n, true);
+    if (!kept) return this.one(facet, by, id, method, args, who, came, true);
     if (typeof kept.error === "string") throw new Error(kept.error);
     return kept.ok ?? null;
   }
 
   /** What is done to the state as a whole. */
-  private async whole(facet: any, by: By, id: string, method: string, args: unknown[], who: Who | null | undefined, n: number): Promise<unknown> {
+  private async whole(facet: any, by: By, id: string, method: string, args: unknown[], who: Who | null | undefined, came: Came): Promise<unknown> {
     const named = { app: by.app, scope: by.episode.scope, kind: by.kind, id };
     // A copy of this entity that a node wrote, to be merged into this one; or no copy, only
     // the question of what this one holds.
@@ -443,16 +451,20 @@ export class EntityHost extends DurableObject<Env> {
       if (mine.length) this.tell(named);
       return mine.length > 0;
     }
-    return this.carried(facet, by, id, method, args, who, n);
+    return this.carried(facet, by, id, method, args, who, came);
   }
 
   /** A copy of this entity for a node, asked for in one go. One that is settled by merge is
    *  merged with the node's own (`theirs`) and given with its record. None: there is nothing of it
-   *  here. `owed`: when something is to be run after its last change. */
-  async copy(by: By, id: string, theirs: Theirs | null): Promise<{ schema: number | null; state: Stored[]; doc?: Doc; owed?: number | null } | null> {
+   *  here. `owed`: when something is to be run after its last change. `at`: how much was written before it was made, for whoever
+   *  has two of them that crossed on the way (framework/core/src/nodes.rs, `newer`). Merged, it does not matter which comes first. */
+  async copy(by: By, id: string, theirs: Theirs | null): Promise<{ schema: number | null; state: Stored[]; doc?: Doc; owed?: number | null; at?: Seen } | null> {
     const owner = this.owner();
     if (!owner && !theirs) return null;
-    if (!by.merge) return { schema: owner?.schema ?? null, state: (await this.invoke(by, id, "$dump", [])) as Stored[], owed: this.owed()?.at };
+    if (!by.merge) {
+      const { done, seen } = await this.hand(by, id, "$dump", [], null, { n: ++this.came }), state = (await done) as Stored[];
+      return { schema: owner?.schema ?? null, state, owed: this.owed()?.at, at: seen };
+    }
     const { state, doc } = (await this.invoke(by, id, "$settle", [theirs])) as { state: Stored[]; doc: Doc };
     return { schema: this.owner()?.schema ?? null, state, doc };
   }

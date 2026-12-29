@@ -26,3 +26,8 @@ export const WORD: Record<Why, string> = { away: "moving", busy: "busy", crossed
 export const about = (ms: number): number => ms * (0.5 + Math.random());
 /** `most`: and never longer than this. */
 export const nap = (ms: number, most = Infinity): Promise<void> => new Promise((on) => setTimeout(on, Math.min(about(ms), most)));
+/** What somebody says, or nothing if they take longer than that. (Exactly that: `nap` is for whoever asks again.) */
+export async function atMost<T>(ms: number, asked: Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([asked, new Promise<undefined>((on) => { timer = setTimeout(on, ms); })]).finally(() => clearTimeout(timer));
+}

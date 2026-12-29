@@ -11,6 +11,7 @@
 // somebody who died is finished. So one alarm does for all sixteen, and there is none once nothing was changed for a while (ADR 114).
 import { DurableObject } from "cloudflare:workers";
 import type { Due } from "./core.gen.ts";
+import { atMost } from "./again.ts";
 import { ask } from "./core.ts";
 import { says, wrong } from "./logs.ts";
 import { allChanges } from "./runtime.ts";
@@ -83,8 +84,3 @@ export class Clock extends DurableObject<Env> {
 const turnsOf = (app: string, due: Due[]) => ask({ op: "turns", app, due, now: Date.now() });
 /** How often is part of the name, so that a component that wants it more often is not told it was already done. */
 const nameOf = (d: Due): string => `${d.scope}${d.path}:${d.seconds}`;
-/** What somebody says, or nothing if they take longer than that. */
-async function atMost<T>(ms: number, asked: Promise<T>): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout>;
-  return Promise.race([asked, new Promise<undefined>((on) => { timer = setTimeout(on, ms); })]).finally(() => clearTimeout(timer));
-}

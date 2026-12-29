@@ -90,6 +90,8 @@ curl -X POST http://127.0.0.1:8790/_edge/nodes/default/sync
 …
 ```
 
+Whatever somebody changes at the device is there sooner: the origin sends copies of the records that a change wrote along with its answer, and of those on the screen that comes with it. So if the connection goes right after somebody lent a book, the device they lent it at knows of the loan.
+
 ## Take the connection away
 
 ```sh

@@ -364,3 +364,16 @@ export async function wrote(env: Env, app: string, key: string, write: Seen): Pr
 }
 /** The requests going on here that read for a watch (by `look`), and how much each has seen of what it touched. */
 export const reading = new Map<string, Map<string, Seen>>();
+/** What records a request touched whose node takes copies of them with the answer (edge.ts, `along`), by its `replay` or its `look`: of a change
+ *  those it wrote, of the screen behind it those it read. `users`: how many here add to them. Where a record is asked that is in another
+ *  process, what it asked in turn is gathered there, and comes back with what it answers (entity.ts, `watched`): nobody is asked for it. */
+const gathering = new Map<string, { names: Set<string>; users: number }>();
+export const gathered = (key: string): Set<string> | undefined => gathering.get(key)?.names;
+export async function gathers<T>(key: string, names: Set<string>, work: (names: Set<string>) => Promise<T>): Promise<T> {
+  const mine = gathering.get(key) ?? { names, users: 0 };
+  gathering.set(key, mine);
+  mine.users++;
+  try { return await work(mine.names); } finally { if (!--mine.users) gathering.delete(key); }
+}
+/** What `Who.watch` says of such a request, which is no watch of anybody's. */
+export const ALONG = "_along";

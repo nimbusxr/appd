@@ -276,6 +276,27 @@ pub struct Copies {
     pub refused: Vec<String>,
 }
 
+/// How much had been written in a record when a copy of it was made: in which life of what keeps it at the origin, and how often in that one.
+pub type Written = (String, u64);
+/// The copy of a record that a node took last: `at`, if whoever gave it said so, and as the how manyeth of all that it took.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Taken {
+    pub at: Option<Written>,
+    pub turn: u64,
+}
+
+/// A node is given copies when it catches up, and with the answers to changes, and these cross on the way: is this one to be taken, or may what
+/// is there be newer? The origin's own count says so. Where it does not (what keeps the record there began anew in between, the record is
+/// gone, or it is an older origin's), one that was asked for before the last one came may be the older of the two, and the node asks again.
+/// `asked`: how many the node had taken when it asked for this one.
+pub fn newer(had: Option<&Taken>, at: Option<&Written>, asked: u64) -> bool {
+    let Some(had) = had else { return true };
+    match (&had.at, at) {
+        (Some((life, had)), Some((same, now))) if life == same => now >= had,
+        _ => had.turn <= asked,
+    }
+}
+
 /// A stored thing by its name: the component that implements its kind, if one does, and the
 /// scope, kind and id in the name.
 fn owned<'a, 'b>(p: &'a Published, app: &str, name: &'b str) -> (Option<&'a EpisodeView>, &'b str, &'b str, &'b str) {
@@ -533,6 +554,24 @@ mod tests {
         // One of several is enough, and there may be none.
         assert!(waited_for(&[said(false, Some(0)), said(true, None), said(true, Some(39_000))]));
         assert!(!waited_for(&[said(false, Some(0)), said(true, Some(41_000))]) && !waited_for(&[]));
+    }
+
+    #[test]
+    fn of_two_copies_that_cross_on_the_way_the_newer_one_stays() {
+        let at = |life: &str, n: u64| (life.to_string(), n);
+        let had = |at: Option<Written>, turn: u64| Some(Taken { at, turn });
+        // It never had one.
+        assert!(newer(None, None, 0) && newer(None, Some(&at("a", 1)), 0));
+        // The origin counted, and it does not matter which was asked for first.
+        for asked in [0, 9] {
+            assert!(newer(had(Some(at("a", 2)), 5).as_ref(), Some(&at("a", 3)), asked) && newer(had(Some(at("a", 2)), 5).as_ref(), Some(&at("a", 2)), asked));
+            assert!(!newer(had(Some(at("a", 3)), 5).as_ref(), Some(&at("a", 2)), asked));
+        }
+        // It cannot say: one that was asked for since then is newer, and of any other nobody knows.
+        for (before, now) in [(Some(at("a", 7)), Some(at("b", 1))), (Some(at("a", 7)), None), (None, Some(at("b", 1))), (None, None)] {
+            assert!(newer(had(before.clone(), 5).as_ref(), now.as_ref(), 5), "{before:?} {now:?}");
+            assert!(!newer(had(before.clone(), 5).as_ref(), now.as_ref(), 4), "{before:?} {now:?}");
+        }
     }
 
     #[test]

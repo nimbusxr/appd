@@ -194,6 +194,9 @@ was measured, and what concerns only those who work on appd.
   many addresses is still asked about once for each session and device in that time.
 - A node remembers one session for each scope, the last one used, and reads ahead as that
   person. A store's node with several people on shift copies what the last of them can read.
+- What a change wrote is at the node with its answer (ADR 155), unless that is more than 64 records or 32 KB. What somebody
+  only looked at, and who they are right after they signed in, it has a moment later: a connection that goes before that
+  leaves the node without it.
 - For a kind that may begin at a node (`begin`), the node cannot tell a record that was never
   made from one it was not given.
 - A register that is cut off takes a card without knowing whether it will be declined: the payment
