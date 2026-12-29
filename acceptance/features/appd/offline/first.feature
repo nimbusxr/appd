@@ -4,7 +4,7 @@ Feature: A node asks another node before it asks the origin
   say that a node asks another first: the machine in the building. It passes on what it is
   asked while it can reach the origin, and decides for everybody in the building while it
   cannot. If it is gone, the next one named is asked, then the origin, and only where nothing
-  answers does a handheld decide by itself.
+  answers does a handheld decide by itself. Then, and not before, its apps say that it is offline.
 
   In every scenario the machines and the handhelds are programs of their own, a turn is given to
   one person only, and the origin ends up with every turn people were told of: the same ticket
@@ -27,7 +27,7 @@ Feature: A node asks another node before it asks the origin
     When the building command is run with 'out first-out'
     Then the building command's output has the following properties:
       | told    | 1 a, 2 a, 3 b, 4 a |
-      | link    | down               |
+      | link    | up                 |
       | origin  | 1 a                |
       | settled | 4                  |
       | rung    | 4                  |
@@ -47,6 +47,25 @@ Feature: A node asks another node before it asks the origin
       | settled | 6                  |
       | rung    | 6                  |
       | same    | true               |
+
+  Scenario: Whoever uses a handheld is offline while it decides by itself, and not while the machine in the building does
+    An app shows how its connection is, and how much will be sent once it is back. What the machine took,
+    the machine sends. Whoever sits at a screen that the machine itself serves is not offline either.
+    Given a PUT request to /_admin/apps/first-gone/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.turns.artifact | turns@1.0.0 |
+    And the request is executed
+    When the building command is run with 'gone first-gone'
+    Then the building command's output has the following properties:
+      | told     | 1 a, 2 a, 3 b, 4 a            |
+      | handheld | up, 0 to send, not offline    |
+      | machine  | up, 3 to send, not offline    |
+      | alone    | 5 a: down, 1 to send, offline |
+      | back     | up, 0 to send, not offline    |
+      | settled  | 5                             |
+      | rung     | 5                             |
+      | same     | true                          |
 
   Scenario: What a handheld did alone reaches the machine while it is telling the origin of the rest, and is counted once
     Given a PUT request to /_admin/apps/first-late/composition

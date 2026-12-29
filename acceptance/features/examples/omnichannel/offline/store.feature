@@ -130,7 +130,7 @@ Feature: A store goes on trading when it cannot reach the origin
     And the 5th ordered request is executed
     Then the 8th ordered response status code is 200 on edge
     And the response payload property status is "picked-up" for 8th ordered response on edge
-    And the response header x-appd-offline is '"true"' for 8th ordered response on edge
+    And the response header x-appd-pending matches ^[0-9a-f-]{36}$ for 8th ordered response on edge
     And the response payload properties for 9th ordered response on edge are:
       | onHand   | 4 |
       | reserved | 0 |
@@ -206,7 +206,7 @@ Feature: A store goes on trading when it cannot reach the origin
     And the 6th ordered request is executed
     Then the 8th ordered response status code is 200 on edge
     And the response payload property status is "picked-up" for 8th ordered response on edge
-    And the response header x-appd-offline is '"true"' for 8th ordered response on edge
+    And the response header x-appd-pending matches ^[0-9a-f-]{36}$ for 8th ordered response on edge
     And the response payload properties for 9th ordered response on edge are:
       | onHand   | 4 |
       | reserved | 0 |
@@ -351,7 +351,7 @@ Feature: A store goes on trading when it cannot reach the origin
       | account.id   | staff_e85a13f0b7c9264d |
       | account.name | Sam Whitlock           |
     And the response payload property token matches ^[0-9a-f]{64}$ for 6th ordered response on edge
-    And the response header x-appd-offline is '"true"' for 6th ordered response on edge
+    And the response header x-appd-pending matches ^[0-9a-f-]{36}$ for 6th ordered response on edge
 
   Scenario: A sign-in made while cut off is made again at the origin, and what was typed is not kept
     Given a PUT request to /_admin/apps/box-again/composition

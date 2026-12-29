@@ -500,7 +500,7 @@ curl -X PUT :8790/_edge/nodes/handheld-7 -d '{"origin":"http://127.0.0.1:8787","
 
 While the box reaches the origin it only passes on what it is asked. If it is gone, the next one in
 the list is asked, then the origin, and where nobody answers the device decides by itself, from what
-the box last knew. Both have to be enrolled for the same scope, and what goes between them is sealed.
+the box last knew. Only then does an app on it say that it is offline. Both have to be enrolled for the same scope, and what goes between them is sealed.
 Other nodes are answered at an address of their own, and nobody else is (ADR 79).
 
 What a whole building depends on is an **edge server**: the same node, in workerd, as the cloud runs

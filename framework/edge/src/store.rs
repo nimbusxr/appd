@@ -839,9 +839,9 @@ impl Db {
     pub fn request(&self, id: &str) -> Option<Queued> {
         self.queued("WHERE id = ?", [id]).pop()
     }
-    /// How many there are in each state.
-    pub fn states(&self) -> BTreeMap<String, u64> {
-        let count = || -> rusqlite::Result<BTreeMap<String, u64>> { self.0.prepare("SELECT state, COUNT(*) FROM outbox GROUP BY state")?.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?.collect() };
+    /// How many there are in each state. `all`: of what waits, also what another node has, and sends on.
+    pub fn states(&self, all: bool) -> BTreeMap<String, u64> {
+        let count = || -> rusqlite::Result<BTreeMap<String, u64>> { self.0.prepare("SELECT state, COUNT(*) FROM outbox WHERE ? OR state <> 'pending' OR mode <> 'with' GROUP BY state")?.query_map([all], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?.collect() };
         count().unwrap_or_default()
     }
     fn queued(&self, which: &str, with: impl rusqlite::Params) -> Vec<Queued> {
@@ -1284,7 +1284,7 @@ mod tests {
         db.settle("held", "held", 401, "{}", 1_000);
         db.settle("next", "refused", 409, "{}", 1_000 + OVER_MS);
         assert_eq!((db.became("done"), db.request("done").is_some()), (Some((201, "{}".into())), true));
-        assert_eq!(db.states(), [("applied", 1), ("held", 1), ("pending", 1), ("refused", 1)].map(|(state, n)| (state.to_string(), n)).into());
+        assert_eq!(db.states(false), [("applied", 1), ("held", 1), ("pending", 1), ("refused", 1)].map(|(state, n)| (state.to_string(), n)).into());
         // Another is over, a little later: then the first of them goes.
         db.settle("next", "refused", 409, "{}", 1_001 + OVER_MS);
         assert_eq!((ids(db.outbox(None)), ids(db.waiting())), (vec!["next".into(), "waits".into(), "held".into()], vec!["waits".into(), "held".into()]));

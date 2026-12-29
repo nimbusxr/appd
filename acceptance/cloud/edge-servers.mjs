@@ -163,7 +163,9 @@ class Building {
     for (let i = 0; i < 2; i++) { await this.sync(1); await Promise.all(this.handhelds.map((node) => well(api("POST", `/_edge/nodes/${node}/sync`, {}, this.hands.url)))); }
     await until(`${this.name}: every handheld asks the servers`, async () => (await Promise.all(this.handhelds.map((node) => this.hand(node)))).every((s) => s.first.some((one) => one.asked) && s.components.length));
   }
-  hand = (node) => well(api("GET", `/_edge/nodes/${node}`, undefined, this.hands.url));
+  hand = (node, what = "") => well(api("GET", `/_edge/nodes/${node}${what}`, undefined, this.hands.url));
+  /** What a handheld has yet to hear of: what it did itself, and its copies of what the servers took. */
+  waits = async (node) => ({ ...await this.hand(node), left: (await this.hand(node, "/outbox")).requests.filter((it) => it.state === "pending").length });
   /** Somebody at the screen, which one of the servers answers. */
   async screen(m, path, body, key) {
     const said = (await within(this.box("appd", m), "curl", "-sS", "-m", "8", "-w", "\\n%{http_code}", "-H", "content-type: application/json", "-H", `idempotency-key: ${key}`, "-d", JSON.stringify(body), `http://127.0.0.1:8790${path}`)).split("\n");
@@ -176,13 +178,13 @@ class Building {
     const stood = { ms: 0, why: "" };
     for (let least = Infinity, since = Date.now(), why = "", all = []; ; await wait(250)) {
       // (The one that has it may be between two of them: then nobody answers, or it says that it is.)
-      try { const now = [...await Promise.all(this.handhelds.map(this.hand)), await this.inside(await this.has(), "/_edge/nodes/default")]; const not = now.find((s) => !s.outbox); if (not) why = not.error?.message ?? why; else all = now; } catch { /* asked again */ }
-      const left = all.reduce((n, s) => n + s.outbox.pending, 0);
+      try { const server = await this.inside(await this.has(), "/_edge/nodes/default"); if (!server.outbox) why = server.error?.message ?? why; else all = [...await Promise.all(this.handhelds.map(this.waits)), { ...server, left: server.outbox.pending }]; } catch { /* asked again */ }
+      const left = all.reduce((n, s) => n + s.left, 0);
       why = all.find((s) => s.problem)?.problem ?? why;
       if (Date.now() - since > stood.ms) Object.assign(stood, { ms: Date.now() - since, why });
-      if (all.length && !left && all.every((s) => s.link === "up")) return `${(stood.ms / 1000).toFixed(1)} s${stood.why && `: ${stood.why}`}`;
+      if (all.length && !left && all.every((s) => s.link === "up") && !all.at(-1).problem) return `${(stood.ms / 1000).toFixed(1)} s${stood.why && `: ${stood.why}`}`;
       if (all.length && left < least) { least = left; since = Date.now(); why = ""; }
-      if (Date.now() - since > 60_000) throw new Error(`${this.name}: for a minute the cloud was told nothing more: ${all.map((s) => `${s.node} has ${s.outbox.pending} left, its link is ${s.link}${s.problem ? ` (${s.problem})` : ""}`).join("; ") || "nobody says what is left"}`);
+      if (Date.now() - since > 60_000) throw new Error(`${this.name}: for a minute the cloud was told nothing more: ${all.map((s) => `${s.node} has ${s.left} left, its link is ${s.link}${s.problem ? ` (${s.problem})` : ""}`).join("; ") || "nobody says what is left"}`);
     }
   }
   async down() { this.hands?.child.removeAllListeners("exit"); this.hands?.child.kill("SIGKILL"); this.way.close(); await this.compose("down", "-v", "--remove-orphans", "-t", "1").catch(() => {}); }
@@ -366,16 +368,17 @@ export async function up(app, scope) {
 /** The way out of its building is gone: what the servers send to the cloud never arrives. */
 export async function line(app, scope, on) {
   const b = new Building(named(app, scope), app, scope);
-  if (on) { await b.mend(); return until(`${b.name}: the servers told the cloud everything`, async () => { const s = await b.inside(await b.has(), "/_edge/nodes/default"); return s.link === "up" && s.outbox.pending === 0; }, 60); }
+  if (on) { await b.mend(); return until(`${b.name}: the servers told the cloud everything`, async () => { const s = await b.inside(await b.has(), "/_edge/nodes/default"); return !s.problem && s.outbox.pending === 0; }, 60); }
   const cloud = new URL(DEFAULT_URL).port || 80;
   const [far] = (await within(b.box("appd", 1), "getent", "ahostsv4", "host.docker.internal")).split(/\s/);
   await b.net(MACHINES.map((m) => [b.box("appd", m), [far]]), ` match ip dport ${cloud} 0xffff`);
   // A line that is dead says nothing. The servers find out as soon as somebody wants something of them that they
-  // ask the cloud about, and only after a minute if nobody does: so somebody does.
+  // ask the cloud about, and only after a minute if nobody does: so somebody does. (For whoever they answer nothing is offline. They
+  // say what is wrong to whoever looks after them.)
   await until(`${b.name}: the servers know that they are alone`, async () => {
     const m = await b.has();
-    await within(b.box("appd", m), "curl", "-s", "-m", "8", "-o", "/dev/null", `http://127.0.0.1:8790/${app}/${scope}/`).catch(() => {});
-    return (await b.inside(m, "/_edge/nodes/default")).link === "down";
+    const answered = await within(b.box("appd", m), "curl", "-s", "-m", "8", "-o", "/dev/null", `http://127.0.0.1:8790/${app}/${scope}/`).then(() => true, () => false);
+    return answered && (await b.inside(m, "/_edge/nodes/default")).problem;
   }, 60);
 }
 export async function lose(app, scope) { const b = new Building(named(app, scope), app, scope), m = await b.has(); await b.lose(m); return m; }

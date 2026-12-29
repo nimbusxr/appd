@@ -39,7 +39,8 @@ while that can be reached (or the machine in the building that is asked first), 
 **Up to where somebody was told counts only where it was said** (`framework/core/src/follows.rs`). A node that is cut off numbers by itself what happens there, and the origin numbers it anew when it hears of it. Whoever went on at the
 origin from the node's 41 could miss something. So the host adds who said it, and nobody else goes on from there: they answer 410. The answer ends, and whoever asked asks again. That is so when the line goes and when it is back.
 
-- **What the component reads out of the address** (`?after=41`) is its own affair. A number that a node gave by itself may be another thing's later. An answer that was given so says `x-appd-offline`.
+- **What the component reads out of the address** (`?after=41`) is its own affair. A number that a node gave by itself may be another thing's later. An answer that a device gave so says `x-appd-offline`, and one that a machine
+  in the building gave does not say it (ADR 79).
   The small Kubernetes in `examples/kubernetes` had only counted, and a machine in a building never heard of a pod that was given to it at the origin meanwhile. Its versions now end with digits that come of all changes before, so a
   number of another history is found out, and answered with 410.
 - **In a browser whose web app goes on offline**, a worker stands between the page and the origin, and the browser ends it when it likes. So the answer goes past it, from the origin. Cut off, it ends with what there is. `EventSource` asks

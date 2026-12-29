@@ -32,8 +32,13 @@ function origin(names = [], scopes = ["main"], route = null) {
   const payload = JSON.stringify({ app: "library", scopes, generation: 1, snapshot: { episodes, routes: route ? { main: [route] } : {}, tables: {}, splits: {} }, held: {}, artifacts: installed.map(({ artifact }) => artifact), nodes: [], listed: "" });
   const signature = sign(null, Buffer.from(`appd-bundle\n${sha(payload)}`), privateKey).toString("base64");
   // `takes`: so many milliseconds for each answer, and those that somebody waits for as long come when the test says so (`due`).
-  const it = { asked: [], held: null, lets: null, takes: 0, due: [] };
-  const says = { told: ({ told }) => ({ became: told.map(() => ({ status: 201, answer: "{}", is: "applied", counted: null, again: false })) }), bundle: (asked) => asked.have === 1 ? { current: true } : { payload, key, signature }, replica: () => ({ generation: 1, entities: [] }) };
+  // `knows`: the key of a node that the operator enrolled.
+  const it = { asked: [], held: null, lets: null, takes: 0, due: [], knows: null };
+  const says = { told: ({ told }) => ({ became: told.map(() => ({ status: 201, answer: "{}", is: "applied", counted: null, again: false })) }), bundle: (asked) => asked.have === 1 ? { current: true } : { payload, key, signature }, replica: () => ({ generation: 1, entities: [] }),
+    enrolment: () => {
+      const word = it.knows && JSON.stringify({ app: "library", name: "desk", key: it.knows, scopes, issued: Date.now(), expires: Date.now() + 60_000 });
+      return word && { payload: word, signature: sign(null, Buffer.from(`appd-enrolled\n${word}`), privateKey).toString("base64") };
+    } };
   it.fetch = async ({ url }, body, whole, silent) => {
     const what = new URL(url).pathname.split("/").at(-1);
     it.asked.push({ what, whole, silent });
@@ -49,9 +54,9 @@ function origin(names = [], scopes = ["main"], route = null) {
   };
   return it;
 }
-async function opened(at, server = true) {
+async function opened(at, server = true, scopes = server ? ["main"] : null) {
   const said = [], cannot = () => { throw new Error("nothing runs here"); };
-  const node = await start(module, { name: "desk", server, app: "library", origin: "https://library.example", ...(server && { scopes: ["main"] }) }, none,
+  const node = await start(module, { name: "desk", server, app: "library", origin: "https://library.example", ...(scopes && { scopes }) }, none,
     { apart: server, compile: cannot, forget: cannot, run: cannot, fetch: at.fetch, log: (line) => said.push(line) }, (why) => said.push(`ended: ${why}`));
   const status = async () => JSON.parse(new TextDecoder().decode((await node.control("GET", null, none)).body));
   return { node, said, status };
@@ -121,13 +126,32 @@ test("what was kept here is told to the origin in one request, and by itself whe
   }
 });
 
+test("whoever is answered by an edge server is not offline, whatever it reaches, and whoever has the node on their own device is", async () => {
+  const route = { method: "POST", path: "/loans", episode: "main/loans", entrypoint: "Lend", phase: "service", open: true, offline: "queue" };
+  const lend = { method: "POST", path: "/library/main/loans", query: "" }, text = ({ body }) => new TextDecoder().decode(body), offline = ({ headers }) => headers.some(([name]) => name === "x-appd-offline");
+  // (What people have for themselves is enrolled nowhere.)
+  for (const [server, scopes] of [[true, ["main"]], [true, null], [false, null]]) {
+    const at = origin([], scopes, route), { node, status } = await opened(at, server, scopes), alone = !scopes;
+    at.knows = (await status()).key;
+    await node.tick();
+    const { link, problem } = await status();
+    await node.control("POST", "link", encode({ up: false }));
+    const kept = await node.handle({ ...lend, headers: [["idempotency-key", "one"], ["content-type", "application/json"]] }, encode({ book: "emma" }));
+    const listed = await node.handle({ ...lend, path: "/library/_together", headers: [] }, encode({ scope: "main", asks: [{ key: "two", method: "POST", path: "/loans", body: "{}" }] }));
+    const refused = await node.handle({ ...lend, method: "GET", headers: [] }, none), then = await status();
+    assert.deepEqual([kept.status, JSON.parse(text(listed)).answers.map(({ status }) => status), refused.status, then.outbox.pending], [202, [202], 404, 2]);
+    assert.deepEqual([link, problem, then.link, then.problem], ["up", null, alone ? "down" : "up", alone ? null : "the origin cannot be reached"]);
+    assert.deepEqual([offline(kept), offline(listed), text(listed).includes("x-appd-offline")], [alone, alone, alone]);
+  }
+});
+
 test("an origin that is slower than anybody waits is caught up with beside everything else, and whoever asks is answered here meanwhile", async () => {
   const at = origin(), { node, said, status } = await opened(at), link = async () => { const { link, problem } = await status(); return [link, problem]; };
   await node.tick();
   at.takes = Infinity;
   const began = Date.now();
   await node.control("POST", "sync", none);
-  assert.equal((await link())[0], "down");
+  assert.deepEqual(await link(), ["up", "the origin could not be reached: nothing came for 15 s"]);
   // (It is left alone for as long as it took to fail.)
   await new Promise((on) => setTimeout(on, Date.now() - began + 5));
   // It is there again, and each of its answers takes three seconds.
@@ -137,15 +161,16 @@ test("an origin that is slower than anybody waits is caught up with beside every
   while (!over) {
     await idle();
     await node.tick();
-    rounds.push((await node.handle({ method: "GET", path: "/library/main/loans", query: "", headers: [] }, none)).status, (await link())[0]);
+    rounds.push((await node.handle({ method: "GET", path: "/library/main/loans", query: "", headers: [] }, none)).status, (await link())[1] === null);
     at.due.shift()?.();
   }
   await beside;
   // (It had waited in vain for as long as it does otherwise, and waits longer now.)
   const asked = at.asked.filter(({ whole }) => whole !== 2_000).map(({ what, silent }) => [what, silent]);
   assert.deepEqual(asked, [["_health", 4_000], ["bundle", 30_000], ["enrolment", 30_000], ["replica", 30_000]]);
-  // (Nothing that is installed here could answer: it says so, and does not wait for the origin.)
-  assert.deepEqual([[...new Set(rounds)], await link(), said.filter((line) => line.startsWith("ended"))], [[503, "down"], ["down", null], []]);
+  // (Nothing that is installed here could answer: it says so, and does not wait for the origin. Whoever looks after it hears all along that
+  // the origin is away.)
+  assert.deepEqual([[...new Set(rounds)], await link(), said.filter((line) => line.startsWith("ended"))], [[503, false], ["up", "the origin cannot be reached"], []]);
   // And as soon as it is quick again it is asked again.
   at.takes = 0;
   await new Promise((on) => setTimeout(on, 1_050));
@@ -201,7 +226,7 @@ test("how long an answer may take counts from when workerd lets the question go,
   t.mock.timers.tick(14_000); await calm();
   assert.equal((await status()).link, "up");
   t.mock.timers.tick(1_000); await done(again);
-  assert.deepEqual(await status(), { link: "down", problem: "the origin could not be reached: nothing came for 15 s", generation: 1 });
+  assert.deepEqual(await status(), { link: "up", problem: "the origin could not be reached: nothing came for 15 s", generation: 1 });
 });
 
 test("a server that is told to leave has nothing of its node's under way a moment later, however late the origin is, and who waits is told to ask again", async (t) => {

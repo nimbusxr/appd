@@ -16,7 +16,8 @@ use std::time::Duration;
 
 /// What is said with the list and is of the list alone, or is said for each.
 const ITS_OWN: [&str; 6] = ["x-then", "x-then-as", "content-length", "content-type", "idempotency-key", "x-appd-replay"];
-const OFFLINE: &str = "x-appd-offline";
+/// This device answered by itself. For an app it says the same as its node's `link`, so whoever has it from another node does not hand it on to one.
+pub(crate) const OFFLINE: &str = "x-appd-offline";
 
 impl Node {
     pub(crate) fn together(&self, incoming: &Incoming) -> Response {

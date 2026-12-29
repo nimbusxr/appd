@@ -46,6 +46,7 @@ use crate::runtime::{now_ms, Exec, Inputs, Response};
 use crate::sign::{self, Key};
 use crate::store::{at_once, Counts, Db, Grant, Queued, Shared, Unsent, CARRIED_BYTES, TRIES};
 use crate::times::{Measuring, Served};
+use crate::together::OFFLINE;
 use crate::told::{self, How, THERE};
 use crate::waits::{Awaited, Within, WAITS};
 use crate::machine;
@@ -497,10 +498,15 @@ impl Node {
     pub fn online(&self) -> bool {
         self.leaning() || self.reaches()
     }
-    /// What people here see of that: "up" is that the origin hears of what they do. On their own device,
-    /// that it has heard of what they did as well.
-    fn link(&self) -> &'static str {
-        if self.config.on_its_own() || self.online() && !self.leans_alone() && (self.config.enrolled() || !self.tells_now()) { "up" } else { "down" }
+    /// What people here see of that: "down" is that this device decides by itself, and keeps what they do. Where a node that is
+    /// asked first takes it, whatever that one reaches, nothing is different for them from the origin being there. On
+    /// their own device, "up" is that the origin has heard of what they did as well.
+    pub(crate) fn link(&self) -> &'static str {
+        if self.config.on_its_own() || self.is_a_server() || self.online() && (self.config.enrolled() || !self.tells_now()) { "up" } else { "down" }
+    }
+    /// It is no device of anybody's, but an edge server that the operator enrolled: whoever is answered by it has reached the node that is asked first.
+    fn is_a_server(&self) -> bool {
+        os::server() && self.config.enrolled()
     }
 
     /// Behave as if the origin were out of reach, or stop doing so. `apart`: and every other node. It holds while this runs, and is
@@ -799,7 +805,7 @@ impl Node {
 
     /// Check everything about a bundle that can be checked, and only then run it. `origin`: the key it is signed with.
     /// `brought`: this node's program brought it along.
-    fn take(&self, bundle: &Value, origin: &str, brought: bool) -> Result<(), String> {
+    pub(crate) fn take(&self, bundle: &Value, origin: &str, brought: bool) -> Result<(), String> {
         if bundle["app"] != json!(self.config.app) || bundle["scopes"].is_null() == self.config.enrolled() {
             return Err("the bundle is for another application, or for a node the origin takes for another than this one is".into());
         }
@@ -1071,8 +1077,12 @@ impl Node {
         let answer = self.answer_now(incoming, on, unheard);
         // Somebody wants something done that cannot be done here, and the origin was taken for unreachable before they came. (Whoever only looks
         // is not kept waiting: a screen is asked for again as soon as the origin is back. Nor is another node, which has others to ask.)
-        let refused = answer.status == 503 && !looks(&incoming.method) && answer.headers.iter().any(|(name, _)| name == "x-appd-offline");
-        if refused && !online && !unheard && on.is_none() && self.is_there_again(since) { self.answer_now(incoming, on, unheard) } else { answer }
+        let refused = answer.status == 503 && !looks(&incoming.method) && answer.headers.iter().any(|(name, _)| name == OFFLINE);
+        let mut answer = if refused && !online && !unheard && on.is_none() && self.is_there_again(since) { self.answer_now(incoming, on, unheard) } else { answer };
+        if on.is_none() && self.is_a_server() {
+            answer.headers.retain(|(name, _)| name != OFFLINE);
+        }
+        answer
     }
     fn answer_now(&self, incoming: &Incoming, on: Option<&Asker>, unheard: bool) -> Response {
         let began = Instant::now();
@@ -1164,7 +1174,10 @@ impl Node {
             if let Some((status, body)) = named.as_ref().filter(|_| status == 202).and_then(|id| self.db.lock().became(id)) {
                 return again(status, &body, Vec::new());
             }
-            return again(status, said["body"].as_str().unwrap_or(""), vec![("x-appd-offline".into(), "true".into()), ("x-appd-pending".into(), named.unwrap_or_default())]);
+            // (Another node did it, which is still there: then this device is not by itself.)
+            let theirs = self.leaning() && named.as_ref().and_then(|id| self.db.lock().request(id)).is_some_and(|q| q.mode == "with");
+            let alone = Some((OFFLINE.to_string(), "true".to_string())).filter(|_| !theirs);
+            return again(status, said["body"].as_str().unwrap_or(""), alone.into_iter().chain([("x-appd-pending".into(), named.unwrap_or_default())]).collect());
         }
         // An enrolled node says beforehand what the change is given: if it has to carry it out
         // itself after all, it is given the same here (framework/core/src/once.rs).
@@ -1415,8 +1428,9 @@ impl Node {
         let mut response = Response { status: answer.status, content_type, body: answer.body, headers: Vec::new() };
         for (name, value) in &answer.headers {
             // (That it is to be asked again is part of the answer: without it, "this is being
-            // done right now" would read as a refusal.)
-            if (name.starts_with("x-") && (on.is_some() || (!["x-appd-took", "x-appd-vouched"].contains(&name.as_str()) && !Self::between_two(name)))) || HANDED_ON.contains(&name.as_str()) {
+            // done right now" would read as a refusal. That a node which is asked first cannot reach the origin is nothing to
+            // whoever is here: it answered them.)
+            if (name.starts_with("x-") && (on.is_some() || (!["x-appd-took", "x-appd-vouched", OFFLINE].contains(&name.as_str()) && !Self::between_two(name)))) || HANDED_ON.contains(&name.as_str()) {
                 response.headers.push((name.clone(), value.clone()));
             }
         }
@@ -2578,9 +2592,13 @@ impl Node {
         let shut = self.shut().map(|refused| serde_json::from_slice::<Value>(&refused.body).unwrap_or(Value::Null)["error"]["code"].clone());
         // Why it is not told what was done here, or not all of it: nobody sees that by looking at what waits.
         let instead = *self.instead.lock().unwrap();
-        let problem = self.waits_for().or(instead.map(elsewhere)).or(self.problem.lock().unwrap().clone()).or(self.again.lock().unwrap().why.clone());
+        let problem = self.waits_for().or(instead.map(elsewhere)).or(self.problem.lock().unwrap().clone()).or(self.again.lock().unwrap().why.clone())
+            .or_else(|| (self.is_a_server() && !self.reaches()).then(|| "the origin cannot be reached".into()));
+        // What a node that is asked first took waits here only in case it is lost there: that one sends it. Without it this one does, once
+        // it reaches the origin.
+        let sends = self.leans().is_none() && self.reaches();
         let db = self.db.lock();
-        let states = db.states();
+        let states = db.states(sends);
         let count = |state: &str| states.get(state).copied().unwrap_or(0);
         let exec = self.exec.read().unwrap();
         json!({
@@ -2718,7 +2736,7 @@ fn several<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> Result<R, String> +
 }
 
 #[cfg(test)]
-pub(crate) use tests::question;
+pub(crate) use tests::{bundle_of, question};
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3036,7 +3054,7 @@ mod tests {
         bundle_of(signer, generation, &code.map(|code| ("keys", code)).into_iter().collect::<Vec<_>>())
     }
     /// The same with several, each of which serves its name.
-    fn bundle_of(signer: &sign::Key, generation: u64, all: &[(&str, &[u8])]) -> Value {
+    pub(crate) fn bundle_of(signer: &sign::Key, generation: u64, all: &[(&str, &[u8])]) -> Value {
         let (mut episodes, mut routes, mut artifacts) = (json!({}), Vec::new(), Vec::new());
         for (name, code) in all {
             let (manifest, entry) = (manifest(name), format!("main/{name}"));

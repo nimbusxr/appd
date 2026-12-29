@@ -7,6 +7,10 @@ pub use std::sync::{Condvar, Mutex, MutexGuard, RwLock};
 pub use std::time::Instant;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// A program is on the device of whoever uses it. (inside/os.rs has the edge server.)
+pub fn server() -> bool {
+    false
+}
 /// How many requests to the origin are under way at once, when there is much to send or to fetch.
 pub fn at_once() -> usize {
     8

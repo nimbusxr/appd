@@ -286,7 +286,7 @@ A route that a device cannot decide about need not run on it. In the manifest, e
 | `"queue"` | It is not run. The device writes the request down, says so, and sends it later. |
 | `"never"` | It is refused, although the component is there. |
 
-Whatever you choose, tell people what they are looking at. An answer that a device gave by itself carries the header `x-appd-offline: true`, and the SDKs for the web, iOS, Android, Flutter and React Native hand that on.
+Whatever you choose, tell people what they are looking at. An answer that a device gave by itself carries the header `x-appd-offline: true`, and the SDKs for the web, iOS, Android, Flutter and React Native hand that on. Where a server in the building answers the device, an app is not told that it is offline, whether that server reaches the origin or not.
 
 ## In an app
 

@@ -10,6 +10,9 @@
 //! answers, nobody looks after the others, and one that was away may be back. So before it is taken that
 //! nobody is there, each of them has been asked since the last answer any of them gave.
 //!
+//! For whoever uses this node nothing is different while one of them answers, whether that one reaches the origin or not. They are
+//! told that they are offline only where this node decides by itself (`link` in node.rs).
+//!
 //! Both have to be nodes the operator enrolled for a scope they share, and each goes by the list
 //! the origin signed of those, not by what the other says. What is asked is signed by whoever
 //! asks and sealed for the one node it is for (framework/core/src/seal.rs), and the answer is sealed for
@@ -219,6 +222,7 @@ impl Node {
         // (Changing hands, it is there.)
         let not = |why: String, sent: bool, moves: bool| {
             *one.problem.lock().unwrap() = Some(why.clone());
+            let link = self.link();
             let now = self.asks.fetch_add(1, Ordering::SeqCst) + 1;
             if moves {
                 self.answered.fetch_max(now, Ordering::SeqCst);
@@ -228,10 +232,12 @@ impl Node {
                 one.failed.store(now, Ordering::SeqCst);
                 *one.who.lock().unwrap() = None;
             }
-            if one.up.swap(moves, Ordering::SeqCst) != moves {
-                if !moves {
-                    os::say(&format!("[{}] does not ask {} any more for now: {why}", self.name, one.url));
-                }
+            let turned = one.up.swap(moves, Ordering::SeqCst) != moves;
+            if turned && !moves {
+                os::say(&format!("[{}] does not ask {} any more for now: {why}", self.name, one.url));
+            }
+            // (The last of several, which was not there before either: from here on this node decides.)
+            if turned || self.link() != link {
                 self.tell();
             }
             Lost { moves, ..Lost::new(why, sent) }
@@ -660,7 +666,9 @@ impl First {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::node::Config;
+    use crate::front;
+    use crate::node::{bundle_of, question, Config};
+    use crate::together::OFFLINE;
     use appd_core::data::Asking;
 
     /// The origin's word on who somebody is: a node takes the one that is for it, and one that is asked by another node the one that is for that.
@@ -762,6 +770,104 @@ mod tests {
         node.last_probe.store(0, Ordering::SeqCst);
         assert!(changes().is_err_and(|lost| !lost.moves) && !node.reaches());
         assert_eq!(heard(), Vec::<String>::new());
+    }
+
+    /// A component that writes something down anew in its record "one" and says "here", with 201. (Its record is asked with "entity" in the question.)
+    fn writes() -> Vec<u8> {
+        let (goes, puts, asks) = (r#"{"op":"state.delete","key":"n"}"#, r#"{"op":"state.put","key":"n","value":1}"#, r#"{"op":"entity","kind":"list","id":"one","method":"add","args":[]}"#);
+        let says = r#"{"ok":{"status":201,"body":"here"}}"#;
+        let data = |text: &str| text.replace('"', "\\22");
+        wat::parse_str(format!(
+            r#"(module
+                (import "appd" "input_len" (func $length (result i32))) (import "appd" "input_read" (func $read (param i32)))
+                (import "appd" "call" (func $call (param i32 i32) (result i32))) (import "appd" "output" (func $output (param i32 i32)))
+                (memory (export "memory") 1) (data (i32.const 0) "{}") (data (i32.const 128) "{}") (data (i32.const 256) "{}") (data (i32.const 512) "{}")
+                (func (export "appd_handle") (local $at i32)
+                    (local.set $at (i32.add (i32.const 1024) (call $length)))
+                    (call $read (i32.const 1024))
+                    (call $output (i32.const 512) (i32.const {}))
+                    (loop $next
+                        (if (i64.eq (i64.load (local.get $at)) (i64.const {})) (then (drop (call $call (i32.const 0) (i32.const {}))) (drop (call $call (i32.const 128) (i32.const {}))) return))
+                        (local.set $at (i32.sub (local.get $at) (i32.const 1)))
+                        (br_if $next (i32.ge_u (local.get $at) (i32.const 1024))))
+                    (drop (call $call (i32.const 256) (i32.const {})))))"#,
+            data(goes), data(puts), data(asks), data(says), says.len(), i64::from_le_bytes(*b"\"entity\""), goes.len(), puts.len(), asks.len(),
+        )).unwrap()
+    }
+
+    /// A device asks a machine first, and then another, which is never there. For whoever uses the device it is offline where it decides by
+    /// itself, and nowhere else: an app shows what it says of its link, of what waits and with each answer.
+    #[test]
+    fn whoever_uses_a_device_is_told_that_it_is_offline_where_it_decides_by_itself_and_not_where_a_machine_does() {
+        let there = Arc::new(AtomicBool::new(true));
+        let (machine, origin) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+        let at = |of: &std::net::TcpListener| format!("http://{}", of.local_addr().unwrap());
+        let open = |name: &str, first: Vec<String>| Node::open(name, Config { origin: at(&origin), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first, authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false }, None).unwrap();
+        let (decides, device) = (open("box", Vec::new()), open("a", vec![format!("{}/_mesh/box", at(&machine)), "http://127.0.0.1:9/_mesh/spare".into()]));
+        // What the origin gave both: a component, that they are enrolled, and that they know each other.
+        let signs = sign::Key::from_seed([2; 32]);
+        let mut bundle: Value = serde_json::from_str(bundle_of(&signs, 1, &[("keys", &writes())])["payload"].as_str().unwrap()).unwrap();
+        (bundle["scopes"], bundle["snapshot"]["episodes"]["keys"]["entities"]) = (json!(["main"]), json!({ "list": { "schema": 1, "reads": [1], "copy": true, "begin": true } }));
+        let is = |node: &Node| Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None };
+        for (node, other) in [(&decides, &device), (&device, &decides)] {
+            bundle["nodes"] = json!([is(other)]);
+            node.take(&bundle, &signs.public(), false).unwrap();
+            let word = appd_core::present::enrolment("app", &is(node), now_ms(), 60_000);
+            node.db.lock().set_meta("enrolment", &json!({ "payload": word.payload, "key": signs.public(), "signature": signs.sign(&word.message) }).to_string());
+        }
+        let (asked, up) = (decides.clone(), there.clone());
+        std::thread::spawn(move || for mut to in machine.incoming().flatten() {
+            let (head, body) = question(&to);
+            if up.load(Ordering::SeqCst) {
+                let said = front::mesh(&asked, head.split(' ').next().unwrap(), &body).body;
+                let _ = std::io::Write::write_all(&mut to, &[format!("HTTP/1.1 200 So\r\nx-appd: 1\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", said.len()).into_bytes(), said].concat());
+            }
+        });
+        std::thread::spawn(move || for mut to in origin.incoming().flatten() {
+            question(&to);
+            let _ = std::io::Write::write_all(&mut to, b"HTTP/1.1 200 So\r\nx-appd: 1\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}");
+        });
+        let (tells, told) = std::sync::mpsc::channel();
+        device.watch(tells);
+        // What an app hears that was told of a change, and what it asks for then.
+        let last = || told.try_iter().last().map(|said| serde_json::from_str::<Value>(&said).unwrap()["link"].clone());
+        let shown = || { let status = device.status(); (status["link"].as_str().unwrap().to_string(), status["outbox"]["pending"].as_u64().unwrap()) };
+        let press = |key: &str| {
+            let answer = device.handle(&Incoming { method: "POST".into(), path: "/app/main/keys".into(), query: String::new(), headers: vec![("idempotency-key".into(), key.into())], body: b"{}".to_vec() });
+            let has = |name: &str| answer.headers.iter().any(|(had, _)| had == name);
+            (answer.status, has(OFFLINE), has("x-appd-pending"))
+        };
+        let looks = || { device.first.read().unwrap().iter().for_each(|one| one.asked.store(0, Ordering::SeqCst)); device.look_first(); };
+
+        // The origin answers, through the machine.
+        assert_eq!((press("one"), shown()), ((200, false, false), ("up".into(), 0)));
+        // It is gone, and the machine decides for both. The device has a copy of that, which is the machine's to send.
+        decides.force(false, false);
+        device.force(false, false);
+        for _ in 0..2 {
+            assert_eq!((press("two"), shown()), ((201, false, true), ("up".into(), 0)));
+        }
+        assert_eq!(last(), Some(json!("up")));
+        assert_eq!((device.db.lock().outbox(Some("pending")).len(), decides.status()["link"].clone(), decides.status()["outbox"]["pending"].clone()), (1, json!("down"), json!(1)));
+        // The machine is gone too, twice. The device decides, and what it did is what will be sent.
+        for (n, key) in ["three", "four"].into_iter().enumerate() {
+            there.store(false, Ordering::SeqCst);
+            looks();
+            assert_eq!((last(), shown()), (Some(json!("down")), ("down".into(), 0)), "{key}");
+            assert_eq!((press(key), press(key), shown()), ((201, true, true), (201, true, true), ("down".into(), 1)));
+            // Back, it is given that.
+            there.store(true, Ordering::SeqCst);
+            looks();
+            assert_eq!((last(), shown().0), (Some(json!("up")), "up".into()));
+            device.sync().unwrap();
+            assert_eq!((shown(), decides.status()["outbox"]["pending"].clone()), (("up".into(), 0), json!(n + 2)));
+        }
+        // It is gone for good, and the origin is back: now all of it is the device's to send.
+        there.store(false, Ordering::SeqCst);
+        looks();
+        assert_eq!(shown(), ("down".into(), 0));
+        device.force(true, false);
+        assert_eq!(shown(), ("up".into(), 3));
     }
 
     /// The origin hears everything and answers nothing. Whatever a node asks it for through another, the other says so before the

@@ -25,7 +25,7 @@ thread_local! { static SERVER: Cell<bool> = const { Cell::new(false) }; }
 pub fn serve(server: bool) {
     SERVER.with(|it| it.set(server));
 }
-fn server() -> bool {
+pub fn server() -> bool {
     SERVER.with(Cell::get)
 }
 

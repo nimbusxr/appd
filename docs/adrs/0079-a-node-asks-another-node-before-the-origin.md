@@ -89,6 +89,10 @@ decide (it runs what is embedded): the only new thing is whom it asks.
   that: through two machines in a row, the second of them silent, it takes up to twelve seconds, and the
   handheld waits eight. Nothing that is set up here has two in a row. The figures are in
   `framework/edge/src/waits.rs`.
+- **For whoever uses a handheld nothing is different while such a machine answers.** Its app is told that it is offline (`link` in the
+  node's status, `x-appd-offline` with an answer) only where the handheld decides by itself, and then how much the handheld did by
+  itself: what the machine took, the machine sends. A screen that an edge server serves is not offline either. That an edge server
+  does not reach the origin stands in its status, as `problem`, for whoever looks after it.
 - **What was done where nothing answered** is handed to the machine when it is in reach again, done
   there too, and kept as it came for the origin to decide.
 - An edge server listens for other nodes at a port of its own, and answers nothing else there (ADR 87).

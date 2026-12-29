@@ -112,7 +112,6 @@ Feature: A register goes on selling when the store cannot reach the origin
       | change              | 2390                 |
       | register.sales      | 1                    |
       | extras.receipt.path | /receipts/pos-sale-1 |
-    And the response header x-appd-offline is '"true"' for 8th ordered response on edge
     And the response header x-appd-pending matches ^[0-9a-f-]{36}$ for 8th ordered response on edge
     And the response payload property onHand is '3' for 9th ordered response on edge
     And the response payload property onHand is '5' for 3rd ordered response

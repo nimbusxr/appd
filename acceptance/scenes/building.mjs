@@ -13,6 +13,8 @@
 //     dark     and one of them walks to where nothing is in reach, takes one there, and comes back
 //     late     the same, and the one that comes back hands over what it did while the machine is still
 //              telling the origin of the rest
+//     gone     and the machine is out of reach for one of them, which goes on by itself, and then there again: what an app on it
+//              shows of its connection
 //     unheard  the machine does what a handheld asks, its answer is lost, and the handheld does it as
 //              well: they hear of it when they reach each other again
 //     parted   the same, and they never do: each tells the origin
@@ -91,9 +93,14 @@ const status = (node) => well(api("GET", `/_edge/nodes/${app}-${node}`, undefine
 const take = async (node) => { const r = await api("POST", `/@${app}-${node}/${app}/main/turns`, { for: node }, at(node), { authorization: "Bearer key-of-somebody" }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body; };
 const looks = (node) => well(api("GET", `/@${app}-${node}/${app}/main/turns`, undefined, at(node))), seen = async (node) => (await looks(node)).taken;
 const origin = () => well(api("GET", `/${app}/main/turns`));
+/** What an app that asks this node goes by: the node's link, how much will be sent once that is back, and whether the last answer said that
+ *  the app is offline. */
+const shows = async (node) => { const { headers } = await api("GET", `/@${app}-${node}/${app}/main/turns`, undefined, at(node)), { link, outbox } = await status(node); return `${link}, ${outbox.pending} to send, ${headers["x-appd-offline"] ? "offline" : "not offline"}`; };
+/** None of these waits any more to hear what became of a change: its own, or its copy of one that another took. */
+const heard = async (...nodes) => (await Promise.all(nodes.map((node) => well(api("GET", `/_edge/nodes/${app}-${node}/outbox`, undefined, at(node)))))).every(({ requests }) => requests.every((it) => it.state !== "pending"));
 /** Everything the origin has, once none of these has anything left to tell it. (A record that is settled by merge goes there
  *  after what waited, by itself: until then a node says that it is behind.) */
-const settled = async (...nodes) => { await until(async () => (await Promise.all(nodes.map(status))).every((s) => s.outbox.pending === 0 && !s.behind), "told the origin everything", 60); return origin(); };
+const settled = async (...nodes) => { await until(async () => await heard(...nodes) && (await Promise.all(nodes.map(status))).every((s) => !s.behind), "told the origin everything", 60); return origin(); };
 const said = (turns) => turns.map((t) => `${t.turn} ${t.for}`).join(", ");
 /** The turns people were told of are the origin's, to the ticket and the receipt. (`but`: not the
  *  number of the turn, where nobody is left who knows who of several was first.) */
@@ -102,7 +109,7 @@ const show = (all) => console.log(JSON.stringify(all));
 
 await Promise.all([...machines, ...third, "a", "b"].map((node) => program(node)));
 let first = machines.map(mesh), listener = null, way = null;
-if (["heard", "again", "unheard", "parted", "hands", "handed", "returned", "unmet", "stays"].includes(what) || copied) {
+if (["gone", "heard", "again", "unheard", "parted", "hands", "handed", "returned", "unmet", "stays"].includes(what) || copied) {
   // Everything that goes between a handheld and the machine goes by here.
   const passed = [];
   listener = createServer((q, a) => { const parts = []; q.on("data", (d) => parts.push(d)); q.on("end", async () => {
@@ -180,7 +187,7 @@ if (what === "whose") {
   await cut();
   out.down = [await ask("a"), await ask("b")].join(", ");
   for (const node of all) await link(node, true);
-  await until(async () => (await Promise.all(all.map(status))).every((s) => s.outbox.pending === 0), "told the origin everything");
+  await until(() => heard(...all), "told the origin everything");
   // The origin decides again by the device that asked, not by the machine that sent it.
   out.held = (await Promise.all(all.map(status))).reduce((n, s) => n + s.outbox.held + s.outbox.refused, 0);
   out.origin = said((await api("GET", `/@${app}-a/${app}/main/turns`, undefined, at("a"))).body.taken);
@@ -213,7 +220,7 @@ if (what === "whose") {
     out.other = await row("b");
   }
   for (const node of all) await link(node, true);
-  await until(async () => (await Promise.all(all.map(status))).every((s) => s.outbox.pending === 0), "told the origin everything");
+  await until(() => heard(...all), "told the origin everything");
   await wait(3);
   out.origin = await row();
   out.refused = (await Promise.all(all.map(status))).reduce((n, s) => n + s.outbox.held + s.outbox.refused, 0);
@@ -282,6 +289,17 @@ if (what === "whose") {
     await link("a", false);
     await until(async () => (await seen("box")).length === 5, "hear what was done where nothing was in reach");
     way.on();
+  } else if (what === "gone") {
+    // (It has a copy of what the machine decided, for whoever comes next.)
+    await until(async () => (await seen("a")).length === 4, "see what the building decided");
+    await sync("a");
+    out.handheld = await shows("a"), out.machine = await shows("box");
+    listener.gone = new Set(["first"]);
+    told.push(await take("a"));
+    out.alone = `${said(told.slice(-1))}: ${await shows("a")}`;
+    listener.gone = new Set();
+    await until(async () => (await status("a")).first[0].asked && (await seen("box")).length === 5, "hear what was done where the machine was not in reach");
+    out.back = await shows("a");
   } else if (what === "unheard" || what === "parted") {
     await until(async () => JSON.stringify((await status("a")).problem) === "null" && (await seen("a")).length === 4, "see what the building decided");
     await sync("a");
@@ -333,7 +351,7 @@ if (what === "whose") {
     process.kill(-programs.box.child.pid, "SIGSTOP");
     // (Whoever is back asks the machine at once, and hears nothing until it goes on.)
     const links = ["a", "b"].map((node) => link(node, true)), began = Date.now();
-    await until(async () => (await status("b")).link === "up", "the handheld reaches the origin");
+    await until(async () => (await status("b")).behind, "the handheld turns to the origin again");
     let waits = true;
     const turn = take("b").finally(() => { waits = false; });
     out.looks = (await seen("a")).length;

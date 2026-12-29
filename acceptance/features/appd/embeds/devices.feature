@@ -48,9 +48,7 @@ Feature: A device is given what its conditions allow, and holds to them with no 
     Given the scene command is run with 'guarded.mjs given-ready'
     And a GET request to /_edge/nodes/given-ready-tablet on edge
     When the request is executed on edge
-    Then the response payload properties for response on edge are:
-      | link          | down                           |
-      | components[3] | main/steps guarded-steps@1.0.0 |
+    Then the response payload property components[3] is "main/steps guarded-steps@1.0.0" for response on edge
 
   Scenario: With no connection, a device lets in someone the condition holds for
     Given the scene command is run with 'guarded.mjs given-robin'
@@ -58,7 +56,7 @@ Feature: A device is given what its conditions allow, and holds to them with no 
     And the request header x-subject is "robin" for request on edge
     When the request is executed on edge
     Then the response status code is 201 on edge
-    And the response header x-appd-offline is '"true"' for response on edge
+    And the response header x-appd-pending matches .+ for response on edge
 
   @asvs:8.2.1
   Scenario: With no connection, a device refuses someone the condition does not hold for
@@ -75,7 +73,7 @@ Feature: A device is given what its conditions allow, and holds to them with no 
     And the request header x-subject is "robin" for request on edge
     When the request is executed on edge
     Then the response status code is 201 on edge
-    And the response header x-appd-offline is '"true"' for response on edge
+    And the response header x-appd-pending matches .+ for response on edge
 
   Scenario: A device knows somebody from their first answer on, and they wait for nothing but that
     When the scene command is run with 'line.mjs first given-first'

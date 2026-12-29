@@ -72,16 +72,14 @@ Feature: A store goes on selling when it has no power and no connection
     And a 6th ordered POST request to /_edge/nodes/dark-card-ipad/mesh on edge
     And a 7th ordered GET request to /@dark-card-handheld/dark-card/store-001/inventory/mug on edge
     And the request header authorization is 'Bearer key-maya-70c3e9d2' for 7th ordered request on edge
-    And a 8th ordered GET request to /_edge/nodes/dark-card-ipad on edge
     When the 5th ordered request is executed on edge
     And the 6th ordered request is executed on edge
     And the 7th ordered request is executed on edge
-    And the 8th ordered request is executed on edge
     Then the store command's output has the following properties:
       | register.status | 200 |
       | handheld.status | 200 |
-    And the response payload property link is 'down' for 8th ordered response on edge
     And the 5th ordered response status code is 201 on edge
+    And the response header x-appd-pending matches ^[0-9a-f-]{36}$ for 5th ordered response on edge
     And the response payload properties for 5th ordered response on edge are:
       | order.payment.method | card      |
       | order.payment.status | stored    |

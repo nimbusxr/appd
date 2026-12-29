@@ -112,7 +112,7 @@ if (what === "open") {
   // Back, and nothing is left with anybody: first with the handhelds, which may have given it to the building.
   if (flags.on) for (const name of [...rest].sort((a, b) => (a === "building") - (b === "building"))) await until(async () => {
     const s = name === "building" && await three() ? await servers.status(app, "reno") : await well(api("GET", `/_edge/nodes/${node(name)}`, undefined, EDGE));
-    return s.link === "up" && !s.outbox.pending;
+    return s.link === "up" && !s.problem && !s.outbox.pending;
   }, `${name} has told the origin everything`);
   console.log(JSON.stringify({ signal: flags.off ? "off" : "on" }));
 } else if (what === "power") {

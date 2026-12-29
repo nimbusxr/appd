@@ -63,7 +63,6 @@ Feature: A customer shows who they are when nobody can look it up
       | refunded     | 1305     |
       | owed         | true     |
       | stock.onHand | 6        |
-    And the response header x-appd-offline is '"true"' for response on edge
     And the response header x-appd-pending matches .+ for response on edge
 
   Scenario: The customer's phone is given a signed receipt by the handheld
@@ -172,7 +171,7 @@ Feature: A customer shows who they are when nobody can look it up
       | owed             | false              |
       | payment.status   | partially-refunded |
       | payment.refunded | 1305               |
-    And the response header x-appd-offline is missing for response on edge
+    And the response header x-appd-pending is missing for response on edge
 
   Scenario: A handheld that is cut off takes nothing back for a customer who did not show who they are
     Given the scene command is run with 'cut-off.mjs ret-nobody'
@@ -476,6 +475,7 @@ Feature: A customer shows who they are when nobody can look it up
     Then the "Your code" element is shown
     And the page shows "Show this to a member of staff at Hartwell Mission Street."
 
+  @device
   Scenario: The member of staff sees who is there and what for, and takes it back on the handheld
     Given the scene command is run with 'cut-off.mjs ret-hand --whole'
     And the helper command is run with "show http://127.0.0.1:8790/@ret-hand-phone/ret-hand/ecommerce http://127.0.0.1:8790/@ret-hand-hand/ret-hand/store-001 --as key-ada-5d0c81f3 --to key-maya-70c3e9d2 --for store-001/returns --body orderId=HW-21490,sku=mug,quantity=1 --records ecommerce/order/HW-21490 --id ret-hand-1"

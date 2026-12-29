@@ -53,7 +53,8 @@ const starts = async (components, node_) => {
   await well(api("PUT", `/_admin/apps/${app}/composition`, { scopes: { main: { components } } }));
   return well(api("PUT", `/_edge/nodes/${node}`, { origin: `http://127.0.0.1:${line.address().port}`, app, ...node_ }, EDGE));
 };
-const by = (r) => (r.headers.get("x-appd-offline") ? "the device" : "the origin");
+// (An edge server in the device's place says to nobody that they are offline, but that the origin has yet to hear of what they did.)
+const by = (r) => (["x-appd-offline", "x-appd-pending"].some((name) => r.headers.has(name)) ? "the device" : "the origin");
 
 if (what === "first") {
   const { key } = await starts({
