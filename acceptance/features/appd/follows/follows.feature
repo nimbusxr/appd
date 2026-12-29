@@ -73,7 +73,7 @@ Feature: An answer goes on, for whoever wants to hear what happens
       | at    | 5  |
       | leans | 10 |
     And the 2nd ordered request is executed
-    When the helper command is run with 'overlap acceptance/features/appd/follows/watch-goodbye.json acceptance/features/appd/follows/say-goodbye.json --once /follows-goodbye/main/rows/a:fell=5'
+    When the helper command is run with 'overlap acceptance/features/appd/follows/watch-goodbye.json acceptance/features/appd/follows/say-goodbye.json --once first:4.domino=5'
     Then the helper command's output has the following properties:
       | second.body.said     | goodbye         |
       | first.status         | 200             |
