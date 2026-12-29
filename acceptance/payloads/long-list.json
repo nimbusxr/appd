@@ -1,0 +1,20 @@
+{
+  "scopes": {
+    "main": {
+      "components": {
+        "desk": { "artifact": "shell@1.0.0" },
+        "placard": {
+          "artifact": "placard@1.0.0",
+          "config": {
+            "screens": [{ "at": "home", "title": "Home" }],
+            "panels": [
+              {"id": "list", "screen": "home", "slot": "main", "order": 10, "placard": "list", "rows": 60},
+              {"id": "many", "screen": "home", "slot": "main", "order": 20, "drawn": true, "placard": "list"},
+              {"id": "end", "screen": "home", "slot": "main", "order": 30, "drawn": true, "says": "The end of the list"}
+            ]
+          }
+        }
+      }
+    }
+  }
+}

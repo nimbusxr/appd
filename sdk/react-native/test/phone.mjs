@@ -12,9 +12,14 @@ export const screen = { texts: new Set(), size: () => [390, 50], down: () => 0, 
 export const natives = {};
 const draws = ({ children }) => (typeof children === "string" ? null : children ?? null);
 const flat = (style) => (Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : style || {});
+/** What a view knows of itself and of those in it, as React Native has it from the browsers. */
+const there = (it) => !it.up || (it.up.children.includes(it) && there(it.up)), all = new WeakMap(), view = (it) => all.get(it) ?? all.set(it, {
+  get children() { return it.children.map(view); }, get isConnected() { return there(it); },
+  getBoundingClientRect() { const top = (screen.seen ?? screen.down)(it); return { top, bottom: top + screen.size(it)[1] }; },
+}).get(it);
 const View = ({ ref, style, onLayout, children }) => {
   const its = useRef(null);
-  useImperativeHandle(ref, () => ({ measureLayout: (_in, heard) => heard(0, screen.down(its.current), ...screen.size(its.current)), scrollTo: ({ y }) => screen.scrolled.push(y) }));
+  useImperativeHandle(ref, () => Object.assign(view(its.current), { measureLayout: (_in, heard) => heard(0, screen.down(its.current), ...screen.size(its.current)), scrollTo: ({ y }) => screen.scrolled.push(y) }));
   useLayoutEffect(() => { if (!onLayout) return; screen.laid.set(onLayout, its.current); return () => void screen.laid.delete(onLayout); }, [onLayout]);
   return createElement("div", { ref: its, "data-lays": JSON.stringify(flat(style)) }, draws({ children }));
 };

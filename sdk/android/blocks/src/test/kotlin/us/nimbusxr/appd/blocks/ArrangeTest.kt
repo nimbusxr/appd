@@ -3,6 +3,7 @@ package us.nimbusxr.appd.blocks
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -140,5 +141,18 @@ class ArrangeTest {
         override fun maxIntrinsicWidth(height: Int) = one.maxIntrinsicWidth(height) + wide
         override fun minIntrinsicHeight(width: Int) = one.minIntrinsicHeight(max(0, width - wide)) + tall
         override fun maxIntrinsicHeight(width: Int) = one.maxIntrinsicHeight(max(0, width - wide)) + tall
+    }
+
+    @Test fun somebodyReadsTheFirstThatBeginsInViewOrTheInnermostThatGoesOnThere() {
+        fun at(top: Int, bottom: Int, left: Int = 0, right: Int = 300) = Rect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+        // A list in which the second row has two in it, and under it two beside each other.
+        val all = listOf(at(0, 200), at(0, 50), at(50, 110), at(60, 70), at(70, 110), at(110, 160), at(200, 250, 150), at(200, 250, 0, 150))
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 0, 7, null), listOf(0, 10, 50, 65, 75, 150, 170, 200, 250).map { read(all, it.toFloat()) })
+        assertEquals("rows of no height are passed over", 1, read(listOf(at(10, 10), at(10, 20)), 5f))
+    }
+    @Test fun whoeverIsFurtherDownHasTheSameRowsDrawnWhereverTheseAreNow() {
+        val was = listOf("a", "b", "c", "d")
+        assertEquals(2, later(was, listOf("x", "y") + was, 2)); assertEquals(-1, later(was, was.drop(1), 2)); assertEquals(0, later(was, was + "x", 2))
+        assertEquals("the next one, where that is gone", 1, later(was, listOf("x", "y", "a", "b", "d"), 2)); assertEquals(0, later(was, listOf("x"), 2))
     }
 }

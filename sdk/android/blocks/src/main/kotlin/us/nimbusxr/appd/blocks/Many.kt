@@ -43,11 +43,17 @@ private fun Rows(blocks: List<List<Block>>, gap: Double, begins: ((List<Int>) ->
     val first = LocalConfiguration.current.screenHeightDp / 48
     var window by remember { mutableStateOf(0..first) }
     fun usual() = if (heights.isEmpty()) 0 else heights.values.sum() / heights.size
+    // Whoever is further down has the same ones drawn, wherever these are now.
+    val sight = remember { Sighted(blocks) }
+    if (sight.blocks !== blocks) {
+        val by = if (sight.first > 0) later(sight.blocks.map { it[0].id }, blocks.map { it[0].id }, sight.first) else 0
+        sight.blocks = blocks; if (by != 0) { sight.first = max(0, sight.first + by); window = max(0, window.first + by)..max(0, window.last + by) }
+    }
     val sticky = remember(blocks) { blocks.indices.filter { at -> blocks[at].any { it.sticky } } }
     val drawn = drawn(window, sticky, blocks.size)
     Layout({ for (at in drawn) key(blocks[at][0].id) { draw(blocks[at]) } }, modifier.onGloballyPositioned { here ->
         // A few more on both sides, and never many at once: each is there before somebody comes to it.
-        inSight(here, blocks, heights, usual())?.let { if ((window.first > 0 && it.first < window.first + Ahead / 2) || (window.last < blocks.size - 1 && it.last > window.last - Ahead / 2)) window = max(0, it.first - Ahead)..it.last + Ahead }
+        inSight(here, blocks, heights, usual())?.let { sight.first = it.first; if ((window.first > 0 && it.first < window.first + Ahead / 2) || (window.last < blocks.size - 1 && it.last > window.last - Ahead / 2)) window = max(0, it.first - Ahead)..it.last + Ahead }
     }) { measurables, constraints ->
         val space = gap.dp.roundToPx(); val wide = if (constraints.hasBoundedWidth) constraints.maxWidth else measurables.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
         val placed = measurables.map { it.measure(Constraints.fixedWidth(share(it, wide) ?: wide)) }
@@ -57,6 +63,8 @@ private fun Rows(blocks: List<List<Block>>, gap: Double, begins: ((List<Int>) ->
         layout(wide, from.last() - space) { placed.forEachIndexed { at, one -> one.placeRelative(0, from[drawn[at]]) } }
     }
 }
+/** The rows as they were drawn last, and the first of them that was in sight. */
+private class Sighted(var blocks: List<List<Block>>) { var first = 0 }
 private const val Few = 40
 private const val Ahead = 6
 

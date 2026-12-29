@@ -2,7 +2,7 @@
 // that every starter has (`@nimbusxr/appd-web/stays`). Said here is what only a page in a window has: two columns that stand beside each other or under each other,
 // things that stick to its edge, and a browser that goes back by itself where a page gets shorter.
 import type { Panel, Screen } from "@nimbusxr/appd-web";
-import { stays, type Stands } from "@nimbusxr/appd-web/stays";
+import { reads, stays, type Drawn, type Stands } from "@nimbusxr/appd-web/stays";
 import { Component } from "react";
 
 /** Where the panels stand, in pixels from the beginning of the page: over its columns, in the main one, in the side one, and under both. `beside`: the columns stand
@@ -33,15 +33,11 @@ function places(): Places {
   return { over: of("announce", "hero"), main: of("main"), side: of("side"), under: of("wide", "foot"), beside, tall: main.offsetHeight, both: both.offsetHeight };
 }
 
-/** What somebody reads in something that begins above what is in view: the first in it that begins further down than that, or goes on in view. What sticks to
- *  the edge, or lies over the page, is not it: that stays where it is on the glass, wherever the page goes. (A browser passes those over too.) */
-function read(of: Element, edge: number): Element | undefined {
-  for (const it of of.children) {
-    const { top, bottom } = it.getBoundingClientRect();
-    if (bottom > edge && bottom > top && !/^(sticky|fixed)$/.test(getComputedStyle(it).position)) return top >= edge ? it : read(it, edge) ?? it;
-  }
-  return undefined;
-}
+/** (What only scrolls to the side has `auto` for both, and is no taller than what can be seen of it.) */
+const sticks = (one: Drawn): boolean => {
+  const it = one as unknown as Element, around = it.parentElement;
+  return /^(sticky|fixed)$/.test(getComputedStyle(it).position) || (!!around && around.scrollHeight > around.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(around).overflowY));
+};
 /** How far down it is in its panel. */
 const within = (it: Element): number => it.getBoundingClientRect().top - it.closest(".panel")!.getBoundingClientRect().top;
 
@@ -58,7 +54,7 @@ export class Stays extends Component<{ screen: Screen; panels: readonly Panel[] 
     if (panels === this.props.panels || screen !== this.props.screen || names(panels) === names(this.props.panels)) return null;
     const edge = Math.max(0, document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0), was = places();
     // (Where the columns stand beside each other somebody reads the main one, if it is in view.)
-    const under = ["announce", "hero", "main", "wide", "foot", "side"].flatMap(drawn).find((it) => { const { top, bottom } = it.getBoundingClientRect(); return top < edge && bottom > edge; }), it = under && read(under, edge);
+    const under = ["announce", "hero", "main", "wide", "foot", "side"].flatMap(drawn).find((it) => { const { top, bottom } = it.getBoundingClientRect(); return top < edge && bottom > edge; }), it = under && (reads(under, edge, sticks) as Element | undefined);
     leaves(true);
     return { was, top: scrollY, edge, reads: it && { it, at: within(it) } };
   }

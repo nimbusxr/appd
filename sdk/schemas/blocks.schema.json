@@ -579,7 +579,7 @@
           "type": "boolean"
         },
         "key": {
-          "description": "Which one it is among the others beside it",
+          "description": "Which one it is among the others beside it. Where more rows come at the top of a list, an app keeps in place what somebody reads there, if the rows have one",
           "type": "string"
         },
         "role": {

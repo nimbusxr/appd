@@ -192,7 +192,8 @@ private fun look(block: Block, style: Style, letters: Letters, around: Around): 
 private fun Box(block: Block, within: Within, around: Around, modifier: Modifier, does: Modifier) {
     val said = around.style(block, within); val letters = within.letters.with(said, around.stage.theme); val look = look(block, said, letters, around); val style = look.style
     val shape = RoundedCornerShape(look.radius.dp); val margin = style.margin
-    var it = modifier.then(Placing(Spot(style, sized = block.kind == Kind.Path)))
+    var it = modifier.then(Placing(Spot(style, sized = block.kind == Kind.Path))); val glued = within.glued || block.sticky
+    LocalStanding.current?.let { page -> if (block.isKeyed && !glued && within.scroll == null) it = it.onPlaced { here -> page.stands(block.mark, here) } }
     if (style.zIndex != 0.0) it = it.zIndex(style.zIndex.toFloat())
     if (block.sticky) it = it.sticks(style.top ?: 0.0)
     if (margin != Edges.None) it = it.margin(margin)
@@ -213,7 +214,7 @@ private fun Box(block: Block, within: Within, around: Around, modifier: Modifier
     // What the device keeps for itself at an edge is painted by whoever reaches it, and stays empty otherwise.
     val keeps = style.keeps(block.kind)
     if (keeps && within.rim != Rim.None) it = it.windowInsetsPadding(WindowInsets.safeDrawing.only(if (!within.rim.top) WindowInsetsSides.Bottom else if (!within.rim.bottom) WindowInsetsSides.Top else WindowInsetsSides.Vertical))
-    val inner = within.copy(letters = letters, columns = null, over = within.over && !grounds, rim = if (keeps) Rim.None else within.rim, stops = if (block.isHeard) emptyList() else within.stops + block.stops, heard = within.heard || (block.isHeard && !block.isNamed), named = if (block.hasOthers) block.label.isNotEmpty() else within.named && !block.isHeard)
+    val inner = within.copy(glued = glued, letters = letters, columns = null, over = within.over && !grounds, rim = if (keeps) Rim.None else within.rim, stops = if (block.isHeard) emptyList() else within.stops + block.stops, heard = within.heard || (block.isHeard && !block.isNamed), named = if (block.hasOthers) block.label.isNotEmpty() else within.named && !block.isHeard)
     Arrange(rule(block, within), if (block.kind == Kind.Scroll) style.bare else style, it, letters.align) { Content(block, style, look, letters, within.columns, inner, around) }
 }
 

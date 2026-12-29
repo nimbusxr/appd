@@ -29,7 +29,11 @@ class _ManyState extends State<Many> {
   ScrollPosition? _page;
 
   int _fits(double room) => widget.grid?.beside(room, widget.style.gap) ?? 1;
-  void _counts() => _rows.has([for (var at = 0; at < _all.length; at += _beside) _all[at].mark]);
+  void _counts() {
+    final later = _rows.has([for (var at = 0; at < _all.length; at += _beside) _all[at].mark]);
+    // (Whoever is further down has the same ones drawn, wherever these are now.)
+    if (_rows.seen > 0 && later != 0) { _from = max(0, _from + later); _to = max(0, _to + later); _rows.seen = max(0, _rows.seen + later); }
+  }
 
   @override void initState() { super.initState(); _rows.moved = (by) { final page = _page; if (page != null && page.hasPixels && page.pixels > page.minScrollExtent) page.correctBy(by); }; _counts(); }
   @override void didChangeDependencies() {

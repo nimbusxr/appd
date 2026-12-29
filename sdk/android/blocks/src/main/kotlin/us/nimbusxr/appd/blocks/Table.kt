@@ -25,14 +25,14 @@ internal fun TableView(block: Block, style: Style, letters: Letters, within: Wit
     val gap = block.children.firstOrNull()?.let { around.style(it, within).gap } ?: 0.0
     val columns = Columns.of(block.it["columns"].list, measures.known, gap, measures)
     LaunchedEffect(block) { measures.keep(block.children.map { it.id }.toSet()) }
-    val row: @Composable (Block) -> Unit = { row -> BlockView(row, within.copy(letters = letters, columns = columns), around) }
+    val inner = within.copy(letters = letters, columns = columns); val row: @Composable (Block) -> Unit = { row -> BlockView(row, inner, around) }
     val header = block.header ?: return Many(block.children, style.gap, around.room, draw = row)
     // It is drawn however far somebody is down the others, of which only those in sight are.
     Arrange(Rule.Column, Style.None.with("gap", style.gap), Modifier.fillMaxWidth()) {
         val own = around.style(header, within); val paper = around.stage.theme.color("paper", around.dark)
         // What goes by under it is not seen through it.
         val ground = if (own.background != null || own.gradient != null || paper == null) Modifier else Modifier.background(paper)
-        Arrange(Rule.Column, Style.None, Modifier.sticks(0.0).then(ground).fillMaxWidth()) { row(header) }
+        Arrange(Rule.Column, Style.None, Modifier.sticks(0.0).then(ground).fillMaxWidth()) { BlockView(header, inner.copy(glued = true), around) }
         Many(remember(block) { block.children.drop(1) }, style.gap, around.room, draw = row)
     }
 }

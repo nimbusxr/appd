@@ -15,7 +15,7 @@ struct Over: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0).layoutValue(key: Aside.self, value: true)
             #if os(iOS)
-            .fullScreenCover(isPresented: Binding { up } set: { if !$0 { closes() } }) { whole.presentationBackground(.clear) }
+            .fullScreenCover(isPresented: Binding { up } set: { if !$0 { closes() } }) { whole.environment(\.standing, nil).presentationBackground(.clear) }
             .onChange(of: there && here, initial: true) { _, there in
                 if there { Self.atOnce { up = true } }
                 else if up { withAnimation(around.motion(block.motion)) { seen = false } completion: { if !(self.there && here) { Self.atOnce { up = false } } } }

@@ -399,6 +399,8 @@ internal data class Within(
     /** The keys of a keyboard are at it, or at something in it. Only where a block says what it looks like then. */ val focused: Boolean = false,
     /** The scroll that it is in, if it is in something that scrolls. */
     val scroll: Scrolling? = null,
+    /** It stays where it is on the glass, wherever the page goes: it is at the edge, or lies over the page. */
+    val glued: Boolean = false,
     /** It is a row of a table. */
     val columns: Columns? = null,
     /** It is in something that lies over the screen, and seen through as far as nothing in it is painted; and it reaches these edges, of which the device keeps a part. */

@@ -152,7 +152,8 @@ pub struct Block {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<Input>,
 
-    /// Which one it is among the others beside it
+    /// Which one it is among the others beside it. Where more rows come at the top of a list, an
+    /// app keeps in place what somebody reads there, if the rows have one
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
 

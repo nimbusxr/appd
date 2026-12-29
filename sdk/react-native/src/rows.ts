@@ -8,10 +8,11 @@ export class Rows {
   private gap = 0;
   get count(): number { return this.all.length; }
 
-  /** These are there now, by their names. */
-  has(all: readonly string[], gap: number): void {
-    const there = new Set(all); for (const one of this.long.keys()) if (!there.has(one)) this.long.delete(one);
+  /** These are there now, by their names. Says by how many the one `at` which somebody is comes later now, or the next one that is still there. */
+  has(all: readonly string[], gap: number, at = 0): number {
+    const there = new Set(all), still = this.all.findIndex((one, n) => n >= at && there.has(one)), later = still < 0 ? 0 : all.indexOf(this.all[still]!) - still; for (const one of this.long.keys()) if (!there.has(one)) this.long.delete(one);
     this.all = all; this.gap = gap; this.starts = undefined;
+    return later;
   }
   /** One is so long. (It ends on a whole pixel of the screen, and so is a little longer or shorter wherever it stands: that is no other length.) */
   is(one: string, long: number): void { if (Math.abs((this.long.get(one) ?? -1) - long) < 1) return; this.long.set(one, long); this.usual ??= long; this.starts = undefined; }

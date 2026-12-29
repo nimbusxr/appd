@@ -149,7 +149,7 @@ are at `${sys:host.url}`, as anybody's are. `scenes/managing.mjs` signs in every
 | Variants and audiences (a second version for part of the traffic; feature flags) | `features/appd/variants` |
 | Screens as a contract any shell keeps; the web files a browser is given | `features/appd/screens`, `features/appd/web` |
 | What somebody hears of what they pressed: done, refused and at which field, kept until there is a connection; and in which order it is done | `features/appd/screens/presses.feature` |
-| What comes late, and does not move what somebody looks at on a phone | `features/appd/screens/late.feature` |
+| What comes late, a panel or a row at the top of a list, and does not move what somebody looks at | `features/appd/screens/late.feature` |
 | What is pressed before an answer is there goes out in one request: in its order, each once, also where one is refused, the host dies, the host is an older one, or there is no connection | `features/appd/together` |
 | Somebody agrees to a request on their own device, and another device does it | `features/appd/signed` |
 | The retail store in a real browser: a shop made of each team's panels, changed while it is open | `features/examples/omnichannel/shop/shop.feature` |

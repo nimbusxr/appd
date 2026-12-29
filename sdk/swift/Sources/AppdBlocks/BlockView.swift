@@ -19,6 +19,9 @@ struct BlockView: View {
         else {
             let style = around.style(block, within)
             followed(style)
+                // (What stays at the edge, and what is in it, says nothing of where the page is.)
+                .when(block.sticky) { $0.environment(\.standing, nil) }
+                .when(block.isKeyed && !block.sticky) { $0.modifier(Stood(mark: block.mark)) }
                 .when(block.says.contains(.margin)) { $0.padding(style.margin) }
                 .when(block.sticky) { $0.modifier(Sticky(top: style.top ?? 0)) }
                 .when(block.says.contains(.zIndex)) { $0.zIndex(style.zIndex) }
@@ -194,7 +197,7 @@ private struct LongGrid<Cells: View>: View {
 
     var body: some View {
         let one = GridItem(.flexible(minimum: 0), spacing: gap, alignment: .topLeading)
-        LazyVGrid(columns: Array(repeating: one, count: grid.beside(in: wide ?? room, gap: gap)), alignment: .leading, spacing: gap) { cells }
+        LazyVGrid(columns: Array(repeating: one, count: grid.beside(in: wide ?? room, gap: gap)), alignment: .leading, spacing: gap) { cells }.environment(\.standing, nil)
             .onGeometryChange(for: Double.self) { $0.size.width } action: { wide = $0 }
     }
 }

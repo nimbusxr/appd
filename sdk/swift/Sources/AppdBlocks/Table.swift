@@ -16,6 +16,8 @@ struct TableView: View {
                 if let header { row(header, columns).when(!header.has("background")) { $0.background(around.theme.color("paper", dark: around.dark)) } }
             }
         }
+        // (As in `Many`.)
+        .environment(\.standing, nil)
         .onAppear { measures.tell = { known = $0 } }
         .onChange(of: block.children.map(\.id)) { _, now in measures.keep(Set(now)) }
     }

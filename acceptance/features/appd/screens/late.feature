@@ -173,3 +173,128 @@ Feature: What comes late does not move what somebody looks at
     When the 2nd ordered request is executed
     Then the desk app shows "The last that came late, before the last of thirty"
     And the desk app shows "The last of thirty"
+
+  @ios
+  Scenario: What somebody reads in a long list on an iPhone stays where it is when more rows come at its top
+    Given a PUT request to /_admin/apps/late-rows-phone/composition
+    And a request payload using an application/json payloads/long-list.json resource
+    And the request payload properties are:
+      | scopes.main.components.placard.config.panels[0].rows | 30 |
+    And the request is executed
+    And the desk ios app with the following properties:
+      | app    | test-ios/build/Starter.app |
+      | device | iPhone 17                  |
+    And the desk app is opened with the "appd-starter://open?at=${sys:host.url}/late-rows-phone/main/desk" link
+    And the desk app shows "Row 30"
+    And the "The end of the list" element is scrolled into view in the desk app
+    And a 2nd ordered PUT request to /late-rows-phone/main/placards/list
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | says | "38" |
+    When the 2nd ordered request is executed
+    Then the desk app shows '"38"'
+    And the desk app shows "Row 1"
+    And the desk app shows "The end of the list"
+
+  @android
+  Scenario: What somebody reads in a long list on an Android phone stays where it is when more rows come at its top
+    Given a PUT request to /_admin/apps/late-rows-droid/composition
+    And a request payload using an application/json payloads/long-list.json resource
+    And the request is executed
+    And the desk android app with the following properties:
+      | apk        | test-android/build/outputs/apk/debug/starter-debug.apk |
+      | device     | appd-phone                                             |
+      | host ports | 8787                                                   |
+    And the desk app is opened with the "appd-starter://open?at=http://localhost:8787/late-rows-droid/main/desk" link
+    And the desk app shows "Row 60"
+    And the "The end of the list" element is scrolled into view in the desk app
+    And a 2nd ordered PUT request to /late-rows-droid/main/placards/list
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | says | "80" |
+    When the 2nd ordered request is executed
+    Then the desk app shows '"80"'
+    And the desk app shows "Row 1"
+    And the desk app shows "The end of the list"
+
+  @flutter @ios
+  Scenario: What somebody reads in a long list in an app made with Flutter on an iPhone stays where it is when more rows come at its top
+    Given a PUT request to /_admin/apps/late-rows-flutter-phone/composition
+    And a request payload using an application/json payloads/long-list.json resource
+    And the request is executed
+    And the desk ios app with the following properties:
+      | app    | test-flutter/build/ios/iphonesimulator/Runner.app |
+      | device | iPhone 17                                         |
+    And the desk app is opened with the "appd-flutter://open?at=${sys:host.url}/late-rows-flutter-phone/main/desk" link
+    And the desk app shows "Row 60"
+    And the "The end of the list" element is scrolled into view in the desk app
+    And a 2nd ordered PUT request to /late-rows-flutter-phone/main/placards/list
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | says | "80" |
+    When the 2nd ordered request is executed
+    Then the desk app shows '"80"'
+    And the desk app shows "Row 1"
+    And the desk app shows "The end of the list"
+
+  @flutter @android
+  Scenario: What somebody reads in a long list in an app made with Flutter on an Android phone stays where it is when more rows come at its top
+    Given a PUT request to /_admin/apps/late-rows-flutter-droid/composition
+    And a request payload using an application/json payloads/long-list.json resource
+    And the request is executed
+    And the desk android app with the following properties:
+      | apk        | test-flutter/build/app/outputs/flutter-apk/app-debug.apk |
+      | device     | appd-phone                                               |
+      | host ports | 8787                                                     |
+    And the desk app is opened with the "appd-flutter://open?at=http://localhost:8787/late-rows-flutter-droid/main/desk" link
+    And the desk app shows "Row 60"
+    And the "The end of the list" element is scrolled into view in the desk app
+    And a 2nd ordered PUT request to /late-rows-flutter-droid/main/placards/list
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | says | "80" |
+    When the 2nd ordered request is executed
+    Then the desk app shows '"80"'
+    And the desk app shows "Row 1"
+    And the desk app shows "The end of the list"
+
+  @react-native @ios
+  Scenario: What somebody reads in a long list in an app made with React Native on an iPhone stays where it is when more rows come at its top
+    Given a PUT request to /_admin/apps/late-rows-react-phone/composition
+    And a request payload using an application/json payloads/long-list.json resource
+    And the request is executed
+    And the desk ios app with the following properties:
+      | app    | ../examples/library/react-native/ios/build/app/Build/Products/Release-iphonesimulator/Library.app |
+      | device | iPhone 17                                                                                         |
+    And the desk app is opened with the "appd-library://open?at=${sys:host.url}/late-rows-react-phone/main/desk" link
+    And the desk app shows "Row 60"
+    And the "The end of the list" element is scrolled into view in the desk app
+    And a 2nd ordered PUT request to /late-rows-react-phone/main/placards/list
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | says | "80" |
+    When the 2nd ordered request is executed
+    Then the desk app shows '"80"'
+    And the desk app shows "Row 1"
+    And the desk app shows "The end of the list"
+
+  @react-native @android
+  Scenario: What somebody reads in a long list in an app made with React Native on an Android phone stays where it is when more rows come at its top
+    Given a PUT request to /_admin/apps/late-rows-react-droid/composition
+    And a request payload using an application/json payloads/long-list.json resource
+    And the request is executed
+    And the desk android app with the following properties:
+      | apk        | ../examples/library/react-native/android/app/build/outputs/apk/debug/app-debug.apk |
+      | device     | appd-phone                                                                         |
+      | host ports | 8787                                                                               |
+    And the desk app is opened with the "appd-library://open?at=http://localhost:8787/late-rows-react-droid/main/desk" link
+    And the desk app shows "Row 60"
+    And the "The end of the list" element is scrolled into view in the desk app
+    And a 2nd ordered PUT request to /late-rows-react-droid/main/placards/list
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | says | "80" |
+    When the 2nd ordered request is executed
+    Then the desk app shows '"80"'
+    And the desk app shows "Row 1"
+    And the desk app shows "The end of the list"

@@ -45,7 +45,7 @@ class _Panels extends MultiChildRenderObjectWidget {
   const _Panels({required this.gap, required this.padding, this.page, super.children});
   final double gap, padding; final ScrollPosition? page;
   @override _RenderPanels createRenderObject(BuildContext context) => _RenderPanels(gap, padding)..page = page;
-  @override void updateRenderObject(BuildContext context, _RenderPanels render) => render..says(gap, padding)..page = page;
+  @override void updateRenderObject(BuildContext context, _RenderPanels render) => render..looks()..says(gap, padding)..page = page;
 }
 class _RenderPanels extends RenderBox with ContainerRenderObjectMixin<RenderBox, _At>, RenderBoxContainerDefaultsMixin<RenderBox, _At> {
   _RenderPanels(this._gap, this._padding);
@@ -53,6 +53,19 @@ class _RenderPanels extends RenderBox with ContainerRenderObjectMixin<RenderBox,
   void says(double gap, double padding) { if (gap != _gap || padding != _padding) { _gap = gap; _padding = padding; markNeedsLayout(); } }
   /// What scrolls the page that they are on, and where they were on it.
   ScrollPosition? page; Map<RenderBox, Stand> _stood = const {};
+  /// What somebody reads in the panel that goes on above what is in view, that panel, and how far down in it that is; and how far they had scrolled.
+  (RenderBox it, RenderBox panel, double at, double top)? _read;
+  /// Others are about to be drawn: what somebody reads is noted before.
+  void looks() {
+    final page = this.page, view = RenderAbstractViewport.maybeOf(this); _read = null;
+    if (page == null || !page.hasPixels || page.pixels <= 0 || view == null || !attached) return;
+    for (final MapEntry(key: panel, value: (from, to)) in _stood.entries) {
+      if (panel.parent != this) continue;
+      final top = panel.localToGlobal(Offset.zero, ancestor: view).dy; if (top >= 0 || top + to - from <= 0) continue;
+      if (reads(panel, view) case final it?) _read = (it, panel, within(it, panel)!, page.pixels);
+      return;
+    }
+  }
   @override void setupParentData(RenderBox child) { if (child.parentData is! _At) child.parentData = _At(); }
   @override void performLayout() {
     final all = getChildrenAsList(), wide = constraints.maxWidth; _At at(RenderBox one) => one.parentData! as _At;
@@ -71,7 +84,8 @@ class _RenderPanels extends RenderBox with ContainerRenderObjectMixin<RenderBox,
     size = constraints.constrain(Size(wide, y));
     final was = _stood; _stood = {for (final one in shown) one: (at(one).offset.dy, at(one).offset.dy + one.size.height)};
     // What somebody looks at stays where it is, in the same frame.
-    if (keeps) { Map<RenderBox, Stand> on(Map<RenderBox, Stand> all) => {for (final MapEntry(:key, value: (from, to)) in all.entries) key: (begin + from, begin + to)}; final by = stays(on(was), on(_stood), top, page.viewportDimension, gone); if (by.abs() >= 1) page.correctBy(by); }
+    double? inside; if (_read case (final it, final panel, final at, final far)? when far == top && _stood.containsKey(panel)) { if (within(it, panel) case final now?) inside = now - at; } _read = null;
+    if (keeps) { Map<RenderBox, Stand> on(Map<RenderBox, Stand> all) => {for (final MapEntry(:key, value: (from, to)) in all.entries) key: (begin + from, begin + to)}; final by = stays(on(was), on(_stood), top, page.viewportDimension, gone, inside); if (by.abs() >= 1) page.correctBy(by); }
   }
   @override void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
   @override bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => defaultHitTestChildren(result, position: position);

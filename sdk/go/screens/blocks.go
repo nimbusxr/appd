@@ -278,7 +278,7 @@ func (b Block) Value(name string, value any) Block {
 // Transition: in so many milliseconds a change of it is seen to happen.
 func (b Block) Transition(milliseconds float64) Block { return b.with("transition", milliseconds) }
 
-// Key is which one it is among the others beside it.
+// Key is which one it is among the others beside it. Where more rows come at the top of a list, an app keeps in place what somebody reads there, if the rows have one.
 func (b Block) Key(key string) Block { return b.with("key", key) }
 
 // Role is what it is for somebody who hears the screen.

@@ -82,7 +82,7 @@ internal fun Over(block: Block, within: Within, around: Around, there: Boolean) 
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } })
             Arrange(Rule.Layers, style, Modifier.fillMaxSize(), letters.align) {
                 for (one in block.children) key(one.id) {
-                    val said = around.style(one, within); val inner = Within(letters, over = true, rim = Rim(top = true, bottom = true))
+                    val said = around.style(one, within); val inner = Within(letters, over = true, glued = true, rim = Rim(top = true, bottom = true))
                     // What stands in the middle is in the middle of what is free.
                     if ((said.alignSelf ?: style.alignItems) != "center") BlockView(one, inner.handing(Kind.Layers, style, one, first = true, last = true), around)
                     else Box(Modifier.then(Placing(Spot(said, sized = false))).windowInsetsPadding(WindowInsets.safeDrawing), propagateMinConstraints = true) { BlockView(one, inner.copy(rim = Rim.None), around) }

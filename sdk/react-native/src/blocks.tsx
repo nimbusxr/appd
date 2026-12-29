@@ -282,6 +282,8 @@ function Scroll({ boxed, body, up }: { boxed: Boxed; body: Block; up: string }):
   const hugs = across && up === "row" && base.width === undefined && !base.flexGrow && kids.some((one) => typeof one?.style?.width === "string"), known = !hugs || wide?.of === kids;
   const sight = across ? (known ? Math.max(0, room - (base.paddingLeft ?? 0) - (base.paddingRight ?? 0) - 2 * (base.borderWidth ?? 0)) : 0) : undefined, here = useMemo<Here>(() => ({ ...around, scroll, sight }), [around, scroll, room, sight]);
   scroll.room = room; useEffect(() => scroll.begins(), [scroll]);
+  // (Where a row is that is scrolled in here says nothing of where the page is.)
+  useLayoutEffect(() => { if (!across && content.current) around.page?.sticks.add(content.current); });
   useLayoutEffect(() => { scroll.content.current = content.current; scroll.by = (more) => ref.current?.scrollTo({ [across ? "x" : "y"]: scroll.far + more, animated: false }); });
   const moves = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: across ? { x: raw } : { y: raw } } }], { useNativeDriver: true }), [raw, across]);
   const far = long - room, unit = body.ofAll ? far : body.ofSize ? room : 1;
@@ -319,12 +321,13 @@ function Over({ boxed, close, children }: { boxed: Boxed; close?: Block; childre
   open.current ||= !asked;
   if (!open.current) return null;
   return (
-    <Modal transparent visible animationType="none" onRequestClose={closes} statusBarTranslucent navigationBarTranslucent supportedOrientations={["portrait", "landscape"]}>
+    // (In a view with no height: it stands over the page, and nobody reads the page there.)
+    <View style={{ position: "absolute" }}><Modal transparent visible animationType="none" onRequestClose={closes} statusBarTranslucent navigationBarTranslucent supportedOrientations={["portrait", "landscape"]}>
       <GestureHandlerRootView {...boxed.says} accessibilityViewIsModal style={[{ flex: 1, flexDirection: "row" }, boxed.base]}>
         <Pressable accessible={false} onPress={closes} style={StyleSheet.absoluteFill} />
         {children}
       </GestureHandlerRootView>
-    </Modal>
+    </Modal></View>
   );
 }
 

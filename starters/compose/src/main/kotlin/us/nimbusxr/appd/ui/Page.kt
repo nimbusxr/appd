@@ -43,6 +43,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.LayoutModifier
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -77,6 +81,8 @@ import us.nimbusxr.appd.Panel
 import us.nimbusxr.appd.Place
 import us.nimbusxr.appd.Screen
 import us.nimbusxr.appd.Way
+import us.nimbusxr.appd.blocks.LocalStanding
+import us.nimbusxr.appd.blocks.Standing
 import us.nimbusxr.appd.has
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -187,7 +193,10 @@ private fun Shown(stack: Stack, view: AppdApp.View, activity: ComponentActivity?
                 val ways = !wide && view.ways.isNotEmpty() && !WindowInsets.isImeVisible
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     var foot by remember { mutableIntStateOf(0) }
-                    Column(Modifier.fillMaxSize().verticalScroll(scroll).onGloballyPositioned { stays.placed(it, scroll.value, scroll.viewportSize, drawn) }) {
+                    // (It is laid out once more for others, though it is as tall as before: a row may have come at the top of a list, and one gone at its end.)
+                    val anew = remember(panels) { Anew() }
+                    SideEffect { stays.looks(panels, scroll.value, drawn) }
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll).onGloballyPositioned { stays.placed(it, scroll.value, scroll.viewportSize, drawn) }.then(anew)) {
                         slot("hero")
                         Columns(panels, wide, margin, room, screen.gap)
                         slot("wide")
@@ -220,28 +229,41 @@ private fun Shown(stack: Stack, view: AppdApp.View, activity: ComponentActivity?
 }
 
 /**
- * What somebody looks at stays where it is on the glass when a panel comes late, or goes: the page is scrolled by as much. Of what is in view what is
- * under the new panel keeps its place, and what is above it makes room, for the button that somebody is about to press is further down than what they
- * have read. At its top a page stays as it is.
+ * What somebody looks at stays where it is on the glass when a panel comes late, or goes, and when a row comes at the top of the list that they read: the page is
+ * scrolled by as much. Of what is in view what is under the new panel keeps its place, and what is above it makes room, for the button that somebody is about
+ * to press is further down than what they have read. At its top a page stays as it is.
  */
 private class Stays(val scrolls: (Float) -> Unit) {
     val panels = mutableMapOf<String, LayoutCoordinates>()
+    val standing = mutableMapOf<String, Standing>()
     private var screen: Screen? = null; private var places = emptyMap<String, Rect>()
+    private var said: List<Panel>? = null; private var anew = false
 
+    /** Others are about to be laid out: where the rows stand in the panels that go on above what is in view is noted before. */
+    fun looks(now: List<Panel>, top: Int, here: Screen) {
+        if (now === said) return
+        said = now; anew = top > 0 && here == screen
+        if (anew) for ((name, at) in places) if (at.top < top && at.bottom > top) panels[name]?.takeIf { it.isAttached }?.let { standing[name]?.looks(it, top - at.top) }
+    }
     fun placed(page: LayoutCoordinates, top: Int, height: Int, here: Screen) {
         val was = if (here == screen) places else emptyMap()
         val now = panels.filterValues { it.isAttached }.mapValues { page.localBoundingBoxOf(it.value, false) }
         screen = here; places = now
-        if (top == 0 || now == was) return
+        if (top == 0 || (now == was && !anew)) return
+        anew = false
         val seen = was.entries.filter { it.key in now && it.value.bottom > top && it.value.top < top + height }.sortedBy { it.value.top }
         val first = seen.firstOrNull() ?: return
         // What changed above all of that, and what came or went between two of them. (Where there are two columns, one would move for the other.)
         var by = now.getValue(first.key).top - first.value.top
         if (seen.distinctBy { it.value.left }.size == 1) seen.zipWithNext { above, under -> by += (now.getValue(under.key).top - now.getValue(above.key).bottom) - (under.value.top - above.value.bottom) }
+        // And in a panel that goes on above what is in view, what came above that which somebody reads there.
+        if (first.value.top < top) by += standing[first.key]?.moved(panels.getValue(first.key)) ?: 0f
         if (abs(by) >= 1) scrolls(by)
     }
 }
 private val LocalStays = staticCompositionLocalOf<Stays?> { null }
+/** Another one of these has what it stands around laid out once more. */
+private class Anew : LayoutModifier { override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints) = measurable.measure(constraints).let { layout(it.width, it.height) { it.place(0, 0) } } }
 
 @OptIn(ExperimentalLayoutApi::class)
 private val WindowInsets.Companion.isImeVisible: Boolean @Composable get() = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -386,16 +408,18 @@ private fun PanelView(panel: Panel, cards: Boolean = true) {
             key(at) { Box(page) { PieceView(piece, panel) } }
         }
     }
-    val stays = LocalStays.current; DisposableEffect(stays, panel.id) { onDispose { stays?.panels?.remove(panel.id) } }
+    val stays = LocalStays.current; val standing = remember(stays, panel.id) { Standing() }
+    DisposableEffect(stays, panel.id) { stays?.standing?.set(panel.id, standing); onDispose { stays?.panels?.remove(panel.id); stays?.standing?.remove(panel.id) } }
     val around = Modifier
         .onGloballyPositioned { stays?.panels?.set(panel.id, it) }
         .then(if (boxed) Modifier.background(Look.wash, RoundedCornerShape(16.dp)).padding(20.dp) else Modifier)
         .then(if (made) Modifier.drawBehind { drawRoundRect(Look.made.copy(alpha = 0.55f), cornerRadius = CornerRadius(10.dp.toPx()), style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))) }.padding(8.dp) else Modifier)
         .fillMaxWidth()
+    val held: @Composable () -> Unit = { CompositionLocalProvider(LocalStanding provides standing, content = pieces) }
     // What is announced is a line of its own where a line has room for it.
     val across = if (announce && room?.fold == null) Alignment.CenterHorizontally else Alignment.Start
-    if (announce && wide && !made) Row(around, Arrangement.spacedBy(12.dp, across), Alignment.CenterVertically) { pieces() }
-    else Column(around, Arrangement.spacedBy(if (plain) 6.dp else 14.dp), across) { pieces() }
+    if (announce && wide && !made) Row(around, Arrangement.spacedBy(12.dp, across), Alignment.CenterVertically) { held() }
+    else Column(around, Arrangement.spacedBy(if (plain) 6.dp else 14.dp), across) { held() }
 }
 
 // ---- the bottom: whose application it is, and what it is made of --------------------------------

@@ -15,6 +15,8 @@ export class Scrolled {
   readonly content: RefObject<Views | null> = { current: null };
   /** Goes on or back by so much, unseen: what is before it is longer now, or shorter. `at`: where the list begins that found that out. */
   by?: (more: number, at?: number) => void;
+  /** What of it stays at the edge. */
+  readonly sticks = new WeakSet<object>();
   private moved = new Set<() => void>();
   private grown = new Set<() => void>();
   constructor(readonly raw: Animated.Value, readonly across: boolean) {}
@@ -44,7 +46,8 @@ interface Told {
 export function Many({ names, gap, across = false, align, stays = [], sees, draw }: Told): ReactNode {
   const by = useScrolled(across), { width, height } = useWindowDimensions(), [rows] = useState(() => new Rows()), begins = useRef<Views>(null), start = useRef(0), [, again] = useReducer((n: number) => n + 1, 0);
   const some = useRef<readonly [number, number]>([0, Math.ceil((across ? width : height) / 48)]), drawing = useRef(true), kept = useRef<number[]>([]);
-  useMemo(() => rows.has(names, gap), [rows, names, gap]);
+  // (Whoever is further down has the same ones drawn, wherever in the list these are now.)
+  useMemo(() => { const down = by ? by.far - start.current : 0, later = rows.has(names, gap, Math.max(0, rows.at(down))); if (down > 0 && later) some.current = [Math.max(0, some.current[0] + later), Math.max(0, some.current[1] + later)]; }, [rows, names, gap]);
 
   const looks = (): void => {
     if (!by) return;
@@ -94,6 +97,7 @@ export function Sticky({ top, deep, children }: { top: number; deep: number; chi
     ref.current!.measureLayout(content, (_x, y, _w, height) => up?.measureLayout(content, (_X, Y, _W, all) => { const room = Math.max(0, Y + all - y - height); setAt((was) => (was?.y === y && was.room === room ? was : { y, room })); }));
   };
   useLayoutEffect(places);
+  useLayoutEffect(() => { by?.sticks.add(ref.current!); }, [by]);
   useLayoutEffect(() => by?.hears("grown", places), [by, deep]);
   const goes = by && at?.room ? by.raw.interpolate({ inputRange: [at.y - top, at.y - top + at.room], outputRange: [0, at.room], extrapolate: "clamp" }) : 0;
   return <Animated.View ref={ref} pointerEvents="box-none" style={{ zIndex: 1, transform: [{ translateY: goes }] }}>{children}</Animated.View>;

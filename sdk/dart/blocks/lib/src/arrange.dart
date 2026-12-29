@@ -64,7 +64,12 @@ class Rows {
   /// The first in sight. What is above it turns out to be taller, or not so tall: [moved] is told by how much, and whoever looks sees none of it.
   int seen = 0; void Function(double by) moved = (_) {}; double? room; bool _others = true;
   int get count => _all.length;
-  void has(List<Object> all) { _all = all; final there = all.toSet(); _tall.removeWhere((one, _) => !there.contains(one)); _starts = null; _others = true; as++; }
+  /// Says how much later the first in sight comes now, or the next one that is still there.
+  int has(List<Object> all) {
+    final there = all.toSet(), still = _all.indexWhere(there.contains, min(seen, _all.length)), later = still < 0 ? 0 : all.indexOf(_all[still]) - still;
+    _all = all; _tall.removeWhere((one, _) => !there.contains(one)); _starts = null; _others = true; as++;
+    return later;
+  }
   /// Where each begins, and at last where all of them end.
   List<double> get _begin { if (_starts case final it?) return it; var y = 0.0; return _starts = [0, for (final one in _all) y += _tall[one] ?? _usual ?? 0]; }
   double begin(int at) => _begin[at];

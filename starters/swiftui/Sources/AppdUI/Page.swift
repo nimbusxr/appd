@@ -108,7 +108,7 @@ struct ScreenView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .coordinateSpace(.named(Stays.page))
-                    .onPreferenceChange(Stands.Places.self) { now in MainActor.assumeIsolated { stays.placed(now, on: screen.id) } }
+                    .onPreferenceChange(Standing.self) { now in MainActor.assumeIsolated { stays.placed(now, on: screen.id) } }
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Stays.window)).minY } action: { stays.top = $0 }
                 }
                 .coordinateSpace(.named(Stays.window))
@@ -318,21 +318,22 @@ struct ScreenView: View {
     }
 }
 
-/// What somebody looks at stays where it is on the glass when a panel comes late, or goes: the page is scrolled by as much. Of what is in view what is
-/// under the new panel keeps its place, and what is above it makes room, for the button that somebody is about to press is further down than what they
-/// have read. At its top a page stays as it is.
+/// What somebody looks at stays where it is on the glass when a panel comes late, or goes, and when a row comes at the top of the list that they read: the page is
+/// scrolled by as much. Of what is in view what is under the new panel keeps its place, and what is above it makes room, for the button that somebody is about
+/// to press is further down than what they have read. At its top a page stays as it is.
 @MainActor private final class Stays {
     nonisolated static let page = "page", window = "window"
     /// Where the page begins, from the top of what can be seen of it, and how much can be seen.
     var top: CGFloat = 0, height: CGFloat = 0
     /// Puts the beginning of the page at such a share of the window.
     var scrolls: (CGFloat) -> Void = { _ in }
-    private var screen: Screen.ID?, places: [String: CGRect] = [:]
+    private var screen: Screen.ID?, places: [Standing.One] = []
 
-    func placed(_ now: [String: CGRect], on here: Screen.ID) {
-        let was = here == screen ? places : [:]
-        (screen, places) = (here, now)
-        guard top < 0, height > 0, now != was else { return }
+    func placed(_ all: [Standing.One], on here: Screen.ID) {
+        let before = here == screen ? places : []
+        (screen, places) = (here, all)
+        guard top < 0, height > 0, all != before else { return }
+        let was = Standing.panels(before), now = Standing.panels(all)
         let seen = was.filter { now[$0.key] != nil && $0.value.maxY + top > 0 && $0.value.minY + top < height }.sorted { $0.value.minY < $1.value.minY }
         guard let first = seen.first else { return }
         // What changed above all of that, and what came or went between two of them. (Where there are two columns, one would move for the other.)
@@ -340,17 +341,9 @@ struct ScreenView: View {
         if Set(seen.map(\.value.minX)).count == 1 {
             for (above, under) in zip(seen, seen.dropFirst()) { by += (now[under.key]!.minY - now[above.key]!.maxY) - (under.value.minY - above.value.maxY) }
         }
+        // And in a panel that goes on above what is in view, what came above that which somebody reads there.
+        if first.value.minY + top < 0 { by += Standing.moved(in: first.key, from: before, to: all, edge: -top) }
         if abs(by) >= 1 { scrolls(min(0, top - by) / height) }
-    }
-}
-private struct Stands: ViewModifier {
-    let id: String
-    struct Places: PreferenceKey {
-        static let defaultValue: [String: CGRect] = [:]
-        static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
-    }
-    func body(content: Content) -> some View {
-        content.background(GeometryReader { Color.clear.preference(key: Places.self, value: [id: $0.frame(in: .named(Stays.page))]) })
     }
 }
 
@@ -501,7 +494,7 @@ struct PanelView: View {
         .background {
             if card { RoundedRectangle(cornerRadius: 16).fill(Look.wash) }
         }
-        .modifier(Stands(id: panel.id))
+        .stands(as: panel.id, in: Stays.page)
         .environment(forms.of(panel))
     }
 }

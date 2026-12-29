@@ -124,7 +124,8 @@ type Block struct {
 	// `three`, is the text as it was typed, so that whoever is asked can say what is wrong with                        
 	// it                                                                                                               
 	Input                                                                                       *Input                  `json:"input,omitempty"`
-	// Which one it is among the others beside it                                                                       
+	// Which one it is among the others beside it. Where more rows come at the top of a list, an                        
+	// app keeps in place what somebody reads there, if the rows have one                                               
 	Key                                                                                         *string                 `json:"key,omitempty"`
 	// What it is called for somebody who hears the screen, and beside an input                                         
 	Label                                                                                       *string                 `json:"label,omitempty"`

@@ -41,6 +41,8 @@ internal enum class Kind(val word: String?) {
 internal class Block private constructor(val json: JsonElement, val id: String, was: Block?) {
     /** The same for as long as it is there, however often its component says something else of it. */
     val mark: Any = was?.mark ?: Any()
+    /** Its component gave it a name, by which it is known wherever it stands. */
+    val isKeyed get() = !id.startsWith("#") && id != "fallback"
     val kind = (json as? JsonObject)?.entries?.firstNotNullOfOrNull { (word, said) -> Kind.of(word)?.takeIf { !said.isNull } } ?: Kind.Unknown
     /** What is said under its name. */
     val it: JsonElement = kind.word?.let { json[it] } ?: JsonNull

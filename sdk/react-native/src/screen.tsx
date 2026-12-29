@@ -1,9 +1,9 @@
 // A screen of an application's, by its place: its panels one below the other, as its components say them now.
-import type { App, Place, ScreenView } from "@nimbusxr/appd-web";
+import type { App, Panel, Place, ScreenView } from "@nimbusxr/appd-web";
 import type { Theme } from "@nimbusxr/appd-web/blocks/look";
 import { number } from "@nimbusxr/appd-web/blocks/says";
-import { stays, type Stands } from "@nimbusxr/appd-web/stays";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from "react";
+import { reads, stays, type Drawn, type Stands } from "@nimbusxr/appd-web/stays";
+import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from "react";
 import { Animated, View, type ScrollView } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Blocks } from "./blocks.tsx";
@@ -18,6 +18,14 @@ export function useApp(app: App): App["view"] { return useSyncExternalStore((tel
 
 /** The words for colours and letters as an application says them, and `under` them what holds where it says nothing. */
 export const themed = ({ accent, theme }: Record<string, any>, under?: Theme): Theme => ({ ...under, ...(accent ? { accent } : undefined), ...theme });
+
+/** Is asked right before the panels are drawn that a screen has now. It draws nothing. */
+class Before extends Component<{ panels: readonly Panel[]; looks: () => void }> {
+  getSnapshotBeforeUpdate({ panels }: { panels: readonly Panel[] }): null { if (panels !== this.props.panels) this.props.looks(); return null; }
+  componentDidUpdate(): void {}
+  render(): ReactNode { return null; }
+}
+type Its = Drawn & { readonly isConnected: boolean };
 
 export interface BlockScreenProps extends Pick<Around, "pieces" | "go"> {
   app: App; place: Place;
@@ -44,11 +52,19 @@ export function BlockScreen({ app, place, pieces, go, theme, top = 0, bottom = 0
     if (waits || to + page.room > long.current) wants.current = to;
     if (!waits && wants.current !== undefined) requestAnimationFrame(() => requestAnimationFrame(() => { ref.current?.scrollTo({ y: page.far = far(), animated: false }); wants.current = undefined; }));
   }; });
+  // What somebody reads in the panel that goes on above what is in view, and how far down in that it was.
+  const read = useRef<{ it: Its; panel: Its; at: number }>(undefined), within = (it: Its, panel: Its): number => it.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+  const looks = (): void => {
+    const content = page.content.current as unknown as Its | null, edge = content && far() > 0 ? content.getBoundingClientRect().top + far() : 0;
+    const panel = edge ? ([...views.current.values()] as unknown as Its[]).find((one) => { const { top, bottom } = one.getBoundingClientRect(); return top < edge && bottom > edge; }) : undefined, it = panel && (reads(panel, edge, (one) => page.sticks.has(one)) as Its | undefined);
+    read.current = it && { it, panel, at: within(it, panel) };
+  };
   // Where each panel is now, before anybody sees it: what somebody looks at stays where it is.
   const stand = (): void => {
     const content = page.content.current, now = new Map<string, readonly [number, number]>(); if (!content) return;
     for (const [name, view] of views.current) view.measureLayout(content, (_x, y, _width, height) => now.set(name, [y, y + height]));
-    const by = stays(was.current, now, far(), page.room, gone.current); was.current = now; gone.current = [];
+    const had = read.current, inside = had?.it.isConnected && had.panel.isConnected ? within(had.it, had.panel) - had.at : undefined;
+    const by = stays(was.current, now, far(), page.room, gone.current, inside); was.current = now; gone.current = []; read.current = undefined;
     if (Math.abs(by) >= 1) page.by!(by);
   };
   useLayoutEffect(stand);
@@ -60,6 +76,7 @@ export function BlockScreen({ app, place, pieces, go, theme, top = 0, bottom = 0
           <Blocks blocks={panel.pieces.flatMap((piece) => piece.blocks ?? [])} panel={panel} around={around} />
         </View>
       )) : empty?.(state)}
+      <Before panels={panels} looks={looks} />
     </Animated.ScrollView></GestureHandlerRootView>
   );
 }

@@ -27,6 +27,7 @@ struct Scroll: View {
                         .background { if !name.isEmpty { Scrolled(name: name, across: across, pages: block.it["ofSize"].isTrue, ofAll: ofAll, room: room, stage: stage) } }
                         .padding(style.padding)
                 }
+                .environment(\.standing, nil)
                 .when(snaps) { $0.scrollTargetBehavior(begins) }
                 .when(ofAll) { $0.onGeometryChange(for: Double.self) { [across] in across ? $0.size.width : $0.size.height } action: { room = $0 } }
             }

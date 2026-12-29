@@ -97,6 +97,49 @@ import Testing
         #expect(now.contains("Books") && !now.contains("Row 1"), "\(now)")
     }
 
+    @Test func somebodyReadsTheFirstThatBeginsInViewOrTheInnermostThatGoesOnThere() {
+        func at(_ top: CGFloat, _ bottom: CGFloat, _ left: CGFloat = 0, _ right: CGFloat = 300) -> CGRect { CGRect(x: left, y: top, width: right - left, height: bottom - top) }
+        // A list in which the second row has two in it, and under it two beside each other.
+        let all = [at(0, 200), at(0, 50), at(50, 110), at(60, 70), at(70, 110), at(110, 160), at(200, 250, 150), at(200, 250, 0, 150)]
+        #expect([0, 10, 50, 65, 75, 150, 170, 200, 250].map { Standing.first(of: all, from: $0) } == [0, 1, 2, 3, 4, 5, 0, 7, nil])
+        #expect(Standing.first(of: [at(10, 10), at(10, 20)], from: 5) == 1, "rows of no height are passed over")
+    }
+    /// What a page hears of where all that is in it stands.
+    @MainActor private final class Heard { var now: [Standing.One] = [] }
+    /// `few`: all of them are drawn. Of many only those near are, and there SwiftUI itself keeps in place what somebody reads: a page that heard of them would do it twice.
+    @Test(arguments: [true, false], [false, true]) func aPageHearsByHowMuchThatWentFurtherDownWhichSomebodyReads(few: Bool, heading: Bool) async throws {
+        let heard = Heard()
+        func page(_ rows: [Int], above: CGFloat = 0) -> some View {
+            let said = rows.map { #"{ "key": "row-\#($0)", "text": { "value": "Row \#($0)" }, "style": { "height": 40 } }"# }, first = #"{ "key": "all", "text": { "value": "Books" }, "sticky": \#(heading), "style": { "height": 40 } }"#
+            return ScrollView {
+                VStack(spacing: 0) { Color.red.frame(height: above); Blocks(preview: JSON(data: Data("[{ \"column\": { \"children\": [\(([first] + said).joined(separator: ", "))] } }]".utf8))).stands(as: "list", in: "page") }
+                    .coordinateSpace(.named("page")).onPreferenceChange(Standing.self) { now in MainActor.assumeIsolated { heard.now = now } }
+            }.frame(width: 200, height: 200)
+        }
+        let rows = Array(100..<(few ? 131 : 300)), view = NSHostingView(rootView: page(rows)), window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        func inside(_ one: NSView) -> [NSView] { [one] + one.subviews.flatMap(inside) }
+        func settles(_ so: () -> Bool) async { await until { view.layoutSubtreeIfNeeded(); return so() } }
+        await settles { few ? heard.now.count > 5 : !heard.now.isEmpty }
+        let way = try #require(inside(view).lazy.compactMap { $0 as? NSScrollView }.first)
+        way.contentView.scroll(to: CGPoint(x: 0, y: 810)); way.reflectScrolledClipView(way.contentView)
+        // (The twentieth row is the first in view, and goes on above that.)
+        await settles { !few || heard.now.contains { $0.frame.minY == 800 } }
+        func moves(_ next: [Int], above: CGFloat = 0) async -> CGFloat {
+            let was = heard.now; view.rootView = page(next, above: above); await settles { heard.now != was }
+            return Standing.moved(in: "list", from: was, to: heard.now, edge: 810)
+        }
+        #expect(await moves([99] + rows) == (few ? 40 : 0))
+        #expect(await moves(rows) == (few ? -40 : 0))
+        #expect(await moves(Array(92..<100) + rows) == (few ? 320 : 0), "more than there is room for, all at once")
+        #expect(await moves(rows) == (few ? -320 : 0))
+        #expect(few || heard.now.count == 1, "of many none is heard of")
+        #expect(await moves(rows, above: 30) == 0, "a panel that went further down took all that is in it along")
+        #expect(Standing.panels(heard.now)["list"]?.minY == 30)
+        #expect(await moves(rows.dropLast(), above: 30) == 0, "what goes at the end moves nothing")
+        #expect(!heard.now.contains { $0.frame.minY == 30 && $0.frame.height == 40 } || !heading, "a heading that stays at the edge is not heard of")
+    }
+
     // ---- whose it is --------------------------------------------------------------------------
 
     /// The piece "note": what was typed under "word", and what types there.

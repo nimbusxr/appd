@@ -138,7 +138,7 @@ fun Block.sticky() = with("sticky", JsonPrimitive(true))
 fun Block.value(name: String, value: Any?) = with("values", JsonObject((json["values"] as? JsonObject).orEmpty() + (name to json(value))))
 /** In so many milliseconds a change of it is seen to happen. */
 fun Block.transition(milliseconds: Double) = with("transition", JsonPrimitive(milliseconds))
-/** Which one it is among the others beside it. */
+/** Which one it is among the others beside it. Where more rows come at the top of a list, an app keeps in place what somebody reads there, if the rows have one. */
 fun Block.key(key: String) = with("key", JsonPrimitive(key))
 /** What it is, and what it is called, for somebody who hears the screen. */
 fun Block.role(role: Role) = with("role", JsonPrimitive(role.value))

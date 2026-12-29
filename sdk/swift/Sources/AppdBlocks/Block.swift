@@ -18,9 +18,11 @@ import SwiftUI
     let id: String
     /// The same for as long as it is there, however often its component says something else of it.
     let mark: Mark
-    final class Mark {}
+    final class Mark: Sendable {}
     let json: JSON
     let kind: Kind
+    /// Its component gave it a name, by which it is known wherever it stands.
+    var isKeyed: Bool { !id.hasPrefix("#") && id != "fallback" }
     /// What is said under its name.
     let it: JSON
     let children: [Block]
