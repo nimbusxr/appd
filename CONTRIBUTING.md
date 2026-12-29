@@ -33,9 +33,9 @@ What each folder is, and how to run it, is in [docs/inside.md](docs/inside.md). 
 6. **Conventional commits.** Pull requests are squash-merged and the title becomes the commit message, e.g.
    `feat(sdk-go): …` or `fix(edge): …`. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
    `chore`, `revert`; add `!` for breaking changes.
-7. **GitHub runs the checks.** For each pull request it runs what the change can have to do with: the parts of `mise run test`,
-   and every scenario that needs no phone. Those on phones, and what is written in Dart and for React Native, run on our own
-   machines: say in the pull request if you could not run them.
+7. **GitHub runs the checks.** For each pull request it runs what the change can have to do with: most parts of `mise run test`,
+   and every scenario that needs no phone. The scenarios on phones run on our own machines, and so do `mise run dart:test`,
+   `mise run react-native:test` and the tests in Kotlin of the Android SDK: say in the pull request if you could not run them.
 
 [AGENTS.md](AGENTS.md) has the rest of the rules, by what you touch, with the test to run after each.
 
