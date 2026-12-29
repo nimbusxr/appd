@@ -91,7 +91,8 @@ fn a_command_that_was_refused_has_failed_and_says_why() {
 #[test]
 fn where_nobody_answers_that_is_said_at_once() {
     let mut host = Host::new(|_, _| DID);
-    host.port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // (A port that was free a moment ago is one that a test beside this may be given meanwhile. This one is given to nobody.)
+    host.port = 9;
     let began = Instant::now();
     for line in LOOKS.iter().chain(&["apply library.yaml", "settle library c1", "withdraw library --subject ada", "secret library/door 1234"]) {
         let (ok, printed, said) = host.run(line);
