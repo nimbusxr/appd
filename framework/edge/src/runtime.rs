@@ -37,7 +37,7 @@ use appd_engine::{Copying, EpisodeView, Snapshot};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// How deep components may call each other.
@@ -139,6 +139,8 @@ impl Call {
 /// The code of a component that is embedded here: made ready to run when it is first asked for.
 struct Part {
     name: String,
+    /// How much code that is.
+    size: u64,
     ready: OnceLock<Result<machine::Ready, String>>,
 }
 
@@ -161,6 +163,8 @@ pub struct Exec {
     kept: Option<Arc<machine::Kept>>,
     /// Somebody was given an answer.
     answered: AtomicBool,
+    /// How many are being answered here right now.
+    asked: AtomicUsize,
     /// What is embedded here and this engine cannot run (a browser may lack what a component was built
     /// with), and why: it is as if that were not embedded here, and the rest goes on.
     pub unfit: Mutex<Vec<String>>,
@@ -316,13 +320,14 @@ impl Exec {
     #[allow(clippy::too_many_arguments)]
     pub fn new(app: &str, scopes: Option<Vec<String>>, held: Held, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool) -> Result<Exec, String> {
         let published = Published { snapshot, generation, grace: BTreeMap::new() };
-        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
+        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), kept, answered: AtomicBool::new(false), asked: AtomicUsize::new(0), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
         let wanted: BTreeMap<(String, u32), String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits.memory), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
         for ((digest, memory), name) in wanted {
             let Some(manifest) = exec.db.lock().manifest(&digest) else { continue };
             let warm = serde_json::from_str::<Value>(&manifest).ok().and_then(|m| m["warm"].as_array().cloned()).unwrap_or_default();
             exec.ahead.insert(digest.clone(), warm.iter().filter_map(|p| p.as_str().map(str::to_string)).collect());
-            exec.parts.insert((digest, memory), Part { name, ready: OnceLock::new() });
+            let size = exec.db.lock().artifact_size(&digest);
+            exec.parts.insert((digest, memory), Part { name, size, ready: OnceLock::new() });
         }
         Ok(exec)
     }
@@ -343,16 +348,33 @@ impl Exec {
         }
         part.ready.get().and_then(|ready| ready.as_ref().ok())
     }
-    /// All that nobody asked for yet, one after the other.
+    /// All that nobody asked for yet, one after the other: first what takes longest, so that whoever needs one of them all of a sudden
+    /// waits for little. Whoever is being answered here comes before all of it.
     pub fn prepare(&self) {
-        for which in self.parts.keys() {
+        let mut all: Vec<_> = self.parts.iter().collect();
+        all.sort_by_key(|(_, part)| std::cmp::Reverse(part.size));
+        for (which, _) in all {
+            os::give_way(|| self.asked.load(Ordering::SeqCst) > 0);
             self.ready(which);
         }
     }
-    /// The rest is made ready once somebody has their first page, and what was compiled is kept.
-    pub fn go_on(self: &Arc<Self>) {
+    /// Somebody is being answered here for as long as this is kept.
+    pub fn answers(&self) -> impl Drop + '_ {
+        struct Asked<'a>(&'a AtomicUsize);
+        impl Drop for Asked<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Asked(&self.asked)
+    }
+    /// What nobody asked for is made ready beside everything else, and what was compiled is kept. `there`: the origin has just been
+    /// heard, and answers whoever asks until then, so it begins at once: a device may be cut off at any moment. Without it, it begins once
+    /// somebody has their first page, which would come later for it.
+    pub fn go_on(self: &Arc<Self>, there: bool) {
         let (when, exec) = (Arc::downgrade(self), Arc::downgrade(self));
-        os::beside(move || when.upgrade().is_none_or(|exec| exec.answered.load(Ordering::SeqCst)), move || {
+        os::beside(move || there || when.upgrade().is_none_or(|exec| exec.answered.load(Ordering::SeqCst)), move || {
             let Some(exec) = exec.upgrade() else { return };
             exec.prepare();
             if let Some(kept) = &exec.kept {

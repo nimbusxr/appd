@@ -21,11 +21,20 @@ pub fn together(times: usize, work: &(dyn Fn() + Sync)) {
     });
 }
 
+/// Something that takes long goes on by itself, and may be in somebody's way: it waits for as long as it is.
+pub fn give_way(to: impl Fn() -> bool) {
+    while to() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// (In a test nothing begins because time went by: what is waited for there has to happen.)
+const A_FEW_SECONDS: Duration = Duration::from_secs(if cfg!(test) { 3_600 } else { 5 });
 /// Do this beside everything else, as soon as `when` says so, and after a few seconds whatever it says.
 pub fn beside(when: impl Fn() -> bool + Send + 'static, work: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new().stack_size(crate::http::STACK).spawn(move || {
         let since = Instant::now();
-        while !when() && since.elapsed() < Duration::from_secs(5) {
+        while !when() && since.elapsed() < A_FEW_SECONDS {
             std::thread::sleep(Duration::from_millis(50));
         }
         work();

@@ -107,6 +107,8 @@ pub fn prepared(enrolled: bool, digest: &str, wasm: &[u8], _: u32, kept: Option<
         *used = now;
         return Ok(ready.clone());
     }
+    #[cfg(test)]
+    tests::waits(digest);
     // SAFETY: what is taken back is run as it is, so it has to be what `keep` wrote: `Kept` hands out nothing else.
     let again = kept.and_then(|kept| kept.code(digest, &machine.name)).and_then(|code| unsafe { Module::deserialize(&machine.engine, code) }.ok());
     let (is_kept, module) = (again.is_some(), again.map_or_else(|| Module::new(&machine.engine, wasm), Ok));
@@ -191,8 +193,30 @@ fn link(linker: &mut Linker<Ctx>) -> Result<(), Error> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::held;
+#[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::{channel, Receiver, Sender};
+
+    /// The component with this digest is made ready only once a test says so (`goes_on`), and it is said when that begins.
+    pub(crate) struct Hold {
+        pub(crate) begins: Receiver<()>,
+        pub(crate) goes_on: Sender<()>,
+    }
+    static HELD: Mutex<Vec<(String, Sender<()>, Receiver<()>)>> = Mutex::new(Vec::new());
+    pub(crate) fn held(digest: &str) -> Hold {
+        let ((says, begins), (goes_on, may)) = (channel(), channel());
+        HELD.lock().unwrap().push((digest.into(), says, may));
+        Hold { begins, goes_on }
+    }
+    pub(super) fn waits(digest: &str) {
+        let mut all = HELD.lock().unwrap();
+        let Some((_, says, may)) = all.iter().position(|(held, ..)| held == digest).map(|at| all.remove(at)) else { return };
+        drop(all);
+        let _ = says.send(());
+        let _ = may.recv();
+    }
 
     /// A component that does nothing: a module that is empty.
     const EMPTY: &[u8] = b"\0asm\x01\0\0\0";

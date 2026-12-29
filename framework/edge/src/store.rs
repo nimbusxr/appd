@@ -364,6 +364,10 @@ impl Db {
     pub fn artifact(&self, digest: &str) -> Option<Vec<u8>> {
         self.0.query_row("SELECT wasm FROM artifacts WHERE digest = ?", [digest], |r| r.get(0)).optional().ok().flatten()
     }
+    /// And how much of it there is.
+    pub fn artifact_size(&self, digest: &str) -> u64 {
+        self.0.query_row("SELECT LENGTH(wasm) FROM artifacts WHERE digest = ?", [digest], |r| r.get::<_, i64>(0)).map_or(0, |size| size as u64)
+    }
     pub fn digests(&self) -> Vec<String> {
         self.list("SELECT digest FROM artifacts ORDER BY digest")
     }

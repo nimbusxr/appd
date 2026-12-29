@@ -35,9 +35,19 @@ pub fn at_once() -> usize {
     if server() { 8 } else { 1 }
 }
 
-/// Nothing goes on beside anything else here: it is done at once.
+thread_local! { static LATER: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) }; }
+/// Nothing goes on beside anything else here: it is done at the end of the next round (`tick`).
 pub fn beside(_: impl Fn() -> bool + 'static, work: impl FnOnce() + 'static) {
-    work();
+    LATER.with(|later| later.borrow_mut().push(Box::new(work)));
+}
+pub(super) fn what_was_left_for_later() {
+    for work in LATER.with(RefCell::take) {
+        work();
+    }
+}
+/// Something that takes long is in everybody's way: whoever asked something meanwhile goes on first.
+pub fn give_way(_: impl Fn() -> bool) {
+    super::paused(|| unsafe { nap(0) });
 }
 
 /// What several calls do at the same time.

@@ -17,11 +17,19 @@ afterEach(() => { performance.now = real; });
 const later = (ms) => { const from = performance.now.bind(performance); performance.now = () => from() + ms; };
 const idle = async () => { for (let i = 0; i < 5; i++) await new Promise((on) => setImmediate(on)); };
 
-/** An origin with one application, in which nothing is installed yet: what a node asks it, and how long it waits for each. */
-function origin() {
+/** A component that does nothing, and what an application says of one that is embedded. */
+const empty = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0), sha = (it) => createHash("sha256").update(it).digest("hex");
+const embedded = (name) => {
+  const manifest = JSON.stringify({ name, version: "1.0.0" }), artifact = { name, version: "1.0.0", digest: sha(Buffer.concat([Buffer.from(`${manifest}\n`), empty])) }, entry = `main/${name}`;
+  return { artifact: { ...artifact, manifest, wasm: Buffer.from(empty).toString("base64") },
+    episode: { key: entry, entry, scope: "main", name, family: entry, arm: entry, seq: 1, state: "active", artifact, config: null, view: {}, provides: {}, entities: {}, embed: true } };
+};
+/** An origin with one application, in which these are installed: what a node asks it, and how long it waits for each. */
+function origin(names = [], scopes = ["main"]) {
+  const installed = names.map(embedded), episodes = Object.fromEntries(installed.map(({ episode }) => [episode.key, episode]));
   const { publicKey, privateKey } = generateKeyPairSync("ed25519"), key = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
-  const payload = JSON.stringify({ app: "library", scopes: ["main"], generation: 1, snapshot: { episodes: {}, routes: {}, tables: {}, splits: {} }, held: {}, artifacts: [], nodes: [], listed: "" });
-  const signature = sign(null, Buffer.from(`appd-bundle\n${createHash("sha256").update(payload).digest("hex")}`), privateKey).toString("base64");
+  const payload = JSON.stringify({ app: "library", scopes, generation: 1, snapshot: { episodes, routes: {}, tables: {}, splits: {} }, held: {}, artifacts: installed.map(({ artifact }) => artifact), nodes: [], listed: "" });
+  const signature = sign(null, Buffer.from(`appd-bundle\n${sha(payload)}`), privateKey).toString("base64");
   const it = { asked: [], held: null, lets: null };
   const says = { bundle: (asked) => asked.have === 1 ? { current: true } : { payload, key, signature }, replica: () => ({ generation: 1, entities: [] }) };
   it.fetch = async ({ url }, body, whole, silent) => {
@@ -51,6 +59,26 @@ test("a node asks for what it runs and for its copies, one after the other, and 
   assert.deepEqual([said, (await status()).generation, (await status()).problem], [[], 1, null]);
   await node.control("POST", "sync", none);
   assert.deepEqual(at.asked.filter(({ what }) => what === "bundle").map(({ silent }) => silent), [60_000, 15_000]);
+});
+
+test("whoever asks while components are made ready is answered before the rest of them are, in a browser and on a server", async () => {
+  for (const server of [false, true]) {
+    const at = origin(["books", "loans", "rooms", "desks", "shelves"], server ? ["main"] : null), order = [];
+    let hears;
+    const pressed = new Promise((on) => { hears = on; });
+    const node = await start(module, { name: "desk", server, app: "library", origin: "https://library.example", ...(server && { scopes: ["main"] }) }, none, {
+      apart: server, run: () => assert.fail("the origin answers"), forget: () => {}, log: () => {}, fetch: at.fetch,
+      compile: () => {
+        // Somebody presses something just now, which is heard here once this thread has a moment.
+        if (order.length === 0) setImmediate(() => hears(node.handle({ method: "POST", path: "/library/main/holds", query: "", headers: [] }, encode({ book: "emma" })).then(({ status }) => order.push(status))));
+        order.push("made ready");
+        return {};
+      },
+    }, (why) => assert.fail(why));
+    await node.tick();
+    await pressed;
+    assert.deepEqual([order.filter((it) => it === "made ready").length, order.at(-1)], [5, "made ready"], `${server ? "on a server" : "in a browser"}: ${order.join(", ")}`);
+  }
 });
 
 test("an answer that is late is named, and one that never comes keeps the node from nothing afterwards", async () => {

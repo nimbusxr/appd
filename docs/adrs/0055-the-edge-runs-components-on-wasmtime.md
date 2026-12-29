@@ -27,8 +27,23 @@ One request (two instances, a new one for each call), in milliseconds, Apple M-s
 | Go | 11.2 | 0.96 | 9.8 |
 | Kotlin | cannot | 0.62 | 4.6 |
 
-`framework/edge/src/machine.rs`. A compiled component is kept for the whole process, by its digest. What nobody
-asked for is compiled once somebody has their first page, and what a new release brings before it takes over.
+`framework/edge/src/machine.rs`. A compiled component is kept for the whole process, by its digest. What a new release
+brings is compiled before it takes over. What nobody asked for yet is compiled beside everything else (`go_on` in
+`framework/edge/src/runtime.rs`):
+
+- **The origin just sent it**: at once. Until all of it is ready the origin answers whoever asks, as it does as long as it can be
+  reached, so nobody waits for this. It used to begin five seconds later, as it waited for a first page that the origin had long
+  given, and a device that was cut off meanwhile had nothing ready.
+- **The node starts with what it has, or nobody else answers there**: once somebody has their first page, or after five seconds.
+
+What has the most code comes first. Of an application's 33 components two take more than half of the time: on one of GitHub's
+machines one in Go (4.5 MB) took 4.8 seconds with one processor and 1.8 with four, one in Kotlin 4.5 and 1.9, any other 0.07 to 0.6. Whoever has to be answered by
+the node itself comes before all that nobody asked for: they wait for what answers them, and if the device is cut off in the
+first seconds, that is what they still wait for.
+
+In a browser and on an edge server the same code has one thread, and what is to be done there for each component is little: 37 took
+a quarter of a second on a Mac. But it was done in one go, and nobody was answered meanwhile. Now it is done at the end of a round, and
+whoever asked something goes on between one component and the next.
 
 An app is started many times a day, so its node also keeps what it compiled for the next start
 (`framework/edge/src/kept.rs`): in the app's folder for caches, which is in no backup and which the system may

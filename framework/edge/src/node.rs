@@ -633,16 +633,16 @@ impl Node {
         let held = self.db.lock().meta("held").and_then(|held| serde_json::from_str(&held).ok()).unwrap_or_default();
         let Some(snapshot) = snapshot.and_then(|text| serde_json::from_str::<Snapshot>(&text).ok()) else { return };
         match Exec::new(&self.config.app, self.config.scopes.clone(), held, &self.key.public(), generation, snapshot, self.db.clone(), self.kept.clone(), self.config.remembers) {
-            Ok(exec) => self.begin(exec),
+            Ok(exec) => self.begin(exec, false),
             Err(e) => *self.problem.lock().unwrap() = Some(e),
         }
     }
 
-    /// This is what runs here from now on.
-    fn begin(&self, exec: Exec) {
+    /// This is what runs here from now on. `there`: the origin sent it just now.
+    fn begin(&self, exec: Exec, there: bool) {
         let exec = Arc::new(exec);
         *self.exec.write().unwrap() = Some(exec.clone());
-        exec.go_on();
+        exec.go_on(there);
     }
 
     /// The application that this node's program brings along: taken as the origin's bundle is, whenever it is another than the one
@@ -832,7 +832,8 @@ impl Node {
             // Until all of it is ready, what runs goes on: nobody waits because there is something new.
             exec.prepare();
         }
-        self.begin(exec);
+        // (Where nobody else answers, somebody may be waiting for their first page.)
+        self.begin(exec, !brought && !self.config.on_its_own());
         // (Now, and not before: what ran until here may still have had to compile some of what is gone.)
         self.db.lock().keep_artifacts(&wanted);
         self.removed.store(false, Ordering::SeqCst);
@@ -1347,6 +1348,7 @@ impl Node {
         let Some(exec) = self.exec.read().unwrap().clone() else {
             return offline("this node cannot reach the origin, and has not yet been given anything to run".into());
         };
+        let _answers = exec.answers();
         exec.begin();
         let asking = self.asking_on(&exec, scope, session, on, unheard);
         let subject = asking.subject.clone();
@@ -2729,16 +2731,73 @@ mod tests {
 
     /// What a host answers whoever asks for the application: signed with this key, and with one component in it that has this code.
     fn bundled(signer: &sign::Key, generation: u64, code: Option<&[u8]>) -> Value {
-        let (mut episodes, mut artifacts) = (json!({}), json!([]));
-        if let Some(code) = code {
-            let manifest = json!({ "name": "keys", "version": "1.0.0" }).to_string();
-            let artifact = json!({ "name": "keys", "version": "1.0.0", "digest": sign::digest(&manifest, code) });
-            episodes["keys"] = json!({ "key": "keys", "entry": "main/keys", "scope": "main", "name": "keys", "family": "main/keys", "arm": "main/keys", "seq": 1, "state": "active", "artifact": artifact, "config": {}, "view": {}, "provides": {}, "entities": {}, "embed": true });
-            artifacts = json!([{ "name": "keys", "version": "1.0.0", "digest": artifact["digest"], "manifest": manifest, "wasm": sign::b64(code) }]);
+        bundle_of(signer, generation, &code.map(|code| ("keys", code)).into_iter().collect::<Vec<_>>())
+    }
+    /// The same with several, each of which serves its name.
+    fn bundle_of(signer: &sign::Key, generation: u64, all: &[(&str, &[u8])]) -> Value {
+        let (mut episodes, mut routes, mut artifacts) = (json!({}), Vec::new(), Vec::new());
+        for (name, code) in all {
+            let (manifest, entry) = (manifest(name), format!("main/{name}"));
+            let artifact = json!({ "name": name, "version": "1.0.0", "digest": sign::digest(&manifest, code) });
+            episodes[name] = json!({ "key": name, "entry": entry, "scope": "main", "name": name, "family": entry, "arm": entry, "seq": 1, "state": "active", "artifact": artifact, "config": {}, "view": {}, "provides": {}, "entities": {}, "embed": true });
+            routes.push(json!({ "method": "POST", "path": format!("/{name}"), "episode": name, "entrypoint": "Serves", "phase": "service", "open": true }));
+            artifacts.push(json!({ "name": name, "version": "1.0.0", "digest": artifact["digest"], "manifest": manifest, "wasm": sign::b64(code) }));
         }
-        let payload = json!({ "app": "app", "scopes": null, "generation": generation, "snapshot": { "episodes": episodes, "routes": {}, "tables": {}, "splits": {} }, "held": {}, "artifacts": artifacts, "nodes": [], "listed": "" }).to_string();
+        let payload = json!({ "app": "app", "scopes": null, "generation": generation, "snapshot": { "episodes": episodes, "routes": { "main": routes }, "tables": {}, "splits": {} }, "held": {}, "artifacts": artifacts, "nodes": [], "listed": "" }).to_string();
         json!({ "signature": signer.sign(&sign::bundle_message(&payload)), "payload": payload, "key": signer.public() })
     }
+    fn manifest(name: &str) -> String {
+        json!({ "name": name, "version": "1.0.0" }).to_string()
+    }
+    /// A component that answers "here" with 201, and has so much more in its code.
+    fn answering(more: usize) -> Vec<u8> {
+        let says = r#"{"ok":{"status":201,"body":"here"}}"#;
+        wat::parse_str(format!(
+            r#"(module (import "appd" "output" (func $output (param i32 i32))) (memory (export "memory") 1) (data (i32.const 0) "{}") (data (i32.const 1024) "{}") (func (export "appd_handle") (call $output (i32.const 0) (i32.const {}))))"#,
+            says.replace('"', "\\22"), "-".repeat(more), says.len(),
+        )).unwrap()
+    }
+
+    /// Right after a device was given what it runs it may be cut off, and compiling that takes long there. In this test each is
+    /// compiled when it says so.
+    #[test]
+    fn what_a_node_was_given_is_made_ready_at_once_and_only_who_needs_it_right_now_waits_for_it() {
+        // (Only so long where it fails.)
+        const SOON: Duration = Duration::from_secs(20);
+        // Of what nobody asked for the largest comes first, whatever the order of their digests.
+        let all: Vec<_> = (0..).map(|more| (answering(more), answering(9_000 + more))).find(|(keys, loans)| sign::digest(&manifest("keys"), keys) < sign::digest(&manifest("loans"), loans)).map(|(keys, loans)| [("keys", keys), ("loans", loans), ("rooms", answering(500))]).unwrap().into();
+        let held: BTreeMap<_, _> = all.iter().map(|(name, code)| (*name, machine::held(&sign::digest(&manifest(name), code)))).collect();
+        let (at, (out, _)) = hands();
+        let node = node(&at, None);
+        *out.lock().unwrap() = bundle_of(&sign::new_key(), 1, &all.iter().map(|(name, code)| (*name, code.as_slice())).collect::<Vec<_>>());
+        node.bundle().unwrap();
+        *out.lock().unwrap() = json!({ "answers": "the origin" });
+
+        // It begins, though nobody was answered here yet. Whoever asks something is answered by the origin meanwhile.
+        held["loans"].begins.recv_timeout(SOON).expect("the largest is made ready first, and at once");
+        let press = |name: &'static str| {
+            let (node, (tells, told)) = (node.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || tells.send(node.handle(&Incoming { method: "POST".into(), path: format!("/app/main/{name}"), query: String::new(), headers: Vec::new(), body: b"{}".to_vec() }).status));
+            told
+        };
+        assert_eq!(press("keys").recv_timeout(SOON), Ok(200));
+
+        // Cut off, whoever asks waits for what answers them, and for nothing else.
+        node.force(false, false);
+        let waits = press("keys");
+        held["keys"].begins.recv_timeout(SOON).expect("what somebody needs is made ready right away");
+        // The connection is back: they are in nobody's way.
+        node.force(true, false);
+        assert_eq!(press("rooms").recv_timeout(SOON), Ok(200), "somebody who is answered by the origin waits for what is made ready for another");
+        // And what nobody asked for is not in theirs.
+        held["loans"].goes_on.send(()).unwrap();
+        assert!(held["rooms"].begins.recv_timeout(Duration::from_millis(200)).is_err());
+        held["keys"].goes_on.send(()).unwrap();
+        assert_eq!(waits.recv_timeout(SOON), Ok(201));
+        held["rooms"].begins.recv_timeout(SOON).expect("the rest comes after them");
+        held["rooms"].goes_on.send(()).unwrap();
+    }
+
     /// An origin that answers everything with what is in the first of these, and writes down in the second what it was asked, and
     /// with which body.
     type Hands = (Arc<Mutex<Value>>, Arc<Mutex<Vec<(String, Value)>>>);

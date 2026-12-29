@@ -173,6 +173,7 @@ dependencies = [
  "tungstenite",
  "ureq",
  "wasmtime",
+ "wat",
 ]
 
 [[package]]

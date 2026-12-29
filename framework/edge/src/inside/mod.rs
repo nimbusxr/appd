@@ -244,6 +244,7 @@ pub extern "C" fn tick() {
     if let Some(node) = node() {
         node.tick();
     }
+    os::what_was_left_for_later();
 }
 
 /// The server was told to stop: that round ends with what is under way (`Node::stops`).
