@@ -5,4 +5,8 @@ android {
     defaultConfig { minSdk = 30 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
-kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+kotlin {
+    compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
+    // The way outside and back is that of the SDK for Android.
+    sourceSets["main"].kotlin.srcDir("src/visit/kotlin")
+}

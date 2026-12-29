@@ -14,6 +14,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryOwner
+import us.nimbusxr.appd.visit.Visiting
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -56,6 +57,10 @@ class AppdDevice(private val context: ReactApplicationContext) : NativeAppdDevic
 
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     override fun development() = debuggable
+
+    override fun id(): String = context.packageName
+    override fun visit(to: String, back: String, promise: Promise) { UiThreadUtil.runOnUiThread { Visiting.open(context.currentActivity ?: context, to) { promise.resolve(it.orEmpty()) } } }
+    override fun came() = Visiting.came().orEmpty()
 
     /** Android keeps it with the activity, and hands it to the one that comes in its place. */
     @Volatile private var where = ""

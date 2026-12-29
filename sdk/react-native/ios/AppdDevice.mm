@@ -1,8 +1,15 @@
 #import "AppdDevice.h"
+#import <AuthenticationServices/AuthenticationServices.h>
 #import <LocalAuthentication/LocalAuthentication.h>
+#import <React/RCTUtils.h>
 #import <Security/Security.h>
 
-@implementation AppdDevice
+@interface AppdDevice () <ASWebAuthenticationPresentationContextProviding>
+@end
+
+@implementation AppdDevice {
+  ASWebAuthenticationSession *_visit;
+}
 
 RCT_EXPORT_MODULE()
 
@@ -74,6 +81,43 @@ static BOOL cleared(void) {
 #endif
   if (!known && ![context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil]) return resolve(@"none");
   [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:reason reply:^(BOOL yes, NSError *) { resolve(yes ? @"yes" : @"no"); }];
+}
+
+- (NSString *)id {
+  return NSBundle.mainBundle.bundleIdentifier.lowercaseString ?: @"app";
+}
+
+/// The system's own window over the app, one at a time. People are signed in there as they are in their browser, and the app sees nothing of what they do.
+- (void)visit:(NSString *)to back:(NSString *)back resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSURL *url = [NSURL URLWithString:to], *there = [NSURL URLWithString:back];
+    if (self->_visit || !url || !there.scheme) return resolve(@"");
+    __block BOOL over = NO;
+    void (^ends)(NSURL *, NSError *) = ^(NSURL *at, NSError *) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (over) return;
+        over = YES;
+        self->_visit = nil;
+        resolve(at.absoluteString ?: @"");
+      });
+    };
+    ASWebAuthenticationSession *visit = nil;
+    if (@available(iOS 17.4, *)) {
+      // (A page to come back to: the app's associated domains name that host.)
+      if ([there.scheme isEqualToString:@"https"]) visit = [[ASWebAuthenticationSession alloc] initWithURL:url callback:[ASWebAuthenticationSessionCallback callbackWithHTTPSHost:there.host path:there.path] completionHandler:ends];
+    }
+    if (!visit) visit = [[ASWebAuthenticationSession alloc] initWithURL:url callbackURLScheme:there.scheme completionHandler:ends];
+    visit.presentationContextProvider = self;
+    self->_visit = visit;
+    if (![visit start]) ends(nil, nil);
+  });
+}
+- (ASPresentationAnchor)presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession *)session {
+  return RCTKeyWindow() ?: [UIWindow new];
+}
+// (iOS ends no app of which such a window is shown and brings somebody back to it afterwards.)
+- (NSString *)came {
+  return @"";
 }
 
 - (NSNumber *)development {

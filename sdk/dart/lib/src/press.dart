@@ -6,6 +6,7 @@ import 'json.dart';
 import 'place.dart';
 import 'screen.dart';
 import 'signed.dart';
+import 'visit.dart';
 
 /// What came of a press. [said] is in the application's own words, where it has some.
 sealed class Outcome {
@@ -110,12 +111,18 @@ Map<String, String> inputs(Json answer, Json body) {
 /// One press. `who` pressed it. `body`: as it is sent. `gives`: how it is given up, where it only looks.
 class _One {
   _One(this.of, this.who, this.panel, this.action, this.body, this.written);
-  final _Known of; final int who; final Panel panel; final Json action; final Object? body; final String written;
+  final _Known of; final int who; final Panel? panel; final Json action; Object? body; String written;
   late final Future<Outcome> outcome;
   Over? gives;
   /// The request it went out in; how it is sent, with the key that it keeps; and whether it goes in a request of its own.
   _Goes? goes; Sends? send; bool alone = false;
+  _Visiting? visit;
 }
+/// Of one that leads to an address outside. `open`: its body, in which the place for what they come back with is left open. `went`: they were there.
+/// `late`: it was kept, and is answered when nobody waits for it any more.
+class _Visiting { _Visiting(this.it, this.open); final Visit it; final Object? open; bool went = false, late = false; }
+/// So long somebody may be away where the app was ended meanwhile. After that, what they had pressed is over.
+const _away = Duration(hours: 1);
 /// One request, with several of them or one. `by`: when it was sent. `answers`: one for each that was done, and null where nobody answered.
 class _Goes { _Goes(this.all, this.by); final List<_One> all; final int by; late final Future<List<Answered?>> answers; }
 /// What is known of one button. `last`: its last press. `kept`: how many of its presses this device has, and the origin has not decided on.
@@ -161,19 +168,73 @@ class Presses {
     if (who != _app.view.who || action['method'].text.isEmpty) return const Unreachable();
     // What another device handed over is for this one to read, and not for a component.
     for (final name in {...action['body'].asks, ...given.keys}) { final it = given[name] ?? on.takes(panel, name); if (Handed.isOne(it)) { await _app.read(it as String); return const Done(Json(null)); } }
-    final signs = !action['sign'].isNull;
+    final signs = !action['sign'].isNull, visit = signs || looksOnly(action['method'].text) ? null : Visit.of(action['visit']);
+    // (Nothing is sent for what cannot be done here to its end.)
+    if (visit != null && _app.visits == null) { _app.tell(Told.unasked); return const Refused(0, why: 'visit'); }
     // (Whoever says no has pressed nothing: the button is as it was.)
     if (!signs && !action['owner'].isNull && !await _app.owns(action['owner'].text)) return const Refused(0, why: 'owner');
-    final key = _key(on, panel, action), body = filled(action['body'], given, (name) => on.takes(panel, name)), written = sent(body);
+    // (What somebody came back with only the device says.)
+    final more = {for (final MapEntry(:key, :value) in given.entries) if (key != visit?.came) key: value}, open = filled(action['body'], more, (name) => name == visit?.came ? {r'$value': name} : on.takes(panel, name));
+    final key = _key(on, panel, action), body = visit == null ? open : _brought(open, visit, {'at': _app.visits?.back}), written = sent(body);
     final known = _known[key] ??= _Known(key, on), path = action['path'].text, before = _going.where((one) => one.action['path'].text == path).lastOrNull;
     // Pressed again before anything came of it, it is the same change: unless each press counts, or something else was pressed there since.
     // (Small, large, and small again: that ends with small.)
-    if (!action['each'].isTrue && before != null && before.of == known && before.written == written) return before.outcome;
-    final one = _One(known, who, panel, action, body, written);
+    if (!action['each'].isTrue && before != null && before.of == known && (visit == null ? before.written == written : sent(before.visit?.open) == sent(open))) return before.outcome;
+    final one = _One(known, who, panel, action, body, written)..visit = visit == null ? null : _Visiting(visit, open);
     _going.add(one); known..last = one..outcome = null;
-    one.outcome = signs ? _signs(one) : looksOnly(action['method'].text) ? _looks(one) : _waits(one);
+    one.outcome = signs ? _signs(one) : looksOnly(action['method'].text) ? _looks(one) : visit != null && !visit.asksFirst ? _leaves(one) : _waits(one);
     _shows(known);
     return one.outcome;
+  }
+  /// A body with what somebody came back with in its place, or beside what is there. What else was left open stays so.
+  static Object? _brought(Object? open, Visit visit, Object? came) => filled(Json(open), {visit.came: came}, (name) => {r'$value': name});
+  /// Whoever pressed it goes to an address outside first. It is sent when they are back.
+  Future<Outcome> _leaves(_One one) async {
+    final (came, outcome) = await _visits(one, one.visit!.it.leads(_app.visits!.back)!);
+    if (came == null) { _going.remove(one); return _hears(one, outcome); }
+    _brings(one, came); return _waits(one);
+  }
+  /// Out there and back: what they came back with, or why they did not go or did nothing there.
+  Future<(Object?, Outcome)> _visits(_One one, String to) async {
+    const no = Refused(0, why: 'visit'); final visits = _app.visits;
+    if (visits == null || to == Visit.no) { _app.tell(Told.refused); return (null, no); }
+    // (From where there is no connection nobody is sent into nothing, away from what they have here.)
+    if (_app.view.link.down) { _app.tell(Told.unreachable); return (null, const Unreachable()); }
+    _app.note = sent({'place': one.of.on.place.address, 'key': one.of.key, 'action': one.action.value, 'open': one.visit!.open, 'whose': _whose, 'at': DateTime.now().millisecondsSinceEpoch});
+    String? at; try { at = await visits.open(Uri.parse(to)); } catch (_) { /* it could not be opened */ }
+    _app.note = '';
+    if (one.who != _app.view.who) return (null, const Unreachable());
+    return (at == null ? null : Visit.brought(at, visits.back), no);
+  }
+  void _brings(_One one, Object? came) { final visit = one.visit!..went = true; one..goes = null..send = null..body = _brought(visit.open, visit.it, came); one.written = sent(one.body); }
+  /// The end of what they are known by here, which tells two apart and opens nothing.
+  String get _whose { final all = _app.session; return all.length > 8 ? all.substring(all.length - 8) : all; }
+  /// The answer said where to. When they are back it is sent once more, with what they came back with.
+  Future<Outcome> _goesThere(_One one, String to) async {
+    // (Days later nobody is sent anywhere. Pressed again it begins anew.)
+    if (one.visit!.late) return _hears(one, const Unreachable());
+    _going.add(one); _shows(one.of);
+    final (came, outcome) = await _visits(one, to);
+    if (came == null) { _going.remove(one); return _hears(one, outcome); }
+    _brings(one, came);
+    final by = _app.stamp(), r = await _send(one);
+    _going.remove(one);
+    return r?.status == 202 && r!.answer['pending'].isTrue ? _keeps(one, r, by) : _came(one, r, by);
+  }
+  /// Somebody is back whose app was ended meanwhile: what they had pressed is sent now, on the screen where they had pressed it. (Nothing comes of it for
+  /// somebody else, nor for an address that nobody was led to from here.)
+  Future<void> returns(Visits visits) async {
+    final note = Json.of(_app.note);
+    if (note.isNull || _going.any((one) => one.visit != null)) return;
+    _app.note = '';
+    final at = await visits.came?.call(), came = at == null ? null : Visit.brought(at, visits.back), visit = Visit.of(note['action']['visit']);
+    if (came == null || visit == null || note['whose'].text != _whose || DateTime.now().millisecondsSinceEpoch - (note['at'].number ?? 0) > _away.inMilliseconds) return;
+    final on = _app.screen(Place(note['place'].text)), known = _known[note['key'].text] ??= _Known(note['key'].text, on);
+    if (!on.isShown) _app.onGo?.call(on.place);
+    final one = _One(known, _app.view.who, null, note['action'], null, '')..visit = _Visiting(visit, note['open'].value);
+    _brings(one, came);
+    _going.add(one); known..last = one..outcome = null;
+    one.outcome = _waits(one); _shows(known);
   }
   /// It changes nothing, so it waits for nobody, nobody waits for it, and no screen is another for it.
   Future<Outcome> _looks(_One one) async {
@@ -200,7 +261,7 @@ class Presses {
     if (r == null || r.away) { _app.tell(Told.unreachable, said); return ends(Unreachable(said: said)); }
     // Why this device cannot, is said where the text would stand.
     if (!r.ok) { _app.tell(Told.refused, said); return ends(Refused(r.status, said: said, why: made['error']['why'].word, fields: {into: said ?? ''})); }
-    one.of.on.signed(one.panel, made, into, sign['came'].word);
+    one.of.on.signed(one.panel!, made, into, sign['came'].word);
     final answer = Json({for (final name in const ['id', 'made', 'expires']) name: made[name].value}), done = action['done'].isNull ? null : told(action['done'].text, made), go = action['go'].isNull ? null : _app.to(action['go'].place ?? _app.home, made);
     if (done != null) { _app.tell(Told.done, done); } else { _app.hush({Told.refused, Told.unreachable}); }
     if (go != null && one.of.on.isShown) scheduleMicrotask(() => _app.onGo?.call(go));
@@ -234,7 +295,7 @@ class Presses {
   }
   /// This one, whose turn it is, and what goes with it of what was pressed after it: up to something that goes by itself, or was pressed on another screen.
   List<_One> _joined(_One one, _Line line) {
-    bool may(_One it) => !it.alone && !it.action['aside'].isTrue && !it.action.has('session') && it.of.on == one.of.on;
+    bool may(_One it) => !it.alone && !it.action['aside'].isTrue && it.visit == null && !it.action.has('session') && it.of.on == one.of.on;
     if (!_app.joins || !may(one)) return [one];
     var much = 0;
     return [...line.waits.take(_most).takeWhile((it) { much += it.written.length + it.action['path'].text.length; return it == one || (may(it) && much <= _much); })];
@@ -262,7 +323,7 @@ class Presses {
     final action = one.action, secret = action.has('session') && !action['session'].isNull;
     try {
       return await _app.ask(action['method'].text, action['path'].text, body: secret ? {...?(one.body as Map?), 'session': _app.session} : one.body, on: one.of.on, key: key,
-        then: !secret && action['go'].isNull && !action['aside'].isTrue && _line.waits.length <= 1, lasts: !secret && !action['each'].isTrue, quiet: quiet);
+        then: !secret && (one.visit?.went ?? true) && action['go'].isNull && !action['aside'].isTrue && _line.waits.length <= 1, lasts: !secret && !action['each'].isTrue, quiet: quiet);
     } catch (_) { return null; }
   }
 
@@ -282,7 +343,7 @@ class Presses {
         return outcome;
       }
     }
-    of.kept++;
+    of.kept++; one.visit?.late = true;
     _app.tell(Told.kept);
     _takes(of, r, by);
     final settled = decided();
@@ -302,7 +363,8 @@ class Presses {
       if (!(one.gives?.isOver ?? false)) _app.tell(Told.unreachable, said);
       return _hears(one, Unreachable(said: said));
     }
-    final answer = r.answer, pending = r.pending, error = answer['error'];
+    final answer = r.answer, pending = r.pending, error = answer['error'], visit = one.visit, way = r.ok && visit != null && !visit.went ? visit.it.leads(_app.visits?.back ?? '', answer) : null;
+    if (way != null) return _goesThere(one, way);
     final outcome = r.ok
       ? Done(answer, said: action['done'].isNull ? null : told(action['done'].text, answer), go: action['go'].isNull ? null : _app.to(action['go'].place ?? _app.home, answer), change: pending == null ? null : _app.agreed(pending, action['body']))
       : isUnknown(answer) ? Unreachable(said: error['message'].word)

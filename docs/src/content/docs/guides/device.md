@@ -1,6 +1,6 @@
 ---
 title: What needs the device
-description: Put a camera on a screen, ask for the owner of a phone before something happens, have a phone sign what somebody agreed to, and say what is there instead where an app cannot do it.
+description: Put a camera on a screen, ask for the owner of a phone before something happens, have a phone sign what somebody agreed to, take somebody to a page elsewhere and back, and say what is there instead where an app cannot do it.
 video:
   name: a-phone-signs
   title: What the phone can do
@@ -321,6 +321,43 @@ When the device at the desk has a connection again, it sends what it did, and th
 A page in a browser can do this too, if the application [is on the device](/guides/offline/). One that is not says so where you put `refusal("code")`.
 
 Two things are left to you. The sentence has to say what the request does, because appd cannot know that. And who may do something in somebody's name is a question for the component that does it.
+
+## Take somebody to a page elsewhere, and back
+
+A reader owes a fee, and somebody else takes the money: on a page of theirs, which your library never sees. A button can take the reader there. When they are back, what they pressed is sent, with what they came back with. That is one word more, `visiting`:
+
+```rust
+button("Pay the fee", post("/fees", json!({ "loan": id, "came": chosen("came") }))
+    .done("Thank you")
+    .visiting("{address}", "came"))
+```
+
+The page has an address of its own for each fee, so only the answer to the request can say it. That is what `{address}` stands for: that property of the answer. So your component is asked twice. The first time, it learns where the reader will come back to, asks whoever takes the money for a page, and answers with its address. The app takes the reader there. When they are back it asks again, and `said` has what stood behind the `?` of the address that they came back to:
+
+```rust
+let came = &r.http().body["came"];
+if came["said"].is_null() {
+    // They have not been there yet: `came["at"]` is where they come back to.
+    let page = asks_for_a_page(&loan, &came["at"])?;
+    return ok(json!({ "address": page["url"] }));
+}
+if !is_paid(&loan)? {
+    return refuse(422, "The fee was not paid");
+}
+ok(json!({ "paid": true }))
+```
+
+If your component knows the address, it writes it, and the reader leaves at once: `.visiting("https://sign.example/start?return={back}", "came")`. `{back}` is where they come back to.
+
+- **Do not believe what they came back with.** Anybody can write an address. Ask whoever takes the money whether it was paid, as above.
+- **Somebody may never come back.** They pay and then close the page. So let whoever takes the money tell your component as well, if they can.
+- **An answer without the address is the end of it.** Perhaps the fee was paid already. Nobody is taken anywhere then.
+- **Whoever closes the page has pressed nothing**, and can press again. A device that has no connection takes nobody away: it says that it could not connect.
+- **Only a page is opened**, over HTTPS. While you build something, one on your own machine may do without.
+
+In a browser there is nothing to set up. People come back to the address of the shell, here `https://library.example/library/main/desk`. If whoever takes the money wants to know that address beforehand, tell them this one.
+
+On the phones, `AppdScreens` opens the page over the app, in a window of the system's own, where people are signed in as in their browser. They come back to the app's id with `:/back` behind it, such as `example.library:/back`, and there is nothing to set up for that either. Some only send people back to a page. Then the app names one, `https://library.example/back`, in `visits` (in React Native, `back`), and [its domain says that the page is the app's](/guides/titles/).
 
 ## The pieces that come with appd
 

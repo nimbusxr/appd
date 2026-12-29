@@ -18,6 +18,8 @@ app.onGo = (place) => open(place); // your own navigation
 - **`BlockScreen`** is one screen. `pieces` are what blocks can't be, by the name that a component calls them ([`pieces.md`](../pieces.md)). Your
   own views stand beside it, or around it, as in any other React Native app.
 - **`owner`** asks the device whether its owner holds it: `app.owner = owner`.
+- **A button that leads to an address outside** (`visit`: to pay, to sign a paper) opens it in the system's own window over the app, and is sent when they are back. They come back to "<the app's id>:/back", or to what you
+  hand to `phone(address, library, back)`
 - **`app.agree`** is yours: it is given a sentence, and says whether the person agrees, before their device signs something for them
   ([`pieces.md`](../pieces.md)). `starters/react-native` has one.
 

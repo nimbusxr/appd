@@ -19,7 +19,7 @@ Object.assign(phone, {
   ScreenStack: ({ children }) => { device.shown = children.map((one) => one.props.screenId.replace(/^\d+ /, "")); return children; }, ScreenStackItem: () => null,
   Alert: {}, AppState: { currentState: "active" }, BackHandler: { addEventListener: (_, does) => { device.back = does; return { remove() {} }; } },
   Linking: { getInitialURL: async () => device.link, addEventListener: (_, does) => { device.opens = (url) => does({ url }); return { remove() {} }; } },
-  TurboModuleRegistry: { getEnforcing: () => ({ random: (n) => Buffer.alloc(n, 7).toString("base64"), kept: () => "", keep: () => true, development: () => device.development, was: async () => device.where, remember: (where) => { device.where = where; } }) },
+  TurboModuleRegistry: { getEnforcing: () => ({ random: (n) => Buffer.alloc(n, 7).toString("base64"), kept: () => "", keep: () => true, id: () => "example.library", development: () => device.development, was: async () => device.where, remember: (where) => { device.where = where; } }) },
 });
 registerHooks({ resolve: (name, context, next) => next(name === "@nimbusxr/appd-react-native" ? new URL("../../../sdk/react-native/src/index.ts", import.meta.url).href : name, context) });
 const { AppdScreens } = await import("../src/index.tsx");

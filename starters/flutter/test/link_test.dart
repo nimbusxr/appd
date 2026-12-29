@@ -34,7 +34,7 @@ void main() {
       });
     });
     final phone = on.binding.defaultBinaryMessenger;
-    phone.setMockMethodCallHandler(const MethodChannel('appd/phone'), (_) async => {'folder': folder.path, 'says': 'Library', 'development': development ? 'yes' : ''});
+    phone.setMockMethodCallHandler(const MethodChannel('appd/phone'), (_) async => {'folder': folder.path, 'says': 'Library', 'id': 'example.library', 'development': development ? 'yes' : ''});
     phone.setMockMethodCallHandler(const MethodChannel('appd/safe'), (_) async => '');
     if (link != null) { on.platformDispatcher.defaultRouteNameTestValue = link.replaceAll('DESK', desk); addTearDown(on.platformDispatcher.clearDefaultRouteNameTestValue); }
     await on.pumpWidget(AppdScreens(at: desk));

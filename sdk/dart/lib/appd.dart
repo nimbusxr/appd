@@ -17,3 +17,4 @@ export 'src/place.dart' show Place;
 export 'src/press.dart' show Action, Change, Done, Kept, Outcome, Refused, Unreachable;
 export 'src/screen.dart' show Panel, Screen, ScreenState, ScreenView;
 export 'src/signed.dart' show Handed;
+export 'src/visit.dart' show Visits;

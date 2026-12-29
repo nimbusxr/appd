@@ -22,7 +22,8 @@ final class Over {
 
 /// What the SDK asks of whatever it runs on. [Files] is a phone, or anything else that has files and a network; a test hands in one of its own.
 abstract class Device {
-  /// What was kept under a name, or "". Whoever is signed in is among it, as "…:session": it belongs where a password would be kept ([Safe]).
+  /// What was kept under a name, or "". Whoever is signed in is among it, as "…:session", and what they typed before they were led outside, as "…:visit":
+  /// both belong where a password would be kept ([Safe]).
   String recall(String name);
   /// Keep it for the next time the app runs; "" is to keep nothing. A change is sent once that is over: sent again after the app was closed,
   /// it is still that one change.
@@ -58,7 +59,7 @@ final class Files extends Device {
     return it;
   }
   static Map<String, String> _read(String all) => (jsonDecode(all) as Map).cast();
-  static bool _signedIn(String name, String _) => name.endsWith(':session');
+  static bool _signedIn(String name, String _) => name.endsWith(':session') || name.endsWith(':visit');
   /// An iPhone's Keychain keeps what is in it when an app is deleted, and whoever installs it again is not signed in as whoever had it before. The file went
   /// with the app: where it does not say that this was done, it is done now. The key of the node stays, and the origin knows the device by it.
   Future<void> _cleared(Safe safe) async {
@@ -71,7 +72,7 @@ final class Files extends Device {
   final File _file; final Safe? _safe; bool _opens = false;
   final _all = <String, String>{}, _secrets = <String, String>{};
   Future<void> _written = Future.value(), _shut = Future.value();
-  bool _isSecret(String name) => _safe != null && (name.endsWith(':session') || name.startsWith('node:'));
+  bool _isSecret(String name) => _safe != null && (_signedIn(name, '') || name.startsWith('node:'));
   final _http = HttpClient()..connectionTimeout = const Duration(seconds: 10)..idleTimeout = const Duration(seconds: 60);
 
   @override String recall(String name) => (_isSecret(name) ? _secrets : _all)[name] ?? '';

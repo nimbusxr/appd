@@ -12,6 +12,7 @@ import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.view.View
+import us.nimbusxr.appd.visit.Visiting
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterFragment
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -36,7 +37,9 @@ class AppdPhonePlugin : FlutterPlugin, ActivityAware {
         val phone = MethodChannel(to, "appd/phone").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "about" -> result.success(mapOf("folder" to folder(context).path, "says" to says(context), "development" to if (develops(context)) "yes" else ""))
+                    "about" -> result.success(mapOf("folder" to folder(context).path, "says" to says(context), "development" to if (develops(context)) "yes" else "", "id" to context.packageName))
+                    "visit" -> Visiting.open(activity ?: context, call.argument<String>("to") ?: "", result::success)
+                    "came" -> result.success(Visiting.came())
                     "owner" -> activity.let { if (it == null) result.success("none") else owner(it, call.arguments as? String ?: "", result) }
                     else -> result.notImplemented()
                 }

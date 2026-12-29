@@ -7,7 +7,13 @@ public class AppdPhonePlugin: NSObject, FlutterPlugin {
     public static func register(with registrar: FlutterPluginRegistrar) {
         FlutterMethodChannel(name: "appd/phone", binaryMessenger: registrar.messenger()).setMethodCallHandler { call, result in
             switch call.method {
-            case "about": result(["folder": folder, "says": says, "development": development ? "yes" : ""])
+            case "about": result(["folder": folder, "says": says, "development": development ? "yes" : "", "id": (Bundle.main.bundleIdentifier ?? "app").lowercased()])
+            case "visit":
+                let said = call.arguments as? [String: String] ?? [:]
+                guard let to = URL(string: said["to"] ?? "") else { return result(nil) }
+                Task { @MainActor in result(await VisitWindow.open(to, back: said["back"] ?? "")) }
+            // (iOS ends no app of which such a window is shown and brings somebody back to it afterwards.)
+            case "came": result(nil)
             case "owner": owner(call.arguments as? String ?? "", result)
             default: result(FlutterMethodNotImplemented)
             }

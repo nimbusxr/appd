@@ -3,6 +3,7 @@ import type { Device, Owned } from "@nimbusxr/appd-web";
 import { AppState } from "react-native";
 import native from "./NativeAppdDevice.ts";
 import { node, type NodeLibrary } from "./node.ts";
+import { visiting } from "./visiting.ts";
 
 // (Hermes has it, and the types that React Native comes with do not say so. Nor do a page's say what else a phone's takes.)
 declare const atob: (said: string) => string;
@@ -13,13 +14,14 @@ export interface Phone extends Device {
   says?: Record<string, string>;
 }
 /** `address`: where the application is, "https://library.example/library/main/desk". Whoever is signed in is kept with the device's passwords.
- *  `library`: for an app that goes on with no connection, `linked` of the package `@nimbusxr/appd-react-native-node`. */
-export function phone(address: string, library?: NodeLibrary): Phone {
-  const inside = library && node(library, address, native);
-  if (!inside) return { ...device, address: () => address };
+ *  `library`: for an app that goes on with no connection, `linked` of the package `@nimbusxr/appd-react-native-node`. `back`: where people come back to who
+ *  were led to an address outside. Left out, "<the app's id>:/back", for which there is nothing to set up. */
+export function phone(address: string, library?: NodeLibrary, back = `${native.id()}:/back`): Phone {
+  const inside = library && node(library, address, native), visits = visiting(native, address, back);
+  if (!inside) return { ...device, visits, address: () => address };
   const { says } = inside;
   return {
-    ...device, address: () => inside.address, says,
+    ...device, visits, address: () => inside.address, says,
     ask: (at, request) => fetch(at, { ...request, headers: { ...request?.headers, ...says } }),
     hear: (at) => new WebSocket(at, undefined, { headers: says }),
   };

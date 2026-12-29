@@ -13,6 +13,7 @@ AppRegistry.registerComponent("library", () => () => <AppdScreens at="https://li
 - `node` is for an app that goes on with no connection: `linked`, of [`@nimbusxr/appd-react-native-node`](../../sdk/react-native/node/README.md).
 - `pieces` are what the app draws itself, by name: a camera, a map. `code`, which holds a text up as a QR code, is there already.
 - `words` is what it says by itself, for an app in another language.
+- `back` is where somebody comes back to whom a button had led to an address outside, to pay or to sign a paper. Left out, "<the app's id>:/back".
 - `agree` is how somebody is asked before their device signs something for them.
 
 An app that draws its frame itself uses [`@nimbusxr/appd-react-native`](../../sdk/react-native/README.md) alone.

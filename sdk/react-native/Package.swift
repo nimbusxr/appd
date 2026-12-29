@@ -16,7 +16,7 @@ let package = Package(
                 .product(name: "ReactNativeDependenciesHeaders", package: "ReactNative"), .product(name: "ReactAppHeaders", package: "React-GeneratedCode"),
             ],
             path: "ios", publicHeadersPath: ".",
-            linkerSettings: [.linkedFramework("LocalAuthentication"), .linkedFramework("Security")]
+            linkerSettings: [.linkedFramework("AuthenticationServices"), .linkedFramework("LocalAuthentication"), .linkedFramework("Security")]
         ),
     ],
     cxxLanguageStandard: .cxx20

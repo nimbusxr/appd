@@ -25,7 +25,7 @@ const THEME = { accent: "light-dark(#111111, #f4f3f0)" };
 
 const apps = new Map<string, App>();
 /** One for each address, for as long as the app runs, whatever becomes of the view. */
-function app(at: string, node?: NodeLibrary): App { let it = apps.get(at); if (!it) { apps.set(at, it = new App(phone(at, node))); it.owner = owner; } return it; }
+function app(at: string, node?: NodeLibrary, back?: string): App { let it = apps.get(at); if (!it) { apps.set(at, it = new App(phone(at, node, back))); it.owner = owner; } return it; }
 
 export interface AppdScreensProps {
   /** Where the application's shell is, as a browser would open it. */
@@ -37,14 +37,16 @@ export interface AppdScreensProps {
   words?: Partial<typeof WORDS>;
   /** How somebody is asked whether they agree to what this device is to sign for them, over everything else on the screen. */
   agree?: (sentence: string) => Promise<boolean>;
+  /** Where somebody comes back to whom a button had led to an address outside. Left out, "<the app's id>:/back", for which there is nothing to set up. */
+  back?: string;
 }
 /** A link opens the screen it names, whether the app is open or not (`led` in the SDK says what one may say). The app claims a scheme for that, or a
  *  domain, in its Info.plist and in its AndroidManifest.xml.
  *
  *  Android ends an app that is out of sight when it needs the room, and people do not know that: whoever comes back is where they were, and the link that
  *  the app was opened with that time is not opened once more. */
-export function AppdScreens({ at: first, node, pieces, words, agree: asks }: AppdScreensProps): ReactNode {
-  const [at, setAt] = useState(first), its = app(at, node), [places, setPlaces] = useState<Place[]>([]), view = useApp(its), { shell, link, notice } = view, dark = useColorScheme() === "dark";
+export function AppdScreens({ at: first, node, pieces, words, agree: asks, back }: AppdScreensProps): ReactNode {
+  const [at, setAt] = useState(first), its = app(at, node, back), [places, setPlaces] = useState<Place[]>([]), view = useApp(its), { shell, link, notice } = view, dark = useColorScheme() === "dark";
   const palette = useMemo(() => new Palette(themed(shell, THEME), dark), [shell, dark]), says = useMemo(() => ({ ...WORDS, ...words }), [words]), all = useMemo(() => ({ ...PIECES, ...pieces }), [pieces]);
   const go = useCallback((place: Place) => setPlaces((was) => (place === its.home || its.href(place) === its.href(its.home) ? [] : was.at(-1) === place ? was : [...was, place])), [its]);
   its.onGo = go;
@@ -57,7 +59,7 @@ export function AppdScreens({ at: first, node, pieces, words, agree: asks }: App
   const follows = (link?: string | null): void => {
     const to = link ? led(link, at, development()) : undefined;
     if (!to) { if (link) tells({ words: says.notAnAddress }); return; }
-    const next = app(to.at, node), place = next.place(next.href(to.place));
+    const next = app(to.at, node, back), place = next.place(next.href(to.place));
     if (next === its) return go(place);
     setAt(to.at); setPlaces(place === next.home ? [] : [place]);
   };

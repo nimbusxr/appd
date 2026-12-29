@@ -46,6 +46,9 @@ What the blocks cannot say, a camera or a map, is a piece that the app hands ove
 Those have no word of SwiftUI, Compose, Flutter or components in them. What a package here adds is what is said to the view and what it says back, and the blocks
 that lie over it or stand in it, which are drawn as everywhere (`Standing` puts each where the view says that it stands).
 
+A button that leads to an address outside (`visit`: to pay, to sign a paper) is sent when the person is back, with what they came back with. How it is opened is the app's to say, `app.visits = phone.visits()`: the system's
+own window on an iPhone, a tab of the browser over the app on Android, and back to "<the app's id>:/back". `AppdScreens` does that.
+
 A button with a `sign` is not sent: the phone signs it, for another device to do in the person's name, once they said yes to a sentence. How they are
 asked is the app's to say, `app.agree = (sentence) async => …`; `AppdScreens` has a way. [`../pieces.md`](../pieces.md) says what becomes of what was
 signed. It takes a node in the app:
@@ -69,7 +72,7 @@ the page around them that scrolls.
 **Not here yet**: a map on Android, and an assistant's tools. A code that is shown is the piece `code` of [`starters/flutter`](../../starters/flutter/README.md). No app in Flutter
 has run on a real phone yet, only in the iPhone Simulator and on an Android emulator.
 
-`mise run dart:test` runs all the tests, as `mise run test` does where there is a Flutter: `dart test` here those of a press, a screen and a node, `flutter test` in
+`mise run dart:test` runs all the tests, as `mise run test` does where there is a Flutter: `dart test` here those of a press, one that leads outside (`../schemas/visits.json`), a screen and a node, `flutter test` in
 `blocks/` where blocks are (the cases in `../schemas/widths.json`, as for both phones), what somebody hears of a screen who does not see it, the headings that stay while one scrolls, long lists, and what an input begins
 with, which values meet a condition, what it has after somebody typed, when a day has its year, and what stays where it is when a panel comes late (`../schemas/conditions.json`, `../schemas/typed.json`, `../schemas/days.json`, `../schemas/stays.json`); `flutter test` in `starters/flutter` where a link leads, in an app that is closed and in one that is open, and the way back.
 

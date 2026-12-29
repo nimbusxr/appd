@@ -6,5 +6,7 @@ android {
     namespace "us.nimbusxr.appd.reactnative"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig { minSdk 30 }
+    // The way outside and back is that of the SDK for Android.
+    sourceSets.main.kotlin.srcDir "src/visit/kotlin"
 }
 dependencies { implementation "com.facebook.react:react-android" }

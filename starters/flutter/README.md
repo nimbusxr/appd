@@ -9,6 +9,7 @@ the way back, the ways along the bottom, a line for what became of a press, and 
 - `node:` for an app that goes on with no connection: `linked`, of [`appd_node`](../../sdk/dart/README.md). A line under the application's name says when
   that is so, and how much is still to be sent.
 - `owner:` how the device asks for its owner, if not as `appd_phone` does.
+- `visits:` how somebody gets to an address outside and back, where a button leads to one: to pay, to sign a paper. Left out, in the system's own window over the app.
 - `agree:` how somebody is asked whether they agree to a sentence, before their device signs something for them. Left out, it is a question over the
   whole app, in the application's color.
 

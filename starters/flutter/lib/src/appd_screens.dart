@@ -23,11 +23,12 @@ import 'words.dart';
 ///
 /// [at]: where the application's shell is, as a browser would open it. [pieces]: what draws a `piece` that a component places, by its name.
 /// [owner]: how the device asks for its owner, where a button wants them. [agree]: how a person is asked whether they agree to a sentence, before
-/// their device signs something for them; left out, it is a question of the app's with the two answers that are in [words]. [words]: what is said where the application says nothing of its own.
+/// their device signs something for them; left out, it is a question of the app's with the two answers that are in [words]. [visits]: how a person gets to an address outside and
+/// back, where a button leads to one; left out, in the system's own window over the app. [words]: what is said where the application says nothing of its own.
 /// [node]: for an app that goes on with no connection, `linked` of the package `appd_node`.
 class AppdScreens extends StatelessWidget {
-  const AppdScreens({super.key, required this.at, this.pieces = const {}, this.owner = Phone.owner, this.agree, this.words = const Words(), this.node});
-  final String at; final Map<String, blocks.PieceBuilder> pieces; final Future<Owned> Function(String reason) owner; final Future<bool> Function(String sentence)? agree; final Words words; final NodeLibrary? node;
+  const AppdScreens({super.key, required this.at, this.pieces = const {}, this.owner = Phone.owner, this.agree, this.visits, this.words = const Words(), this.node});
+  final String at; final Map<String, blocks.PieceBuilder> pieces; final Future<Owned> Function(String reason) owner; final Future<bool> Function(String sentence)? agree; final Visits? visits; final Words words; final NodeLibrary? node;
   @override Widget build(BuildContext context) => RootRestorationScope(restorationId: 'appd', child: _Screens(this));
 }
 /// Where somebody was, in the application at which address. The phone keeps it for as long as the app is among those that were open; null: it was not.
@@ -92,7 +93,7 @@ class _PageState extends State<_Page> with WidgetsBindingObserver {
   Future<void> _begin(String at, [FromLink? link, List<Place> places = const []]) async {
     await link?.keep(_phone.device);
     final library = widget.it.node, node = library == null ? null : await _phone.node(library, at); if (!mounted) return;
-    final before = _app, app = _app = AppdApp(at, device: _phone.device, node: node)..onGo = _opens..owner = widget.it.owner..agree = _asks;
+    final before = _app, app = _app = AppdApp(at, device: _phone.device, node: node)..onGo = _opens..owner = widget.it.owner..agree = _asks..visits = widget.it.visits ?? _phone.visits();
     _left(); before?.close(); _left = app.listen(_told);
     _gone?.cancel(); _notice = null; _who = 0; _last = null; _at = at; _places = places; _scrolls.clear();
     if (link?.session case final session?) unawaited(app.signed(session));

@@ -29,7 +29,7 @@ void main() {
       });
     });
     final calls = tester.binding.defaultBinaryMessenger;
-    calls.setMockMethodCallHandler(const MethodChannel('appd/phone'), (call) async => call.method == 'about' ? {'folder': folder.path, 'says': 'Library', 'development': 'yes'} : null);
+    calls.setMockMethodCallHandler(const MethodChannel('appd/phone'), (call) async => call.method == 'about' ? {'folder': folder.path, 'says': 'Library', 'id': 'example.library', 'development': 'yes'} : null);
     calls.setMockMethodCallHandler(const MethodChannel('appd/safe'), (call) async => '');
     Future<void> until(bool Function() is_) async {
       for (var i = 0; i < 400 && !is_(); i++) { await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); await tester.pump(const Duration(milliseconds: 20)); }

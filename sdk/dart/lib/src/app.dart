@@ -10,6 +10,7 @@ import 'place.dart';
 import 'press.dart';
 import 'screen.dart';
 import 'signed.dart';
+import 'visit.dart';
 
 /// A way in, for a menu or a row of tabs.
 final class Way {
@@ -113,6 +114,15 @@ final class AppdApp {
   /// How the person is asked whether they agree to a sentence, before this device signs something for them (`"sign"` of a button): over everything
   /// else there is on the screen, and the app's to say. While there is none, nothing is signed.
   Future<bool> Function(String sentence)? agree;
+
+  /// How this app takes somebody to an address outside and back, for a button that leads to one (`"visit"`: to pay, to sign a paper): the app's to
+  /// say. While there is none, nothing of such a button is done.
+  Visits? get visits => _visits;
+  Visits? _visits;
+  set visits(Visits? it) { _visits = it; if (it != null) unawaited(presses.returns(it)); }
+  /// What was pressed before somebody was led outside, written down until they are back.
+  String get note => device.recall('${_from}visit');
+  set note(String note) => unawaited(Future.sync(() => _keep('visit', note)));
 
   late final presses = Presses(this);
   /// Whose this is: a bearer token, or nobody's yet.
