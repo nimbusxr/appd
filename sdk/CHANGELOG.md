@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2026122902](https://github.com/nimbusxr/appd/compare/sdk-v0.1.2026122901...sdk-v0.1.2026122902) (2026-12-29)
+
+
+### Bug Fixes
+
+* Each Android package says itself which versions it needs, as Maven Central wants it ([#4](https://github.com/nimbusxr/appd/issues/4)) ([8f1cd61](https://github.com/nimbusxr/appd/commit/8f1cd612da73b2c3d0862eb2f2741f0be430ca78))
+
 ## 0.1.2026122901 (2026-12-29)
 
 
