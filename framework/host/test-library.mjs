@@ -2,6 +2,7 @@
 // the core as they are, in three processes that end at any moment. What is played is workerd, and a component with two records: a library's
 // desk, which counts what is lent and writes each loan into a book. Time goes by here only while something waits.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { after } from "node:test";
 import { load, machine, side } from "./test-object.mjs";
 
@@ -11,6 +12,15 @@ Date.now = () => now;
 globalThis.setTimeout = (does, ms = 0, ...more) => { const timer = { at: now + Math.max(1, ms), does: () => does(...more) }; timers.push(timer); return timer; };
 globalThis.clearTimeout = (timer) => { timers = timers.filter((one) => one !== timer); };
 console.warn = console.error = () => {};
+/** What a process makes up, and how long it takes over what workerd does beside it, comes from the same dice as all the rest: the same seed is the same history, on every machine. */
+let rolls = () => 0.5;
+const bytes = (into) => { for (let i = 0; i < into.length; i++) into[i] = Math.floor(rolls() * 256); return into; };
+Math.random = () => rolls();
+Object.defineProperties(crypto, {
+  getRandomValues: { value: bytes },
+  randomUUID: { value: () => { const [, a, b, c, d, e] = /^(.{8})(.{4})(.{4})(.{4})(.{12})$/.exec(Buffer.from(bytes(new Uint8Array(16))).toString("hex")); return `${a}-${b}-4${c.slice(1)}-a${d.slice(1)}-${e}`; } },
+  subtle: { value: { digest: async (_, of) => { const said = createHash("sha256").update(of).digest(); await turns(Math.floor(rolls() * 4)); return new Uint8Array(said).buffer; } } },
+});
 after(() => { Date.now = real.now; Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout }); Object.assign(console, { warn: real.warn, error: real.error }); });
 
 /** The host three times over: what a module keeps is each process's own. */
@@ -60,7 +70,7 @@ export function library(roll, slow, { registry, older = () => undefined } = {}) 
   const served = (method, path) => ({ method, path, episode: key, entrypoint: "Loans", phase: "service", open: true });
   const published = { episodes: { [key]: episode }, routes: { main: [served("POST", "/loans"), served("GET", "/desk")] }, tables: {}, splits: {}, generation: 1, grace: {} };
   const objects = new Map(), quiet = new Proxy({}, { get: (_, asked) => (asked === "then" ? undefined : async () => undefined) });
-  desks.set(desk, { roll });
+  desks.set(desk, { roll }); rolls = roll;
   let started = false;
   /** A process with a front. `over`: it has ended, and nothing that it asked is ever answered. */
   const begun = (n) => {
