@@ -218,6 +218,22 @@ Feature: A node asks another node before it asks the origin
       | rung    | 5                  |
       | same    | true               |
 
+  Scenario: What a machine gave somebody stays with them when it is out of reach a moment later
+    Given a PUT request to /_admin/apps/first-stays/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.turns.artifact | turns@1.0.0 |
+    And the request is executed
+    When the building command is run with 'stays first-stays'
+    Then the building command's output has the following properties:
+      | told    | 1 a, 2 a, 3 b, 4 a      |
+      | sees    | 1 a, 2 a, 3 b, 4 a, 5 a |
+      | ring    | 5                       |
+      | alone   | 6 a                     |
+      | settled | 6                       |
+      | rung    | 6                       |
+      | same    | true                    |
+
   Scenario: What one machine did is in the copies of the others, and is not done there a second time
     Given a PUT request to /_admin/apps/first-copied/composition
     And a request payload using an application/json empty content template

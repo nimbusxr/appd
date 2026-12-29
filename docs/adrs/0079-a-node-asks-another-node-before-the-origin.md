@@ -63,6 +63,12 @@ decide (it runs what is embedded): the only new thing is whom it asks.
   origin's has none. In a record settled by merge, which is never replaced, they go when the origin was
   told, or after thirty days. A node of an earlier version neither says them nor asks for them, and with
   one of those it is as it was.
+- **What somebody was told stays on their screen.** A machine answers a handheld, and is out of its reach
+  before the handheld has another copy. It goes by the same names: what it was told of, and what no copy
+  here has, it does on top of its copy before it runs anything by itself (`one` in
+  `framework/edge/src/node.rs`), with the numbers and ids the machine gave it. What others did since its
+  last copy it cannot know, so a place in a queue may be another than the one it was told until it
+  reaches somebody again.
 - **Whoever asks says how long the answer may take.** What a node says to another carries it, sealed with
   the rest: `"within": [60000, 15000]`, in milliseconds, for the whole answer and for how long the origin
   may say nothing of it. Whoever asked waits four seconds longer than the first of the two. The node that

@@ -16,6 +16,7 @@
 //     unheard  the machine does what a handheld asks, its answer is lost, and the handheld does it as
 //              well: they hear of it when they reach each other again
 //     parted   the same, and they never do: each tells the origin
+//     stays    the machine answers a handheld, and is out of its reach before that has another copy: it goes on from what it was told
 //     broken   and the building's machine breaks for good before the way out is back
 //     spare    and another machine of the building goes on for it, which has heard of some of what it decided
 //     copied   the machine does what a handheld asks and breaks before it can answer, when another one has heard of all it decided.
@@ -99,7 +100,7 @@ const show = (all) => console.log(JSON.stringify(all));
 
 await Promise.all([...machines, ...third, "a", "b"].map((node) => program(node)));
 let first = machines.map(mesh), listener = null, way = null;
-if (["heard", "again", "unheard", "parted", "hands", "handed", "returned", "unmet"].includes(what) || copied) {
+if (["heard", "again", "unheard", "parted", "hands", "handed", "returned", "unmet", "stays"].includes(what) || copied) {
   // Everything that goes between a handheld and the machine goes by here.
   const passed = [];
   listener = createServer((q, a) => { const parts = []; q.on("data", (d) => parts.push(d)); q.on("end", async () => {
@@ -362,6 +363,22 @@ if (what === "whose") {
     listener.moves = false;
     told.push(await waits, await take("a"));
     out.after = said(told.slice(-2));
+  } else if (what === "stays") {
+    // (What others did it knows as far as its last copy goes.)
+    await sync("a");
+    let gone = false;
+    listener.loses = async () => {
+      if (gone) return true;
+      gone = (await seen("box")).length > 4;
+      return false;
+    };
+    told.push(await take("a"));
+    await until(async () => !(await status("a")).first[0].asked, "find out that the machine is not there");
+    out.sees = said(await seen("a")), out.ring = (await looks("a")).rung;
+    told.push(await take("a"));
+    out.alone = said(told.slice(-1));
+    listener.loses = null;
+    await until(async () => (await status("a")).first[0].asked && (await seen("box")).length === 6, "tell the machine what was done without it");
   } else if (what === "broken") {
     await breaks("box");
   } else if (what === "spare") {

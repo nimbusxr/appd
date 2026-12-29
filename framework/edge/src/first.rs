@@ -340,6 +340,7 @@ impl Node {
         let db = self.db.lock();
         if db.enqueue(&q).is_ok() {
             db.say(&q.id, status, &body);
+            self.lacking.store(true, Ordering::SeqCst);
         }
     }
     /// What another node wrote in records that are settled by merge, as it sent it with its answer.
@@ -548,7 +549,7 @@ impl Node {
             if !asker.node.scopes.iter().any(|s| s == scope) || path.starts_with("/_") {
                 continue;
             }
-            let _one = self.serial.take();
+            let _one = self.one();
             self.here("GET", scope, path, query, &session(scope), Forms::default(), "", false, None, None, None, None, Some(&asker), false, &mut None);
             names.extend(exec.touched().into_keys());
         }
@@ -629,7 +630,7 @@ impl Node {
         // the origin's to look at.
         if replay::held(&opened, &asking).is_none() && made.presented.is_empty() {
             let given = opened.inputs.clone().and_then(|inputs| serde_json::from_value(inputs).ok());
-            let _one = self.serial.take();
+            let _one = self.one();
             let said = self.here(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &body, true, given, None, Some((&id, None)), None, Some(&asker), false, &mut None);
             self.failed(after.as_deref(), &said);
         }

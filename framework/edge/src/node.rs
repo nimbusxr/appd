@@ -248,6 +248,8 @@ pub struct Node {
     left: AtomicU64,
     /// One request at a time runs here.
     pub(crate) serial: Turn,
+    /// Another node did something for whoever uses this one, which the copies here may lack (`one`).
+    pub(crate) lacking: AtomicBool,
     /// The changes somebody is being answered about, by name; and word that one of them is over.
     going: (Mutex<BTreeSet<String>>, Condvar),
     /// One catch-up at a time.
@@ -420,7 +422,7 @@ impl Node {
         let kept = config.caches.as_deref().filter(|_| config.key.is_some()).and_then(|caches| machine::kept(caches, name, &key));
         let node = Arc::new(Node {
             name: name.to_string(), config, db: Arc::new(Held::new(db)), key, kept, exec: RwLock::new(None), forced_down: AtomicBool::new(false), reachable: AtomicBool::new(reachable), instead: Mutex::new(None),
-            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
+            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
         });
         if !removed {
             node.load();
@@ -1142,7 +1144,7 @@ impl Node {
         };
         let mut served: Served = None;
         let mut run = |shows: &mut Option<Shows>| -> Result<Response, Response> {
-            let _one = self.serial.take();
+            let _one = self.one();
             // Asked again now that nothing else runs here: what was shown is good for one request.
             if shows.is_some() {
                 *shows = shown()?;
@@ -1913,7 +1915,7 @@ impl Node {
         let (merged, plain): (Vec<Value>, Vec<Value>) = entities.into_iter().partition(|e| e["doc"].is_object());
         // What the origin is to run after a while: should it be out of reach by then, this node does.
         let owed: Vec<(String, Option<Owed>)> = plain.iter().map(|e| (e["name"].as_str().unwrap_or("").to_string(), e["owed"].as_u64().map(|at| Owed::new(at, at)))).collect();
-        let in_plain: Vec<(String, Unsent)> = plain.iter().map(|e| (e["name"].as_str().unwrap_or("").to_string(), unsent(e))).collect();
+        let in_plain: Vec<(String, Unsent, bool)> = plain.iter().map(|e| (e["name"].as_str().unwrap_or("").to_string(), unsent(e), e["unsent"].is_object())).collect();
         let entities: Vec<(String, Option<u32>, Vec<(String, Value)>)> = plain.into_iter().map(|e| {
             let state = e["state"].as_array().cloned().unwrap_or_default().into_iter().map(|kv| (kv["key"].as_str().unwrap_or("").to_string(), kv["value"].clone())).collect();
             (e["name"].as_str().unwrap_or("").to_string(), e["schema"].as_u64().map(|s| s as u32), state)
@@ -1948,11 +1950,17 @@ impl Node {
                     unheard.iter().for_each(|(id, names)| db.heard_of(id, names));
                 }
                 let emptied = db.take_copy(&entities, now_ms());
-                in_plain.iter().for_each(|(name, these)| db.has_now(name, these, true));
                 // (Of what was changed here and is still to be sent the origin knows nothing yet.)
                 let (waiting, exec) = (db.waiting(), self.exec.read().unwrap().clone());
+                for (name, these, said) in &in_plain {
+                    db.has_now(name, these, true);
+                    // Whoever does not say which are in it, the origin or a node of an earlier version, has what it was told, or did.
+                    for q in waiting.iter().filter(|q| !said && q.mode == "with" && wrote_in(q, name)) {
+                        db.has_now(name, &Unsent::from([(counted_by(q).unwrap_or_default(), BTreeMap::from([(q.id.clone(), q.made_at)]))]), true);
+                    }
+                }
                 let runs: BTreeSet<String> = self.followed(&waiting).into_iter().flatten().collect();
-                let mine = |name: &String| runs.contains(name) || waiting.iter().any(|q| q.touched.as_ref().is_some_and(|touched| touched.get(name) == Some(&true)));
+                let mine = |name: &String| runs.contains(name) || waiting.iter().any(|q| wrote_in(q, name));
                 for (name, owed) in owed.iter().filter(|(name, _)| !mine(name)) {
                     db.owe(name, owed.as_ref().filter(|_| exec.as_ref().is_some_and(|exec| exec.follows(name))));
                 }
@@ -1965,22 +1973,45 @@ impl Node {
                 db.leave_nothing_beside();
             }
             // What is still waiting was done on top of the old copy: do it again on the new.
-            let waiting: Vec<Queued> = db.waiting().into_iter().filter(|q| q.mode == "run").collect();
+            self.lacking.store(false, Ordering::SeqCst);
+            let waiting = db.waiting();
             drop(db);
-            for q in waiting {
-                let (path, query) = q.path.split_once('?').unwrap_or((&q.path, ""));
-                // With the clock readings and ids it had the first time: what it made then
-                // (a session's token, say) is what it makes now.
-                let on = q.via.as_ref().and_then(|via| serde_json::from_value(via["node"].clone()).ok()).map(|node| Asker { node, grant: None, promised: None, via: Value::Null, followed: Vec::new() });
-                let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, false, serde_json::from_str(&q.inputs).ok(), self.showed_for(&q).as_ref(), Some((&q.id, None)), None, on.as_ref(), false, &mut None);
-                let exec = self.exec.read().unwrap().clone();
-                if let Some(exec) = exec {
-                    self.db.lock().touched(&q, exec.touched());
-                }
-            }
+            self.redo(waiting);
         }
         self.synced();
         Ok(())
+    }
+
+    /// Whoever is to run something here has the turn. What another node did for whoever uses this one, and is in no copy here yet, is
+    /// done here first: they were told so, and it is on their screen whatever becomes of that node.
+    pub(crate) fn one(&self) -> impl Drop + '_ {
+        let one = self.serial.take();
+        if self.lacking.swap(false, Ordering::SeqCst) {
+            let waiting = self.waiting();
+            self.redo(waiting.into_iter().filter(|q| q.mode == "with").collect());
+        }
+        one
+    }
+    /// Do these again on the copies that are here now, one after the other as they were done: what this node did, and what another did
+    /// for whoever uses it, where these lack it.
+    fn redo(&self, waiting: Vec<Queued>) {
+        for q in waiting {
+            let with = q.mode == "with";
+            let lacks = || { let has = self.db.lock().having(&q.id); q.touched.iter().flatten().any(|(name, wrote)| *wrote && !has.contains_key(name)) };
+            if !(q.mode == "run" || with && lacks()) {
+                continue;
+            }
+            let (path, query) = q.path.split_once('?').unwrap_or((&q.path, ""));
+            // With the clock readings and ids it had the first time: what it made then
+            // (a session's token, say) is what it makes now.
+            let on = q.via.as_ref().and_then(|via| serde_json::from_value(via["node"].clone()).ok()).map(|node| Asker { node, grant: None, promised: None, via: Value::Null, followed: Vec::new() });
+            let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, false, serde_json::from_str(&q.inputs).ok(), self.showed_for(&q).as_ref(), Some((&q.id, None)), None, on.as_ref(), false, &mut None);
+            // (What another did touched there what it touched.)
+            let exec = self.exec.read().unwrap().clone().filter(|_| !with);
+            if let Some(exec) = exec {
+                self.db.lock().touched(&q, exec.touched());
+            }
+        }
     }
 
     /// What this node runs, by name: which composition, and what of it.
@@ -2465,7 +2496,7 @@ impl Node {
             if self.online() || last.is_none_or(|last| last >= slot) {
                 continue;
             }
-            let _one = self.serial.take();
+            let _one = self.one();
             let said = self.here("POST", &due.scope, &due.path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None);
             // (One that is not embedded here says it cannot be done without the origin.)
             if said.status >= 500 && said.status != 503 {
@@ -2480,7 +2511,7 @@ impl Node {
     fn follow(&self) {
         let began = Instant::now();
         while began.elapsed() < FOLLOWS && (self.config.on_its_own() || (self.config.enrolled() && self.shut().is_none() && !self.online())) {
-            let (_one, exec) = (self.serial.take(), self.exec.read().unwrap().clone());
+            let (_one, exec) = (self.one(), self.exec.read().unwrap().clone());
             let (Some(name), Some(exec)) = (self.db.lock().due(self.time()), exec) else { return };
             let (scope, kind, id) = after::parts(&name);
             let run = Some(after::run(&exec.published, scope, kind, id, 0)).filter(|_| exec.follows(&name));
@@ -2595,6 +2626,10 @@ fn elsewhere(status: u16) -> String {
 /// A record settled by merge as it is given to another node, and to the origin: with the form it is in.
 fn handed((name, schema, doc): (String, Option<u32>, Doc)) -> Value {
     json!({ "name": name, "schema": schema, "doc": doc })
+}
+/// Did this change write in this record, as far as is known?
+fn wrote_in(q: &Queued, name: &str) -> bool {
+    q.touched.as_ref().is_some_and(|touched| touched.get(name) == Some(&true))
 }
 /// Which changes are in a copy that the origin has yet to hear of. (Its own have none, and a node of an earlier version does not say.)
 fn unsent(copy: &Value) -> Unsent {
