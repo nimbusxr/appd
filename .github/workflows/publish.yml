@@ -247,6 +247,8 @@ jobs:
           git clone --quiet --depth 1 --branch "$FLUTTER" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics --version
+          # (dart:ui is no part of what was cloned, and without it nothing that needs Flutter can be published.)
+          "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics precache --no-android --no-ios --no-web --no-linux
       # What may be missing is asked for before anything is public.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app
@@ -324,3 +326,10 @@ jobs:
             || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/sdk/go/v$VERSION" -f sha="$GITHUB_SHA" --silent
           # (Whoever asks the proxy first has it fetch the tag.)
           curl -fsS --retry 5 --retry-all-errors "https://proxy.golang.org/github.com/nimbusxr/appd/sdk/go/@v/v$VERSION.info"
+      # npm looks at what it was given before it shows it, which takes minutes. The starters lean on the SDKs, and whoever runs this again would send them twice.
+      - name: npm shows them
+        run: |
+          for one in "out/$WHICH/npm"/*.tgz; do
+            name=$(tar -xzOf "$one" package/package.json | jq -r .name)
+            until npm view "$name@$VERSION" version --prefer-online > /dev/null 2>&1; do sleep 15; done; echo "$name $VERSION"
+          done
