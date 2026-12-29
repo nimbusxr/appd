@@ -26,15 +26,15 @@ What is done first stands first.
 | 3 | Open connections: `watch.ts` ([ADR 123](adrs/0123-the-object-that-knows-what-open-pages-show-sleeps-while-nothing-happens.md)) | An object with open connections stayed in memory | It can sleep between messages, and the connections stay open | **Done** | Hardly any memory is saved: 145 KB for each open page instead of 156. A page that shows more than 16 KB of records reads more often |
 | 4 | Stopping: `keeper.sh` ([ADR 107](adrs/0107-an-instance-that-leaves-ends-like-one-that-crashed.md)) | An instance of appd that is to stop is killed after three seconds, and others take its objects over | Hands them over one after another | **Later.** With four threads one object was sent away up to 2,000 times, and nobody knows why. Find the cause with workerd as it comes, report it, take the kill out | Somebody waits 3.3 to 5.9 s instead of 1.5 |
 | 5 | Repairs in the patch that have nothing to do with followers | A save that failed because the bucket did not answer says "ask again". workerd's simulation breaks more things | It says "failed" | **Once workerd has them.** They have not been offered there yet | Nothing |
-| 6 | Types: `Env` in `runtime.ts`, and 86 times `as any` | Written by hand, or left out | Its package, which we have installed, knows them all | **File by file.** The list of bindings stays by hand: nothing makes one from a `.capnp` file | Nothing |
-| 7 | Our own tables: 21 `CREATE TABLE` | What is added later is added by hand | Has nothing for it. The usual way is a number in each database, and the steps from one to the next | **When a table next changes** | Nothing |
+| 6 | Types: `Env` in `runtime.ts`, and over a hundred times `as any` | Written by hand, or left out | Its package, which we have installed, knows them all | **File by file.** The list of bindings stays by hand: nothing makes one from a `.capnp` file | Nothing |
+| 7 | Our own tables: 30 `CREATE TABLE` | What is added later is added by hand | Has nothing for it. The usual way is a number in each database, and the steps from one to the next | **When a table next changes** | Nothing |
 
 ## Kept for speed
 
 | | Where | What appd does | What workerd does | Without it | What to do |
 |---|---|---|---|---|---|
 | 8 | New records: `ahead.ts`, and a part of the patch ([ADR 58](adrs/0058-records-a-request-will-make-are-opened-before-it-gets-to-them.md)) | The bucket is asked for them before the request gets that far | Asks when they are first used | A cash sale takes 670 ms instead of 400 with a bucket that takes 100 | Look again once workerd has followers. 89 lines would go, and that part of the patch |
-| 9 | Saying again what was said: `remembered.ts` ([ADR 106](adrs/0106-what-was-said-is-said-again-once-everything-behind-it-was-asked-again.md)) | Once all that is behind an answer was asked again | Can keep an answer for so many seconds, right or not | A thread gives 305 product pages a second instead of 1,883 | Keep it. Its 252 lines are in our own code and stand in the way of nothing |
+| 9 | Saying again what was said: `remembered.ts` ([ADR 106](adrs/0106-what-was-said-is-said-again-once-everything-behind-it-was-asked-again.md)) | Once all that is behind an answer was asked again | Can keep an answer for so many seconds, right or not | A thread gives 305 product pages a second instead of 1,883 | Keep it. Its 263 lines are in our own code and stand in the way of nothing |
 
 ## Until workerd can do it
 
@@ -94,4 +94,4 @@ Tried with workerd as it comes, and floci 2.4.0 as the bucket. No speed was meas
 To be tried before anything of it is taken on:
 
 - workerd's files in a bucket at Google or Azure, where nothing of appd was tried.
-- Whether all 86 `as any` can go.
+- Whether every `as any` can go.

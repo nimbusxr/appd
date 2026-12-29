@@ -11,10 +11,10 @@ npm run dev                 # the site on http://localhost:4321, as it is writte
 npm run build               # into dist/; it fails where a link leads nowhere
 npm test                    # builds it, and checks that every page can be found, that a scenario shows each thing the page on
                             # security says appd does, and that nothing is loaded from anywhere else. Part of `mise run test`
-npm run check:commands      # follows the tutorial and each guide word for word, from an empty folder and with what is committed:
+npm run check:commands      # follows each tutorial and each guide word for word, from an empty folder and with what is committed:
                             # a minute or two, and it installs packages as a reader does
 npm run check:commands -- --in <folder> guides/records   # one guide only: some seconds, once the tutorial was followed in that folder
-npm run check:commands -- guides/servers                 # the one that starts containers, which is followed only when it is named
+npm run check:commands -- guides/servers                 # one of the two that start containers (guides/events is the other), which are followed only when they are named
 APPD_SIMULATOR=<id of an iPhone that runs> ANDROID_SERIAL=<an emulator, as adb lists it> npm run check:commands -- tutorials/screens   # what is for the phones as well (what is for Flutter it does wherever there is one, and what is for React Native where this checkout has it)
 ```
 
@@ -22,7 +22,7 @@ APPD_SIMULATOR=<id of an iPhone that runs> ANDROID_SERIAL=<an emulator, as adb l
 |---|---|
 | `src/content/docs/tutorials/`, `guides/`, `explanations/` | Written by hand. The code and the output in the tutorial and the guides are what `check:commands` ran. A guide begins where the tutorial ends, and says what changes in a file as a `diff`. Other pages show pieces of the tutorial (`src/lib/fences.mjs`) |
 | `index.mdx` | The front page. It speaks of appd and names no single kind of application as what it is for. Its drawings are in `src/components/front/`, how it is laid out in `src/styles/front.css` |
-| `references/` | Made by `scripts/gen.mjs` out of the source: what `appd` prints about itself, and the comments in `framework/engine/src/types.rs` and in the SDKs for Rust, Go, Kotlin and the web. Correct it there |
+| `references/` | Made by `scripts/gen.mjs` out of the source: what `appd` prints about itself (`framework/cli/src/usage.txt`), the comments in `framework/engine/src/types.rs`, in the shell and in the SDKs for Rust, Go, Kotlin and the web, and what the schema of the building blocks says. Correct it there |
 
 **How it looks** follows from the logo (`src/components/Mark.astro`, `public/favicon.svg`): its dark, its gray and its blue, flat blocks, and one thin gap between them. The colors are in
 `src/styles/custom.css`, light and dark, and what is drawn is put together from the blocks in `src/lib/blocks.ts`. Blue is what comes, goes or changes, or can be pressed. The

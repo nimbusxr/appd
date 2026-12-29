@@ -26,9 +26,9 @@ it; commerce is the example.
 | Folder | What | |
 |---|---|---|
 | `framework/` | **What appd is**: what runs on a server, on a device and in a browser, and the `appd` command | [its parts](../framework/README.md) |
-| `sdk/` | **What people build with**: components in Rust, Go or Kotlin, and apps for the web, iOS and Android | [which there are](../sdk/README.md) |
+| `sdk/` | **What people build with**: components in Rust, Go or Kotlin, and apps for the web, iOS and Android, also in Flutter and in React Native | [which there are](../sdk/README.md) |
 | `starters/` | **The starter packages**: UI libraries with ready-made tables, buttons and forms, in React, SwiftUI, Jetpack Compose, Flutter and React Native, for an app that wants them | [more](../starters/README.md) |
-| `examples/` | **What was made with it**: a retailer, two distribution centers, and mission control, which watches both | [what each shows](../examples/README.md) |
+| `examples/` | **What was made with it**: seven applications, among them a library, a retailer, two distribution centers, a console for Kafka and a small Kubernetes | [what each shows](../examples/README.md) |
 | `acceptance/` | **What is only there for testing**: scenarios, components that no application uses, and a cloud in containers to break | [how to run them](../acceptance/README.md) |
 | `docs/` | **The website for people who build with appd** (`mise run docs`): a tutorial, guides, references, how it works, security. And our notes: what was [decided](adrs/README.md) and [found](findings.md), the [limits](limitations.md), [deploying](deploying.md) | [both](README.md) |
 
@@ -37,8 +37,8 @@ fails if something does ([ADR 96](adrs/0096-three-folders-ship-and-know-nothing-
 
 What else lies beside them is made on this machine and not kept in git: `.appd/` (what `appd` keeps where a host is
 started: its data, its key, the components it built), `dist/` (the host, built), `target/` and `node_modules/` (what the tools
-build and fetch), `.data/` (what the edge servers and the clouds here store), `.keys/` (keys of `appd keygen`) and `appd.mp4` (the film). The hidden ones belong to tools: `.idea/` to IntelliJ, `.agents/` and `.claude/` to
-the agents that work on this.
+build and fetch), `.data/` (what the edge servers and the clouds here store), `.keys/` (keys of `appd keygen`) and `acceptance/.axx/` (what the scenarios and the videos
+leave). What else begins with a dot and is not in git belongs to the tools of whoever works here.
 
 ## Run it
 
@@ -47,11 +47,11 @@ says. The acceptance tests also need `axx` on the PATH.
 
 ```sh
 mise install          # toolchains
-npm install           # workerd, esbuild, typescript
+npm install           # workerd, esbuild, TypeScript, quicktype
 
-mise run test         # natively: the engine, the core and the edge host; then the host's type check
+mise run test         # everything that needs no server: what is in Rust, the command, the web, the SDKs, what is for phones as far as this machine has the tools, and the website
 mise run media        # the shop's photos: an S3 bucket in a floci container (Docker), filled from examples/omnichannel/media
-mise run accept       # acceptance: starts a cloud of its own (Docker) and an edge host, runs all 866 scenarios side by side (the `@ios` and `@android` ones on two simulators and two emulators), stops them (how long that takes: acceptance/README.md)
+mise run accept       # acceptance: starts a cloud of its own (Docker) and an edge host, runs every scenario, twelve at a time (those for phones on simulators and emulators), and stops them (how many there are, and how long that takes: acceptance/README.md)
 mise run cloud        # the origin as it runs in production, in containers: two regions, with an S3 in each; then `docker compose` in acceptance/cloud kills, cuts off, adds and gives back (acceptance/cloud/README.md)
 
 mise run serve        # a host on http://127.0.0.1:8787, managed at 8786 (fresh data, starting artifacts published); it has four threads (`-- --threads 1`: one)
@@ -59,11 +59,13 @@ mise run demo         # in another terminal: the omnichannel story, step by step
 mise run shop         # or: Hartwell, the retail store, composed on that host; it prints where to open it
 mise run distribution # or: two distribution centers, a morning's work done; it prints where to open them
 mise run mission      # or, beside those two: one place that watches both; it prints where to open it and what to try
+mise run calculator   # or: an iPhone app that fetches its component from that host once, and then works without it (Xcode)
+mise run kubernetes   # by itself: a small Kubernetes, with a host of its own and machines on this computer (Docker and kubectl)
 mise run server       # an edge server on http://127.0.0.1:8790: what the others in a building ask first, in workerd
 mise run edge         # an edge host on http://127.0.0.1:8790, for nodes of that host's applications (see "Offline and the edge")
 ```
 
-`PROPTEST_CASES=4000 mise run test` raises the number of cases per property (default 256).
+`PROPTEST_CASES=4000 mise run test:rust` raises the number of cases per property (default 256).
 
 The host is TypeScript; the engine and the core are Rust, and the host talks to both in JSON.
 The host's types for that JSON are generated from the Rust types (`framework/host/src/engine.gen.ts`,
@@ -162,7 +164,7 @@ import section and refuses anything that imports more than the five `appd` funct
   "name": "store-pickup",
   "version": "1.0.0",
   "requires": { "checkout": "^1.0.0", "orders": "^1.0.0", "inventory.reservations": "^1.1.0",
-                "store.fulfillment": "^1.0.0", "notifications": "^1.0.0" },
+                "store.fulfillment": "^1.1.0", "notifications": "^1.0.0" },
   "activate": "Pickup",
   "drain": true,
   "routes": [ { "method": "POST", "path": "/pickup/confirm", "entrypoint": "ConfirmPickup" } ]
@@ -249,7 +251,8 @@ looks), and nobody else sees a password.
   in a closed scope answers a request without a session (`401`, `SIGN_IN`), except a route its
   manifest marks `"open": true` (the sign-in itself, the store's floor plan).
 - Where that component breaks down over the question, nobody is taken for nobody: the answer is
-  `503`, `ASK_AGAIN`, and whoever was signed in still is.
+  `503`, `ASK_AGAIN`, and whoever was signed in still is. A device that is cut off, and was never told whose
+  session it is, says that this takes a connection (`503`, `OFFLINE`), unless people can sign in on the device itself.
 - Stored things are kept under the id: Ada's bag is the durable object `cart/acct_7f3a...`,
   not `cart/ada`. A name or an email is data in an account, and can change.
 - A scope with no identity component takes the subject from the `x-subject` header. That is
@@ -312,6 +315,8 @@ no face is still just a component.
   route), never markup or script, so components stay WebAssembly-only and any app can draw it.
   Which pieces there are is between an application's components and its apps: appd has no list
   (ADR 84). The ones here are `starters/pieces`, and Hartwell's own `examples/omnichannel/pieces`.
+- Or a component draws its panel itself, in building blocks (rows, text, pictures, and how they look), which every app's SDK
+  draws, so that a new look needs no new app. This is a trial (ADRs 125 and 129), and `examples/library` is made of it.
 - The application's apps own how a piece looks. A team that owns a panel decides what it shows
   and what its buttons do, and nothing of its styling.
 - Screens stay current without reloading. A client keeps one WebSocket open (`_watch`) and
@@ -320,6 +325,8 @@ no face is still just a component.
   while a shopper looks at the shop is on their page a moment later.
 - Whoever goes on to another screen does not wait for the one they left, and an answer that comes
   late is not drawn where it was not asked for: also when it is a button's.
+- What somebody presses before an answer is there goes out together in the next request, in its order, and each press has an answer
+  of its own (ADR 141).
 - A panel that fails to render says that it failed, and the app a line in its place; the others are
   unaffected.
 - Pictures are not in components. A component names a picture by its key, and the shell
@@ -461,6 +468,10 @@ application they open: they show "Offline" and how many changes are waiting, and
 answers the app it is in, and no other app on the phone (ADR 93). The
 shop's web page does the same when it is opened through a node (`/@phone/hartwell/ecommerce/shop`).
 
+An app whose work is all done on the device can have a node that is alone: it fetches the application's components when it is opened
+for the first time, and newer ones from time to time, and asks the origin nothing else. That is a trial (ADR 144), and
+`examples/calculator` rests on it.
+
 ### A register that goes on selling
 
 A sale needs the next order number, and that comes from one counter. A component names the
@@ -548,8 +559,8 @@ A component asks for this with one word on a route, and the host enforces it:
 { "method": "POST", "path": "/returns", "entrypoint": "Return", "presented": "offline" }
 ```
 
-A code is good for one request, to the letter, once, for ten minutes; a copy of it can do
-nothing but what its owner was asking for. Tried from the command line, with two nodes:
+A code is good for one request, to the letter, once, for ten minutes, or for as long as the component says, an hour at most
+(ADR 140); a copy of it can do nothing but what its owner was asking for. Tried from the command line, with two nodes:
 
 ```sh
 node acceptance/scenes/cut-off.mjs meeting     # a store, an order, a phone and a handheld, both cut off

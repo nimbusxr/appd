@@ -139,14 +139,13 @@ was measured, and what concerns only those who work on appd.
 - Screens. A button may name any route of the scope, and the client believes the
   description it is given, so a frontend component can make the person at the screen call
   anything they could call themselves. A screen asks every panel on it to render, one after
-  another, on every request, and a client that already has a panel is spared only the
-  sending. What a client is told to ask for again is whole panels. A client meets a block it
-  does not know by leaving it out: nothing yet says which blocks a version of a screen may
-  use. Dates are shown in UTC. The photos are small (made from pictures
+  another, on every request. A component that would say the same again need not run for that (ADR 106), but all it goes by is asked
+  again, and a client that already has the panel is spared only the sending. What a client is told to ask for again is whole panels. A client meets a block it
+  does not know by drawing its `fallback`, or by leaving it out where it has none: nothing yet says which blocks a version of a screen may
+  use. The days that `starters/pieces` writes (`day`) are those of UTC, and not of the device. The photos are small (made from pictures
   on Wikimedia Commons and Openverse; `examples/omnichannel/media/credits.json`).
 - Two iOS apps have run on a real iPhone, the shop's and the calculator; everything else on a simulator and an emulator only. They
-  reach the host over plain HTTP there, and keep the session in the app's preferences, not in the
-  Keychain or sealed by the Keystore. Their scanners have read real codes through the simulated
+  reach the host over plain HTTP there. Their scanners have read real codes through the simulated
   camera (the scenarios give it a picture to look at), not in a hand, at an angle. Nor has an app slept on a
   phone: iOS may take back the port its node listens at. The node asks for it again, but another app could
   have taken it meanwhile, and be asked in its place.
@@ -180,8 +179,8 @@ was measured, and what concerns only those who work on appd.
 - A node's key is a file only its owner can read; in the iOS app it is in the Keychain, in the
   Android app sealed with a key of the Android Keystore. The node's key itself is not made in the
   device's secure hardware: whoever can read it, there or in the app's memory, can be the node.
-- The stored state a node is sent (its replica) is not signed, only the bundle and the
-  grants are. A node in development mode (no operator's key) trusts the first origin it meets.
+- The stored state a node is sent (its replica) is not signed, but for a person's own records, which are signed for the
+  device they go to. The bundle and the grants are. A node in development mode (no operator's key) trusts the first origin it meets.
 - A store's staff can sign in while it is cut off because the hashes of their PINs are on its
   devices. A 4-digit PIN can be found from its hash in minutes.
 - A condition is asked with no connection of the component that answers it, if that is on the
@@ -281,8 +280,9 @@ was measured, and what concerns only those who work on appd.
   store is cut off (ADR 52).
 - A sale is confirmed when the store's machine has it on its disk. While that disk answers
   nobody, the POS terminals wait, however long that is.
-- The edge host's own tests are of what is its own (storage, the listener, keys, times); the rules it runs are the
-  core's, tested there, and its behaviour is covered by the acceptance scenarios in
+- The edge host's own tests are of what is its own: storage, the listener, keys, times, what it remembers, and what a node does
+  where its origin is slow, silent, or something else answers in its place. The rules it runs are the
+  core's, tested there, and its behavior is covered by the acceptance scenarios in
   `acceptance/features/appd/offline/`. Idempotent replay, settled and held claims, leased numbers,
   merging between machines and carrying are covered there; a tampered bundle or artifact
   reaching a node, a forged outcome handed back by a carrier, and a peer that answers with

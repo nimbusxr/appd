@@ -53,7 +53,9 @@ One server at a time: SIGTERM, start the new image, wait for `/ready`, and for t
 server is back. In the cloud give the new one ten seconds more, with its share of the requests: it loads what your applications run now, on each of
 its threads, and is to take over what the next one has. Then the next. [workerd describes the same](https://github.com/cloudflare/workerd/blob/main/site/docs-site/content/docs/cluster.md#roll-out-a-new-version).
 
-- For as long as it takes, old and new have to understand each other's calls and records.
+- For as long as it takes, old and new have to understand each other's calls and records. Where a new appd asks an older one several things in
+  one message, it puts them to it one by one if need be ([ADR 147](adrs/0147-what-is-asked-together-is-made-of-questions-an-older-appd-knows.md)). A question that is new in itself has no answer until the older one
+  is gone: so do not leave both side by side for longer than it takes.
 - Meanwhile no other server may be lost. If one does not come back well, the update stops there.
 - A single server has nobody who takes over: [what to know before it is started again](#starting-the-only-server-of-a-place-again).
 
