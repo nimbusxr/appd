@@ -239,7 +239,8 @@ pub struct Node {
     forced_down: AtomicBool,
     /// The origin answered the last time it was asked.
     reachable: AtomicBool,
-    /// Something else did, in its place: with which status.
+    /// Something else did, in its place: with which status. (That is of whichever was answered last, for whoever looks at the node.
+    /// What became of one request its own answer says: several are under way at once.)
     instead: Mutex<Option<u16>>,
     /// The copy is behind: something was written at the origin through this node.
     pub(crate) dirty: AtomicBool,
@@ -353,16 +354,17 @@ pub(crate) struct Answered {
 
 /// No answer. `sent`: the origin may have heard what was asked, and may have done it.
 /// `moves`: a node that is asked first is there, and between two of its machines (first.rs).
-/// `there`: so is the origin, and only this was answered by something on the way to it.
+/// `elsewhere`: something else answered this in the origin's place. `there`: and the origin is there, so it was only this.
 pub(crate) struct Lost {
     pub(crate) why: String,
     pub(crate) sent: bool,
     pub(crate) moves: bool,
+    pub(crate) elsewhere: bool,
     pub(crate) there: bool,
 }
 impl Lost {
     pub(crate) fn new(why: impl Into<String>, sent: bool) -> Lost {
-        Lost { why: why.into(), sent, moves: false, there: false }
+        Lost { why: why.into(), sent, moves: false, elsewhere: false, there: false }
     }
 }
 
@@ -612,7 +614,7 @@ impl Node {
         *self.instead.lock().unwrap() = instead;
         match answer {
             // (Whoever it was may have passed on what was asked.)
-            Ok(answer) if instead.is_some() => Err(Lost::new(elsewhere(answer.status), true)),
+            Ok(answer) if instead.is_some() => Err(Lost { elsewhere: true, ..Lost::new(elsewhere(answer.status), true) }),
             Ok(answer) if answer.header("x-appd-away").is_some() => Err(Lost::new(format!("the origin is not there (HTTP {})", answer.status), true)),
             Ok(answer) => Ok(answer),
             Err(lost) => Err(Lost { why: format!("the origin could not be reached: {}", lost.why), ..lost }),
@@ -671,7 +673,7 @@ impl Node {
             Err(lost) => {
                 // Something else answered: is that so for all that is asked, or did it only not let this one through?
                 // (Whoever has time to wait for an answer has it for this one.)
-                let there = self.instead.lock().unwrap().is_some() && self.is_there(if within.by_itself { self.by_itself(THERE) } else { THERE.into() });
+                let there = lost.elsewhere && self.is_there(if within.by_itself { self.by_itself(THERE) } else { THERE.into() });
                 if !there {
                     self.is_gone();
                 }
@@ -2984,6 +2986,25 @@ mod tests {
         done(&node, "renewed", Some("book-1"));
         node.drain().unwrap();
         assert_eq!(are(["lent", "renewed", "joined"]), ["pending", "applied", "applied"]);
+    }
+
+    /// One request does not get through, and others are answered by the origin in the same moment. What became of the one its own answer
+    /// says: the origin is there, and the node does not take it for gone.
+    #[test]
+    fn what_something_on_the_way_does_not_let_through_is_known_as_that_however_many_others_are_answered_meanwhile() {
+        let node = node(&answers(|asked| if asked.contains("/lent ") { (403, "", "<h1>Blocked</h1>") } else { APPLIED }), None);
+        // (However busy this machine is, the node waits until it hears that the origin is there.)
+        node.how.took(told::PATIENT.into(), told::PATIENT, false);
+        let over = AtomicBool::new(false);
+        let alone = std::thread::scope(|all| {
+            all.spawn(|| while !over.load(Ordering::SeqCst) {
+                assert!(node.its(Ok(Answered { status: 200, headers: vec![("x-appd".into(), "1".into())], body: Vec::new() })).is_ok());
+            });
+            let asked = (0..20).map(|_| node.ask_origin("POST", "/lent", &[], b"{}", told::waits(&node, None)).err().is_some_and(|lost| lost.there)).collect::<Vec<_>>();
+            over.store(true, Ordering::SeqCst);
+            asked
+        });
+        assert_eq!((alone, node.reaches()), (vec![true; 20], true));
     }
 
     /// Of what was only kept here nobody knows what it will touch. So what came before it is with the origin first, and what

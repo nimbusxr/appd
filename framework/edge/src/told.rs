@@ -24,7 +24,7 @@ use std::time::Duration;
 pub(crate) const THERE: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(2) };
 /// How long the node itself waits for that at first, and for anything at most.
 const KNOCKS: Duration = Duration::from_secs(4);
-const PATIENT: Duration = Duration::from_secs(240);
+pub(crate) const PATIENT: Duration = Duration::from_secs(240);
 /// Between two times it catches up with an origin that is slow it leaves it alone for as long as the last time took, and for no longer.
 const RESTS_MS: u64 = 60_000;
 
