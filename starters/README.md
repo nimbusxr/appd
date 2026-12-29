@@ -6,6 +6,9 @@ libraries like any other, which an app depends on. An app with a design of its o
 They draw what appd components say is on a screen, and hold what people type there and the way back. There are no
 screens, no addresses and no requests in them.
 
+An app takes them from where its tools look for libraries: npm, Maven Central, pub.dev, or a Swift package
+([where, and under which names](../sdk/publish/README.md)).
+
 | | |
 |---|---|
 | `react/` | `@nimbusxr/appd-react`, for the web, on `sdk/web` |
