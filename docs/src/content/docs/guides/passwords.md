@@ -30,12 +30,12 @@ That is SCRAM. The component calls `line.prove("SCRAM-SHA-256", …)` and carrie
 
 ## If the system wants to be told the password
 
-Then the composition also says how, in `says`. It has one entry for each message that the system hears until it knows the password:
+Then the composition also says how, in `says`, beside `user` and `password`. It has one entry for each message that the system hears until it knows the password:
 
 ```yaml
-          says:
-            - "EHLO library.example\r\n"
-            - ["AUTH PLAIN ", { base64: "\0{user}\0{password}" }, "\r\n"]
+says:
+  - "EHLO library.example\r\n"
+  - ["AUTH PLAIN ", { base64: "\0{user}\0{password}" }, "\r\n"]
 ```
 
 The component calls `line.password()` once for each entry and reads the answer to it. appd writes the message. Until the last one is sent, the component can send nothing itself.
@@ -52,16 +52,18 @@ An entry is one of these, or a list of them:
 This is how PostgreSQL is told a password. First comes who it is, and then the password:
 
 ```yaml
-          says:
-            - { size: 4, itself: true, of: [{ hex: 0003 0000 }, "user\0{user}\0database\0books\0\0"] }
-            - ["p", { size: 4, itself: true, of: "{password}\0" }]
+says:
+  - size: 4
+    itself: true
+    of: [{ hex: 0003 0000 }, "user\0{user}\0database\0books\0\0"]
+  - ["p", { size: 4, itself: true, of: "{password}\0" }]
 ```
 
 **End each message the way the system expects it**, with its length or with what closes a line: otherwise the system may take what the component says next for a part of the password's message, and keep both.
 
 ## What you can rely on
 
-- **No component sees the password or these messages**, and neither does an answer or a log.
+- **No component sees the password or these messages.** They are in no answer and in no log.
 - **The password is only told over an encrypted connection.** `says` without `tls` is refused when you apply the composition.
 - **Mistakes are found when you apply the composition**, such as a `{word}` that stands for nothing, or a list without `{password}`.
 - **A new password needs no restart.** Change it in the system, and with `appd secret`. The next request uses it.
