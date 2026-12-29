@@ -35,6 +35,9 @@ if ! [ -s "$phone/snapshots/default_boot/ram.bin" ] || ! [ -e "$phone/snapshots/
     then calm=$((calm + 1)); else calm=0; fi
   done
   phone shell dumpsys trust | grep -q deviceLocked=0 || { echo "the Android phone has locked itself: it is not kept" >&2; phone emu kill > /dev/null; exit 1; }
+  # (Its log is kept empty. What it said while it was made would be 9 MB, for whoever reads the log as soon as the phone is there, and a phone of this
+  # Android gives up its line to adb where it has to send much at once and lacks a piece of memory large enough: "device offline", for a moment.)
+  phone logcat -c
   phone emu avd snapshot save default_boot > /dev/null
   touch "$phone/snapshots/default_boot/lock"
   phone shell "locksettings clear --old 1234 && sync" > /dev/null
