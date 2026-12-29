@@ -593,6 +593,22 @@ import Testing
         #expect(await home.action(Host.sign).press(["name": "Grace"]).value.isDone && phone.host.ink == [""], "what was chosen before is not sent in another's name")
     }
 
+    @Test("a device that is cut off, and does not know whose session it is, puts nobody new in their place")
+    func handedAlone() async {
+        let phone = Phone(node: true), (home, _) = await phone.shows()
+        #expect(await home.action(Host.enter).press(["pin": "1234"]).value.isDone)
+        await until { home.state == .here }
+        let who = phone.app.who
+        (phone.host.over, phone.host.hands, phone.host.alone) = ("ada", "guest", true)
+        await home.refresh()
+        await home.refresh()
+        #expect(phone.host.reads.last?.session == "ada" && phone.app.who == who && phone.host.left == 0)
+        phone.host.alone = false
+        await home.refresh()
+        await until { phone.host.reads.last?.session == "guest" && home.state == .here }
+        #expect(phone.app.who == who + 1 && phone.host.left == 1, "the origin says that it is over")
+    }
+
     @Test("what this device keeps is not a button's any more once somebody else is here", arguments: [true, false])
     func keptBefore(signs: Bool) async {
         let phone = Phone(node: true), (home, _) = await phone.shows()

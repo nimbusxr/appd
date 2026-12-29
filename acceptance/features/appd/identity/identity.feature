@@ -204,15 +204,22 @@ Feature: Somebody who cannot be told apart is not taken for nobody
     And the request header authorization is "Bearer ada" for 3rd ordered request on edge
     And a 4th ordered GET request to /@who-slow/who-slow/main/greeter on edge
     And the request header authorization is "Bearer ada" for 4th ordered request on edge
+    And a 5th ordered GET request to /@who-slow/who-slow/main/greeter on edge
+    And the request header authorization is "Bearer ada" for 5th ordered request on edge
     When the 3rd ordered request is executed on edge
+    And the 4th ordered request is executed on edge
     And the who-slow connection is restored
     And the helper command is run with 'until ${sys:edge.url}/_edge/nodes/who-slow link=up'
-    And the 4th ordered request is executed on edge
+    And the 5th ordered request is executed on edge
     Then the 3rd ordered response status code is 503 on edge
     And the response header retry-after is '"1"' for 3rd ordered response on edge
     And the response payload property error.code is "ASK_AGAIN" for 3rd ordered response on edge
-    And the 4th ordered response status code is 200 on edge
-    And the response payload property hello is "ada" for 4th ordered response on edge
+    And the 4th ordered response status code is 503 on edge
+    And the response payload properties for 4th ordered response on edge are:
+      | error.code    | OFFLINE                                                                |
+      | error.message | this needs a connection: this device was not told yet who is signed in |
+    And the 5th ordered response status code is 200 on edge
+    And the response payload property hello is "ada" for 5th ordered response on edge
 
   Scenario: Nor where they change something
     Given a PUT request to /_admin/apps/who-slow-press/composition
@@ -234,16 +241,48 @@ Feature: Somebody who cannot be told apart is not taken for nobody
     And a 3rd ordered POST request to /@who-slow-press/who-slow-press/main/steps on edge
     And the request header authorization is "Bearer ada" for 3rd ordered request on edge
     And a request payload using an application/json empty content template for 3rd ordered request on edge
-    And a 4th ordered GET request to /@who-slow-press/who-slow-press/main/greeter on edge
+    And a 4th ordered POST request to /@who-slow-press/who-slow-press/main/steps on edge
     And the request header authorization is "Bearer ada" for 4th ordered request on edge
+    And a request payload using an application/json empty content template for 4th ordered request on edge
+    And a 5th ordered GET request to /@who-slow-press/who-slow-press/main/greeter on edge
+    And the request header authorization is "Bearer ada" for 5th ordered request on edge
     When the 3rd ordered request is executed on edge
+    And the 4th ordered request is executed on edge
     And the who-slow-press connection is restored
     And the helper command is run with 'until ${sys:edge.url}/_edge/nodes/who-slow-press link=up'
-    And the 4th ordered request is executed on edge
+    And the 5th ordered request is executed on edge
     Then the 3rd ordered response status code is 503 on edge
     And the response header retry-after is '"1"' for 3rd ordered response on edge
-    And the 4th ordered response status code is 200 on edge
-    And the response payload property hello is "ada" for 4th ordered response on edge
+    And the 4th ordered response status code is 503 on edge
+    And the response payload property error.code is "OFFLINE" for 4th ordered response on edge
+    And the 5th ordered response status code is 200 on edge
+    And the response payload property hello is "ada" for 5th ordered response on edge
+
+  Scenario: Nor is the page to sign in on what they are shown
+    Given a PUT request to /_admin/apps/who-slow-page/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.greeter.artifact       | greeter@1.0.0                                                                                                                                   |
+      | scopes.main.components.greeter.embed          | false                                                                                                                                           |
+      | scopes.main.components.porch.artifact         | shell@1.0.0                                                                                                                                     |
+      | scopes.main.components.porch.web              | hartwell-web@1.0.0                                                                                                                              |
+      | scopes.main.components.desk.artifact          | shell@1.0.0                                                                                                                                     |
+      | scopes.main.components.desk.web               | hartwell-web@1.0.0                                                                                                                              |
+      | scopes.main.components.desk.config.signIn     | tickets                                                                                                                                         |
+      | scopes.main.components.placard.artifact       | roaming-placard@1.0.0                                                                                                                           |
+      | scopes.main.components.placard.config.screens | [{"at":"home","title":"Desk"},{"at":"tickets","title":"Who is there"}]                                                                          |
+      | scopes.main.components.placard.config.panels  | [{"id":"home","screen":"home","slot":"main","says":"Good morning"},{"id":"enter","screen":"tickets","slot":"main","says":"Your badge, please"}] |
+    And the request is executed
+    And the desk web app with the following properties:
+      | url                                                | http://127.0.0.1:8811/who-slow-page/main |
+      | local storage.appd:who-slow-page/main/desk:session | ada                                      |
+    And the "/porch" page is opened
+    And within 30s the page shows "Works without a connection."
+    And the who-slow-page connection hangs for 25s
+    When the "/desk" page is opened
+    Then within 20s the page shows "This needs a connection. It will be here when you are back."
+    And the page does not show "Your badge, please"
+    And within 30s the page shows "Good morning"
 
   Scenario: What they did with no connection is kept until it can be told whose it is
     Given a PUT request to /_admin/apps/who-later/composition

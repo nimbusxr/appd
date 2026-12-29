@@ -52,10 +52,11 @@ final class AppView {
 }
 
 /// An answer to a request. `then`: the screen that was asked for with it. `away`: nobody there can say, now. `pending`: this device did it by
-/// itself, and the origin has yet to agree; its name among those. `session`: who asked. `key`: which change it is.
+/// itself, and the origin has yet to agree; its name among those. `alone`: a device said it that could not reach the origin. `session`: who asked. `key`: which
+/// change it is.
 final class Answered {
-  const Answered(this.status, this.body, this.answer, this.then, this.away, this.pending, this.session, this.key);
-  final int status; final Json body, answer, then; final bool away; final String? pending; final String session, key;
+  const Answered(this.status, this.body, this.answer, this.then, this.away, this.pending, this.session, this.key, {required this.alone});
+  final int status; final Json body, answer, then; final bool away, alone; final String? pending; final String session, key;
   bool get ok => status >= 200 && status < 300;
 }
 
@@ -290,7 +291,7 @@ final class AppdApp {
     final r = await _asked(who, session, method, '$base${_bare(path)}', one.said, {...?on?.says(then: then, reads: reads), 'idempotency-key': ?one.key}, quiet: quiet, over: over);
     final all = Json.of(r.body), both = then && all.has('answer'), answer = both ? all['answer'] : all;
     final away = r.headers.containsKey('retry-after') || answer['error']['code'].text == 'OFFLINE';
-    final answered = Answered(r.status, all, answer, both ? all['then'] : const Json(null), away, r.headers['x-appd-pending'], session, one.key ?? '');
+    final answered = Answered(r.status, all, answer, both ? all['then'] : const Json(null), away, r.headers['x-appd-pending'], session, one.key ?? '', alone: r.headers.containsKey('x-appd-offline'));
     if (lasts) _told([one], [answered]);
     if (who != view.who) throw StateError('somebody else is here now');
     return answered;
@@ -312,7 +313,7 @@ final class AppdApp {
       if (r.status == 404) joins = false;
       return const [];
     }
-    final answers = [for (final (n, it) in each.list.indexed) Answered(it['status'].whole ?? 0, it['answer'], it['answer'], n == each.list.length - 1 ? all['then'] : const Json(null), it['answer']['error']['code'].text == 'OFFLINE', it['headers']['x-appd-pending'].word, session, sends[n].key!)];
+    final answers = [for (final (n, it) in each.list.indexed) Answered(it['status'].whole ?? 0, it['answer'], it['answer'], n == each.list.length - 1 ? all['then'] : const Json(null), it['answer']['error']['code'].text == 'OFFLINE', it['headers']['x-appd-pending'].word, session, sends[n].key!, alone: r.headers.containsKey('x-appd-offline'))];
     _told(sends, answers);
     return answers;
   }

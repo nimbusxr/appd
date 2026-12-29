@@ -361,7 +361,7 @@ class Screen internal constructor(internal val app: AppdApp, /** Its address und
                 val answer = heard.answer
                 app.answered(answer, talk)
                 if (answer.ok || answer.status == 404 && !answer.answer["screen"].isNull) {
-                    take(answer.answer, read, talk)
+                    take(answer.answer, read, talk, answer.alone)
                     // It said that somebody else is here now, and it is read for them.
                     if (!currentCoroutineContext().isActive) return
                     // Only now is it known that this is the screen of what a device showed, on whose strength it is asked.
@@ -389,7 +389,7 @@ class Screen internal constructor(internal val app: AppdApp, /** Its address und
      * The screen as it was at one read. False where that says nothing any more: a later one is here, or it rests on panels
      * that are not. Then it is asked for once more.
      */
-    internal fun take(view: JsonElement, read: Int, talk: Talk): Boolean {
+    internal fun take(view: JsonElement, read: Int, talk: Talk, alone: Boolean): Boolean {
         if (read <= last || talk !== app.talk) { load(); return false }
         val held = next.panels.associateBy { it.id }; val panels = mutableListOf<Panel>()
         for (said in view["panels"].list) {
@@ -416,7 +416,7 @@ class Screen internal constructor(internal val app: AppdApp, /** Its address und
         prune()
         speaks.keys.forEach { app.hands.ask(it, this) }
         answers()
-        app.hear(view, read, talk)
+        app.hear(view, read, talk, alone)
         // (It said that somebody else is here now: it is read for them.)
         if (talk !== app.talk) return false
         if (panels.any { it.failed }) retry() else { retrying?.cancel(); tries = 0 }

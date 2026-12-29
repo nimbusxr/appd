@@ -26,7 +26,7 @@ services:
     image: ghcr.io/shopify/toxiproxy:2.13.0
     command: [-host=0.0.0.0, -config=/wire.json]
     volumes: ["./wire.json:/wire.json:ro"]
-    ports: ["127.0.0.1:8474:8474", "127.0.0.1:8783-8784:8783-8784", "127.0.0.1:8801-8810:8801-8810"]
+    ports: ["127.0.0.1:8474:8474", "127.0.0.1:8783-8784:8783-8784", "127.0.0.1:8801-8811:8801-8811"]
     healthcheck: { <<: *soon, test: [CMD, /toxiproxy-cli, list] }
   # A model, as an assistant sees one, a library's catalogue that somebody else runs, and the assistant that stands in for Claude: axx's
   # mock (WireMock), which answers from models/mappings. No real model is asked, ever.

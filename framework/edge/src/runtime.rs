@@ -453,6 +453,11 @@ impl Exec {
         self.snapshot().episodes.get(&found.episode).map(|ep| (ep, found.entrypoint))
     }
 
+    /// Does the component that says who people are in this scope run here? Then somebody can sign in here, too.
+    pub fn tells(&self, scope: &str) -> bool {
+        self.identity(scope).is_some_and(|(ep, _)| self.resident(ep))
+    }
+
     /// Ask the scope's identity component who a session is. None: it is not here, or cannot say without the origin.
     pub fn resolve(self: &Arc<Self>, scope: &str, token: &str) -> Option<Asking> {
         let (ep, entrypoint) = self.identity(scope).filter(|(ep, _)| self.resident(ep))?;

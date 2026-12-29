@@ -294,7 +294,7 @@ Feature: A person's device goes on working when it cannot reach the origin
       | error.code    | OFFLINE                                          |
       | error.message | inventory/online/kettle is not held on this node |
 
-  Scenario: Someone the device never met while it could reach the origin is nobody to it
+  Scenario: Someone the device never met while it could reach the origin is given nothing, and not told to sign in
     Given a PUT request to /_admin/apps/off-nobody/composition
     And a request payload using an application/json compositions/retail.json resource
     And the request is executed
@@ -312,8 +312,8 @@ Feature: A person's device goes on working when it cannot reach the origin
     And a 3rd ordered GET request to /@off-nobody/off-nobody/ecommerce/carts/acct_7f3a9c2e41b8d605 on edge
     And the request header authorization is 'Bearer key-ada-5d0c81f3' for 3rd ordered request on edge
     When the 3rd ordered request is executed on edge
-    Then the 3rd ordered response status code is 401 on edge
-    And the response payload property error.code is "SIGN_IN" for 3rd ordered response on edge
+    Then the 3rd ordered response status code is 503 on edge
+    And the response payload property error.code is "OFFLINE" for 3rd ordered response on edge
 
   Scenario: A request that says it was made at a node, without that node's signature, is refused
     Given a PUT request to /_admin/apps/off-forged/composition

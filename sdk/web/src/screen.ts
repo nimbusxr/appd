@@ -248,7 +248,7 @@ export class Screen {
   private retrying = 0;
   private tries = 0;
   /** The screen, as it was `by` then. (Not if it was asked for by somebody else, before they signed in or out: then it is asked for.) @internal */
-  take(v: any, { session }: Answered, by: number): boolean {
+  take(v: any, { session, alone }: Answered, by: number): boolean {
     if (session !== this.app.session) { void this.load(); return false; }
     clearTimeout(this.retrying);
     // A panel that failed on the way is asked for again: in a second, then less often.
@@ -258,8 +258,8 @@ export class Screen {
     // What is said to be the same is here no more: it is asked for again, by what is here now.
     if (v.panels.some((p: any) => p.same && !had.has(`${p.from}#${p.id}`)) || (v.shell?.same && v.shell.version !== app.view.shell.version)) { had.clear(); void this.load(); return false; }
     // The application hands out a session only when the request came with none it knows: take it. (Was there one, it is over, and
-    // what is here was whoever's that was: it is asked for anew.)
-    if (v.session?.token) { const { who } = app.view; void app.signed(v.session.token); if (who !== app.view.who) return false; this.soon(); }
+    // what is here was whoever's that was: it is asked for anew. But a device that is cut off may only not know whose it is.)
+    if (v.session?.token && !(alone && session)) { const { who } = app.view; void app.signed(v.session.token); if (who !== app.view.who) return false; this.soon(); }
     app.presses.caughtUp(this, by);
     for (const { blocks, same, ...p } of v.panels) {
       const key = `${p.from}#${p.id}`, was = had.get(key);

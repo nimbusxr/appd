@@ -135,6 +135,11 @@ pub struct Asking {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub untold: bool,
+    /// With `untold`, at a node that is cut off: nobody there can say, and only the origin could. To ask again in a moment is
+    /// of no use then, and to sign in neither.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub alone: bool,
     /// Set where it is an assistant that asks for them, or a tool of theirs that is used: the addresses
     /// of the tools it can be for. It is served what they lead to, and nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -329,6 +334,11 @@ pub fn ask_again() -> Answer {
 }
 pub const UNTOLD: &str = "x-appd-untold";
 
+/// The same, wherever they ask: at a node that is cut off it takes a connection to tell, and nothing is said of signing in.
+pub fn untold(asking: &Asking) -> Answer {
+    if asking.alone { Answer::error(503, "OFFLINE", "this needs a connection: this device was not told yet who is signed in") } else { ask_again() }
+}
+
 /// Who a request is from in a scope with no identity component: whoever it says, in
 /// `x-subject`. That is for applications without a login, and for tests.
 pub fn stated(subject: Option<&str>) -> Asking {
@@ -498,7 +508,7 @@ pub fn route(p: &Published, app: &str, asked: &Asked, asking: &Asking, from: Ent
         return Routed::Page { web: web.clone(), base: beside(&asked.path, &web.digest), served: BTreeMap::from([("x-served-by".to_string(), format!("{}@{}", web.name, web.version)), ("x-generation".to_string(), p.generation.to_string())]) };
     }
     if asking.untold {
-        return Routed::Respond { answer: ask_again().with("x-generation", p.generation.to_string()) };
+        return Routed::Respond { answer: untold(asking).with("x-generation", p.generation.to_string()) };
     }
     let Some((route, ep, found)) = found else {
         return Routed::Respond { answer: no_route(p, app, asked) };

@@ -356,7 +356,7 @@ class ScreenTest {
         val talk = phone.app.talk!!
         val view = obj("shell" to obj("kind" to "desk", "home" to "home"), "nav" to listOf<Any>(), "screen" to obj("name" to "home", "title" to "Guest book"),
             "panels" to listOf(obj("from" to "main/guestbook", "id" to "way", "slot" to "main", "version" to "1", "blocks" to listOf(obj("follow" to obj("path" to "lines"))))))
-        home.take(view, phone.app.tick(), talk)
+        home.take(view, phone.app.tick(), talk, alone = false)
         assertTrue(phone.app.view.value.wantsPlace)
         phone.host.held = setOf("desk")
         phone.device.tell!!(52.1234567, 4.9)

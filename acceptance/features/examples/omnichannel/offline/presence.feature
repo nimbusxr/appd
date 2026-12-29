@@ -256,8 +256,8 @@ Feature: A customer shows who they are when nobody can look it up
     Given the scene command is run with 'cut-off.mjs ret-picked'
     When the helper command is run with "show http://127.0.0.1:8790/@ret-picked-phone/ret-picked/ecommerce http://127.0.0.1:8790/@ret-picked-hand/ret-picked/store-001 --as key-bob-92ae4b17 --to key-maya-70c3e9d2 --for store-001/returns --body orderId=HW-21490,sku=mug,quantity=1 --records ecommerce/order/HW-21490 --id ret-picked-1"
     Then the helper command's output has the following properties:
-      | presented.status          | 401     |
-      | presented.body.error.code | SIGN_IN |
+      | presented.status          | 503     |
+      | presented.body.error.code | OFFLINE |
       | shown                     | null    |
 
   Scenario: The same account id from a part of the application that has nothing to do with the store is nobody there

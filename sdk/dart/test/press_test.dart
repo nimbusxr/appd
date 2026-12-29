@@ -7,6 +7,16 @@ import 'package:test/test.dart';
 import 'made.dart';
 
 void main() {
+  test('a device that is cut off, and does not know whose session it is, puts nobody new in their place', () async {
+    final (app, home, device) = await opened(); await app.signed('ada'); unawaited(home.load()); await soon();
+    Asked read() => device.all.lastWhere((it) => it.method == 'GET' && it.path == 'desk');
+    await read().says(desk('For Ada')); final who = app.view.who, handed = {...desk('For anybody'), 'session': {'token': 'visitor'}};
+    unawaited(home.load()); await soon(); await read().says(handed, headers: {'x-appd-offline': 'true'});
+    expect((app.session, app.view.who, drawn(home)), ('ada', who, 'For anybody'));
+    unawaited(home.load()); await soon(); await read().says(handed);
+    expect(app.session, 'visitor', reason: 'the origin says that it is over');
+  });
+
   test('done: the words, the answer and the screen come at once', () async {
     final (app, home, device) = await opened(); final pressed = button(home).press({'book': 'Emma', 'reader': 'Ada'}); await soon();
     final asked = device.changes.single;

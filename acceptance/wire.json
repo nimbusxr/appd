@@ -70,5 +70,11 @@
     "listen": "0.0.0.0:8810",
     "upstream": "host.docker.internal:8787",
     "enabled": true
+  },
+  {
+    "name": "who-slow-page",
+    "listen": "0.0.0.0:8811",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
   }
 ]

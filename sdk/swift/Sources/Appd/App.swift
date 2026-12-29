@@ -417,8 +417,8 @@ public final class AppdApp {
     /// What reads a screen is noted: this device hears when something of it changes.
     func noted(_ screen: Screen, _ read: Int) -> String? { watch.isEmpty || !screen.shown ? nil : "\(watch)/\(screen.name);n=\(read)" }
 
-    /// What a read of a screen says of the application around it. `by`: as whom it was asked.
-    func hear(_ view: JSON, _ read: Int, by talk: Talk) {
+    /// What a read of a screen says of the application around it. `by`: as whom it was asked. `alone`: this device said it by itself.
+    func hear(_ view: JSON, _ read: Int, by talk: Talk, alone: Bool) {
         guard read > heard else { return }
         heard = read
         let told = view["shell"]
@@ -436,9 +436,9 @@ public final class AppdApp {
         if being != mode { mode = being }
         locate()
         // The shell hands out a session only when the request came with none it knows: take it. Was there one, it is over, and so is
-        // whatever is here of whoever's that was.
+        // whatever is here of whoever's that was. But a device that is cut off may only not know whose it is.
         let handed = view["session"]["token"].text
-        if !handed.isEmpty, handed != talk.session {
+        if !handed.isEmpty, handed != talk.session, !alone || talk.session.isEmpty {
             become(handed)
             if talk.session.isEmpty { for screen in shown { screen.load() } } else {
                 forget()
@@ -540,7 +540,7 @@ public final class AppdApp {
         answered(answer, by: talk, changed: true)
         // The screen shows what came of all of them. What has no answer was not begun, and goes in the next request.
         let done = Array(zip(asks, answers.map(Answer.init(one:)))), go = done.contains { it in it.1.ok && it.0.0.there && onGo != nil && !it.0.0.action["go"].text.isEmpty }
-        let then = answer.answer["then"], seen = !then.isNull && !go && on?.take(then, read, by: talk) == true
+        let then = answer.answer["then"], seen = !then.isNull && !go && on?.take(then, read, by: talk, alone: answer.alone) == true
         for ((press, request), answer) in done {
             guard talk.has(press) else { return }
             if answer.away { return stop(talk, press, answer.answer["error"]["message"].text.isEmpty ? nil : answer.answer["error"]["message"].text) }
@@ -600,23 +600,23 @@ public final class AppdApp {
         if let key = press.key { talk.keys.over(key, kept: answer.kept) }
         if answer.kept {
             keep(press, answer, request, press.key, of: talk)
-            if let on { if answer.then.isNull { on.load() } else { on.take(answer.then, read, by: talk) } }
+            if let on { if answer.then.isNull { on.load() } else { on.take(answer.then, read, by: talk, alone: answer.alone) } }
             return
         }
         var change: Change?
         if answer.ok, let id = answer.pending, let changes { change = Change(id: id) { await changes.settled(id, action) } }
-        finish(press, Outcome.of(action, status: answer.status, answer: answer.answer, change: change), on: on, answer.then, read, by: talk, seen: seen)
+        finish(press, Outcome.of(action, status: answer.status, answer: answer.answer, change: change), on: on, answer.then, read, by: talk, seen: seen, alone: answer.alone)
     }
 
     /// What came of a press, and the screen as it is now, in one update of whatever shows them. Says whether it leads
     /// somewhere else.
     @discardableResult
-    private func finish(_ press: Press, _ outcome: Outcome, on: Screen?, _ then: JSON, _ read: Int, by talk: Talk, seen had: Bool = false) -> Bool {
+    private func finish(_ press: Press, _ outcome: Outcome, on: Screen?, _ then: JSON, _ read: Int, by talk: Talk, seen had: Bool = false, alone: Bool = false) -> Bool {
         let there = press.there
         var go: Place?
         if case .done(let done) = outcome, there, onGo != nil { go = done.go }
         // Where it leads somewhere else, the screen that is left does not change under whoever leaves it.
-        let seen = go == nil && !then.isNull && on?.take(then, read, by: talk) == true
+        let seen = go == nil && !then.isNull && on?.take(then, read, by: talk, alone: alone) == true
         press.end(outcome, seen: had || (seen && on === press.screen), at: clock)
         tell(outcome)
         if let go {

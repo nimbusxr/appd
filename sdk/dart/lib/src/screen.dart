@@ -221,7 +221,7 @@ final class Screen {
       final r = await app.ask('GET', _address(), on: this, reads: true, over: over, quiet: quiet);
       if (over.isOver) return;
       // An address no screen is at is answered as a screen too: one that says so.
-      if (r.ok || r.body['screen'].isObject) { take(r.body, r.session, by); } else if (r.away) { _cutOff(); }
+      if (r.ok || r.body['screen'].isObject) { take(r.body, r.session, by, alone: r.alone); } else if (r.away) { _cutOff(); }
     } catch (_) { if (!over.isOver) _cutOff(); /* the watch or the next press tries again */ }
   }
   /// It cannot be asked for. What is there stays, unless it was somebody else's.
@@ -237,7 +237,7 @@ final class Screen {
   }
 
   /// The screen, as it was `by` then. (Not if it was asked for by somebody else, before they signed in or out: then it is asked for.)
-  bool take(Json said, String session, int by) {
+  bool take(Json said, String session, int by, {required bool alone}) {
     if (session != app.session) { unawaited(load()); return false; }
     _retrying?.cancel();
     final panels = said['panels'].list, had = _had;
@@ -248,9 +248,9 @@ final class Screen {
     final shell = said['shell'], other = shell['same'].isTrue && shell['version'].text != app.view.shell['version'].text;
     if (other || panels.any((one) => one['same'].isTrue && !had.containsKey(keyOf(one)))) { _had = {}; unawaited(load()); return false; }
     // The application hands out a session only when the request came with none it knows: take it. (Was there one, it is over, and what is here
-    // was whoever's that was: it is asked for anew.)
+    // was whoever's that was: it is asked for anew. But a device that is cut off may only not know whose it is.)
     final token = said['session']['token'].text;
-    if (token.isNotEmpty) { final who = app.view.who; unawaited(app.signed(token)); if (who != app.view.who) return false; soon(); }
+    if (token.isNotEmpty && !(alone && session.isNotEmpty)) { final who = app.view.who; unawaited(app.signed(token)); if (who != app.view.who) return false; soon(); }
     app.presses.caughtUp(this, by);
     final all = <String, Panel>{};
     for (final one in panels) {

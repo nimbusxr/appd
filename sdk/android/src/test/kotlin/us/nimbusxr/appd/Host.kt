@@ -82,6 +82,8 @@ internal class Host : Wire {
     val given = mutableListOf<Asked>()
     /** The session that the shell gives to whoever comes with none. */
     var hands: String? = null
+    /** A node that is cut off says it. */
+    var alone = false
     /** One that it does not know any more; and how often the node was told that whoever used it has left. */
     var over: String? = null
     var left = 0
@@ -145,7 +147,7 @@ internal class Host : Wire {
         if (asks.method != "GET") arrives()
         try { while (at in held || waits(asks)) delay(1) } catch (gone: CancellationException) { given += asks; throw gone }
         if (at == "found") return find(if (asks.method == "GET") request.url.queryParameterValues("word").last() ?: "" else asks.body["word"].text).let { (status, said) -> reply(status, said) }
-        if (asks.method == "GET") return wrong(blind) ?: reply(200, seen)
+        if (asks.method == "GET") return wrong(blind) ?: reply(200, seen, *(if (alone) arrayOf("x-appd-offline" to "true") else emptyArray()))
 
         val fault = faults.firstOrNull()
         faults = faults.drop(1)

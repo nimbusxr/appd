@@ -376,8 +376,8 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     /** What reads a screen is noted: this device hears when something of it changes. */
     internal fun noted(screen: Screen, read: Int): String? = if (watch.isEmpty() || !screen.shown) null else "$watch/${screen.name};n=$read"
 
-    /** What a read of a screen says of the application around it. `talk`: as whom it was asked. */
-    internal fun hear(view: JsonElement, read: Int, talk: Talk) {
+    /** What a read of a screen says of the application around it. `talk`: as whom it was asked. `alone`: this device said it by itself. */
+    internal fun hear(view: JsonElement, read: Int, talk: Talk, alone: Boolean) {
         if (read <= heard) return
         heard = read
         val told = view["shell"]; val nav = view["nav"].list
@@ -393,9 +393,9 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         }
         locate()
         // The shell hands out a session only when the request came with none it knows: take it. Was there one, it is over, and so is
-        // whatever is here of whoever's that was.
+        // whatever is here of whoever's that was. But a device that is cut off may only not know whose it is.
         val handed = view["session"]["token"].text
-        if (handed.isNotEmpty() && handed != talk.session) {
+        if (handed.isNotEmpty() && handed != talk.session && (!alone || talk.session.isEmpty())) {
             become(handed)
             if (talk.session.isEmpty()) shown.toList().forEach { it.load() } else {
                 forget()
@@ -496,7 +496,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         val done = all.zip(answers.map(::Answer)); val then = heard.answer.answer["then"]
         val go = done.any { (one, its) -> its.ok && one.there && onGo != null && one.action["go"].text.isNotEmpty() }
         (on ?: first.screen).atOnce {
-            val seen = !then.isNull && !go && on?.take(then, read, talk) == true
+            val seen = !then.isNull && !go && on?.take(then, read, talk, heard.answer.alone) == true
             for ((at, one) in done.withIndex()) {
                 val (press, its) = one
                 if (!talk.has(press)) return@atOnce
@@ -555,21 +555,21 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         talk.keys.over(key, answer.kept)
         if (answer.kept) {
             keep(press, answer, request, key, talk)
-            if (on != null) { if (answer.then.isNull) on.load() else on.take(answer.then, read, talk) }
+            if (on != null) { if (answer.then.isNull) on.load() else on.take(answer.then, read, talk, answer.alone) }
             return
         }
         val change = answer.pending?.takeIf { answer.ok && changes != null }?.let { id -> Change(id) { changes!!.settled(id, action) } }
         val outcome = outcome(action, answer.status, answer.answer, change)
-        finish(press, outcome, on, answer.then, read, talk, seen)
+        finish(press, outcome, on, answer.then, read, talk, seen, answer.alone)
         press.outcome.complete(outcome)
     }
 
     /** What came of a press, and the screen as it is now, in one update of whatever shows them. Says whether it leads somewhere else. */
-    private fun finish(press: Press, outcome: Outcome, on: Screen?, then: JsonElement, read: Int, talk: Talk, had: Boolean = false): Boolean {
+    private fun finish(press: Press, outcome: Outcome, on: Screen?, then: JsonElement, read: Int, talk: Talk, had: Boolean = false, alone: Boolean = false): Boolean {
         val go = (outcome as? Outcome.Done)?.go?.takeIf { press.there && onGo != null }
         // Where it leads somewhere else, the screen that is left does not change under whoever leaves it.
         val seen = press.screen.atOnce {
-            (go == null && !then.isNull && on?.take(then, read, talk) == true).also { press.doing.came(press.number, outcome, had || it && on === press.screen, clock, press.there) }
+            (go == null && !then.isNull && on?.take(then, read, talk, alone) == true).also { press.doing.came(press.number, outcome, had || it && on === press.screen, clock, press.there) }
         }
         tell(outcome)
         if (go != null) {

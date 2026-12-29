@@ -42,8 +42,12 @@ that needs to know who is asking is told an id.
   for some seconds, as where something cannot be reached.) One made with no connection is kept
   until it can be told whose it is. The page and the files of a web app come all the same: they
   are nobody's in particular. It is the same on a device. Nor has an origin that is there and says
-  nothing in time: a node that was not told whose session it is says ask again too, and that
-  signing in helps only once it knows that it is cut off. A node does not take the origin for gone
+  nothing in time: a node that was not told whose session it is says ask again too. Once it knows
+  that it is cut off, it says that this takes a connection (`OFFLINE`), on an open route as well, or
+  a shell for people who have signed in would show them the form: where the component that says who
+  people are does not run, nobody can sign in. Where it runs on the node, that helps, and they are
+  told so. In a scope open to anybody they look around as nobody until the connection is back, and
+  are then who they were: an app that has a session takes no other from a device that is cut off. A node does not take the origin for gone
   because of it, or one session its component stumbles over would cut a whole building off. (The
   rule is `untold` in `framework/core/src/data.rs`. Until it was there such a person was taken for
   nobody: with more asked at once than one process can take, people who were signed in were told

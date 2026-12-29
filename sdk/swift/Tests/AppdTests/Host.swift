@@ -34,6 +34,8 @@ import Foundation
     private(set) var given: [Asked] = []
     /// The session that the shell gives to whoever comes with none.
     var hands: String?
+    /// A node that is cut off says it.
+    var alone = false
     /// One that it does not know any more; and how often the node was told that whoever used it has left.
     var over: String?
     private(set) var left = 0
@@ -92,7 +94,7 @@ import Foundation
         let seen = asks.method != "GET" ? .null : (asks.session == nil || asks.session == over) && hands != nil ? view(path, asks.has).with("session", ["token": .string(hands!)]) : view(path, asks.has)
         while held.contains(at) || waits(asks) { do { try await Task.sleep(for: .milliseconds(1)) } catch { given.append(asks); throw error } }
         if at == "found" { let (status, said) = find(asks.method == "GET" ? URLComponents(string: url)!.queryItems!.last { $0.name == "word" }?.value ?? "" : asks.body["word"].text); return reply(status, said, [:], request) }
-        if asks.method == "GET" { return try wrong(blind, request) ?? reply(200, seen, [:], request) }
+        if asks.method == "GET" { return try wrong(blind, request) ?? reply(200, seen, alone ? ["x-appd-offline": "true"] : [:], request) }
 
         let fault = faults.isEmpty ? nil : faults.removeFirst()
         if case .silentOnceDone? = fault { _ = change(asks); throw URLError(.networkConnectionLost) }

@@ -291,7 +291,7 @@ public final class Screen: Identifiable {
             if case .answer(let answer) = heard {
                 app.answered(answer, by: talk)
                 if answer.ok || (answer.status == 404 && !answer.answer["screen"].isNull) {
-                    take(answer.answer, read, by: talk)
+                    take(answer.answer, read, by: talk, alone: answer.alone)
                     // It said that somebody else is here now, and it is read for them.
                     if Task.isCancelled { return }
                     // Only now is it known that this is the screen of what a device showed, on whose strength it is asked.
@@ -320,7 +320,7 @@ public final class Screen: Identifiable {
     /// The screen as it was at one read. False where that says nothing any more: a later one is here, or it rests on
     /// panels that are not. Then it is asked for once more.
     @discardableResult
-    func take(_ view: JSON, _ read: Int, by talk: Talk) -> Bool {
+    func take(_ view: JSON, _ read: Int, by talk: Talk, alone: Bool) -> Bool {
         guard read > last, talk === app.talk else { load(); return false }
         let held = Dictionary(panels.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var next: [Panel] = []
@@ -347,7 +347,7 @@ public final class Screen: Identifiable {
         prune()
         app.again(speaks, on: self)
         answers()
-        app.hear(view, read, by: talk)
+        app.hear(view, read, by: talk, alone: alone)
         // (It said that somebody else is here now: it is read for them.)
         guard talk === app.talk else { return false }
         if next.contains(where: \.failed) { retry() } else { retrying?.cancel(); tries = 0 }

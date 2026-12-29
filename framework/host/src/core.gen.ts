@@ -170,6 +170,11 @@ refused?: string,
  */
 untold?: boolean, 
 /**
+ * With `untold`, at a node that is cut off: nobody there can say, and only the origin could. To ask again in a moment is
+ * of no use then, and to sign in neither.
+ */
+alone?: boolean, 
+/**
  * Set where it is an assistant that asks for them, or a tool of theirs that is used: the addresses
  * of the tools it can be for. It is served what they lead to, and nothing else.
  */

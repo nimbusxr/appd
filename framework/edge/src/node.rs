@@ -900,6 +900,8 @@ impl Node {
     /// `on`: it is asked at another node, which was given the origin's word itself. `unheard`: the origin was just asked with
     /// this, and did not answer. It may know whose session it is, where nobody here does.
     /// An error: it cannot be told right now, which is not that it is nobody. It is what whoever asked is answered.
+    /// Nor is it nobody (`alone`) where this node was never told whose session it is and nobody can sign in here: in a closed scope
+    /// they would be told to, and could not.
     pub(crate) fn signed_in(&self, exec: &Arc<Exec>, scope: &str, headers: &Value, on: Option<&Asker>, unheard: bool) -> Result<Asking, Box<Response>> {
         if exec.identity(scope).is_none() {
             return Ok(data::stated(headers["x-subject"].as_str()));
@@ -912,8 +914,12 @@ impl Node {
         if let Some(grant) = on.and_then(|on| on.grant.clone()).or(granted) {
             return Ok(Asking { subject: grant.subject, closed: grant.closed, ..Asking::default() });
         }
-        let who = exec.resolve(scope, &token).unwrap_or(Asking { subject: None, closed, untold: unheard && !token.is_empty(), ..Asking::default() });
-        if who.untold { Err(Box::new(data::ask_again().into())) } else { Ok(who) }
+        let who = exec.resolve(scope, &token);
+        if who.as_ref().map_or(unheard && !token.is_empty(), |who| who.untold) {
+            return Err(Box::new(data::ask_again().into()));
+        }
+        let alone = closed && !token.is_empty() && !exec.tells(scope);
+        Ok(who.unwrap_or(Asking { closed, untold: alone, alone, ..Asking::default() }))
     }
 
     /// The same, and which of the application's conditions hold for them, asked anew: of
@@ -923,7 +929,7 @@ impl Node {
     /// done for somebody who cannot be told right now (`route`, `held`).
     pub(crate) fn asking_on(&self, exec: &Arc<Exec>, scope: &str, headers: &Value, on: Option<&Asker>, unheard: bool) -> Asking {
         let Ok(who) = self.signed_in(exec, scope, headers, on, unheard) else { return Asking { closed: true, untold: true, ..Asking::default() } };
-        if who.refused.is_some() {
+        if who.refused.is_some() || who.untold {
             return who;
         }
         Asking { holds: self.hold(exec, scope, headers, &who, on, false), ..who }
@@ -1376,7 +1382,7 @@ impl Node {
         let asked = Asked { method: method.to_string(), scope: scope.to_string(), path: path.to_string(), query: query.to_string(), body: body.to_string(), accept: forms.takes.map(str::to_string), content_type: forms.sent.map(str::to_string), follows: forms.told.map(str::to_string) };
         let chosen = match exec.route(&asked, &asking, shows.map(|s| s.shown.presenter()), run.clone()) {
             Ok(chosen) => chosen,
-            Err(response) => return if response.status == 401 { response.with("x-appd-offline", "true") } else { response },
+            Err(response) => return if response.status == 401 || asking.alone { response.with("x-appd-offline", "true") } else { response },
         };
         match (chosen.here, chosen.offline.as_deref()) {
             (_, Some("queue")) if changes && keep => return wait(&chosen.entry),
@@ -2398,6 +2404,9 @@ impl Node {
             return Err(Box::new(Response::error(403, "NOT_FOR_ASSISTANTS", "what somebody did on this device is for the app they use, and for no assistant of theirs")));
         }
         let who = self.signed_in(&exec, scope, session, None, false)?;
+        if who.untold {
+            return Err(Box::new(data::untold(&who).into()));
+        }
         let rows: Vec<Value> = self.db.lock().outbox(None).into_iter().filter(|q| q.scope == scope && replay::theirs(q.subject.as_deref(), &who)).map(|q| {
             let answer = became(&q, exec.secret(&q.scope, &q.method, q.path.split('?').next().unwrap_or("")));
             json!({ "id": q.id, "key": q.key, "madeAt": q.made_at, "method": q.method, "path": q.path, "state": q.state, "status": q.status, "reason": answer["error"]["message"], "answer": answer })
@@ -3108,8 +3117,8 @@ mod tests {
         node
     }
     /// Somebody carries a session of which this node was never told whose it is, and the origin, which it takes to be there, says
-    /// nothing when it is asked. They may well be signed in: they are to ask again, whatever they asked for. Only once it is known
-    /// that nobody can be asked is it signing in that helps, for that can be done here.
+    /// nothing when it is asked. They may well be signed in: they are to ask again, whatever they asked for. Once it is known that
+    /// nobody can be asked, it takes a connection. That they sign in is never said: here they could not.
     #[test]
     fn whose_session_the_origin_did_not_say_just_now_is_not_taken_for_nobodys() {
         let people = json!({ "key": "main/people#1", "entry": "main/people", "scope": "main", "name": "people", "family": "main/people", "arm": "main/people", "seq": 1, "state": "active",
@@ -3129,13 +3138,14 @@ mod tests {
             let after = said.headers.iter().any(|(name, value)| name == "retry-after" && value == "1");
             (said.status, serde_json::from_slice::<Value>(&said.body).unwrap()["error"]["code"].as_str().unwrap_or("").to_string(), after)
         };
-        let (again, nobody) = ((503, "ASK_AGAIN".to_string(), true), (401, "SIGN_IN".to_string(), false));
+        let (again, alone, nobody) = ((503, "ASK_AGAIN".to_string(), true), (503, "OFFLINE".to_string(), false), (401, "SIGN_IN".to_string(), false));
         // Nobody listens there, and the node finds that out by asking.
         for (method, path) in [("GET", "books"), ("POST", "books"), ("POST", "_present")] {
             let node = knows("http://127.0.0.1:9", true);
             assert_eq!(asks(&node, method, path, Some("ada")), again, "{method} {path}");
             assert!(!node.online());
-            assert_eq!(asks(&node, method, path, Some("ada")), nobody, "{method} {path}, cut off");
+            assert_eq!(asks(&node, method, path, Some("ada")), alone, "{method} {path}, cut off");
+            assert_eq!(asks(&node, method, path, None), nobody, "{method} {path}, cut off, with no session");
             assert_eq!(asks(&knows("http://127.0.0.1:9", true), method, path, None), nobody, "{method} {path}, with no session");
         }
         assert_eq!(asks(&knows("http://127.0.0.1:9", true), "POST", "both", Some("ada")), again, "quick taps");

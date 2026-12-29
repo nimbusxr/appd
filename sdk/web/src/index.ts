@@ -61,8 +61,8 @@ export interface View {
   who: number;
 }
 /** An answer to a request. `then`: the screen that was asked for with it. `away`: nobody there can say, now. `pending`: this
- *  device did it by itself, and the origin has yet to agree; its name among those. `session`: who asked. `key`: which change it is. */
-export interface Answered { ok: boolean; status: number; body: any; answer: any; then: any; away: boolean; pending: string | null; session: string; key: string }
+ *  device did it by itself, and the origin has yet to agree; its name among those. `alone`: a device said it that could not reach the origin. `session`: who asked. `key`: which change it is. */
+export interface Answered { ok: boolean; status: number; body: any; answer: any; then: any; away: boolean; alone: boolean; pending: string | null; session: string; key: string }
 /** `on`: the screen it is asked from. `lasts`: sent again after its answer was lost, it is the same change, and not one more. `key`: it
  *  is this change, which was sent before. */
 interface Asks { on?: Screen; then?: boolean; reads?: boolean; lasts?: boolean; quiet?: boolean; over?: AbortSignal; key?: string }
@@ -376,7 +376,7 @@ export class App {
     if (noted) await noted;
     const { r, all } = await this.requests(who, session, this.base + path.replace(/^\//, ""), one, { ...on?.says({ then, reads }), ...(one.key && { "idempotency-key": one.key }) }, { on, quiet, over });
     const both = then && all && "answer" in all, answer = both ? all.answer : all, away = !!r.headers.get("retry-after") || answer?.error?.code === "OFFLINE";
-    const answered = { ok: r.ok, status: r.status, body: all, answer, then: both ? all.then : null, away, pending: r.headers.get("x-appd-pending"), session, key: one.key ?? "" };
+    const answered = { ok: r.ok, status: r.status, body: all, answer, then: both ? all.then : null, away, alone: r.headers.has("x-appd-offline"), pending: r.headers.get("x-appd-pending"), session, key: one.key ?? "" };
     if (lasts) this.told([one], [answered]);
     if (who !== this.view.who) throw new Error("somebody else is here now");
     return answered;
@@ -399,7 +399,7 @@ export class App {
     }
     const answers = all.answers.map(({ status, headers, answer }: any, n: number): Answered => ({
       ok: status >= 200 && status < 300, status, body: answer, answer, then: n === all.answers.length - 1 ? all.then : null,
-      away: answer?.error?.code === "OFFLINE", pending: headers["x-appd-pending"] ?? null, session, key: sends[n]!.key!,
+      away: answer?.error?.code === "OFFLINE", alone: r.headers.has("x-appd-offline"), pending: headers["x-appd-pending"] ?? null, session, key: sends[n]!.key!,
     }));
     this.told(sends, answers);
     return answers;

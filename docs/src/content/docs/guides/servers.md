@@ -315,6 +315,7 @@ docker compose up --wait
 - **Between the servers it is plain HTTP**, on port 7000. Only they and the balancer may reach it. Their clocks have to agree within two seconds.
 - **The two places are near each other**: two buildings or zones of one region, a few milliseconds apart. Every change waits until the bucket has it.
 - **There are two balancers as well**, one in each place, or your provider's. It only has to do what this one does: ask `/ready` on port 7000, and count the connections that stay open apart. A check that asks port 8787 instead has to send `Host`, which some do not by themselves; one on port 7000 needs none.
+- **appd closes a connection that nobody has used for 15 seconds.** A balancer that keeps its own for longer may send a request on one just as it is closed. What only looks is sent again; whoever changes something sees the connection close, with no answer. Apps built with the SDKs ask again by themselves, and it is done once. If other programs change things at your application, let the balancer give up a connection sooner than that. The one above keeps a few until appd closes them; with `pool-max-conn 0` after `default-server` it keeps none, and makes a new one for each request.
 - **On Kubernetes** it is the same image with the same settings. `/ready` is the readiness probe, `/state` a volume that user 10001 may write to, and `terminationGracePeriodSeconds` is 30. `APPD_ADDRESS` is not needed there.
 
 ## A new version of appd

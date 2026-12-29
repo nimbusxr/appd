@@ -591,6 +591,20 @@ class PressTest {
         assertEquals("what was chosen before is not sent in another's name", JsonNull, phone.host.changes.last().body["ink"])
     }
 
+    @Test fun `a device that is cut off, and does not know whose session it is, puts nobody new in their place`() = onMain {
+        val phone = Phone(this, node = true); val (home) = phone.shows()
+        assertTrue(home.action(enter).press(mapOf("pin" to "1234")).await().isDone)
+        until { home.state == Screen.State.Here }
+        val who = phone.app.view.value.who
+        phone.host.over = "ada"; phone.host.hands = "guest"; phone.host.alone = true
+        home.refresh(); home.refresh()
+        assertTrue(phone.host.reads.last().session == "ada" && phone.app.view.value.who == who && phone.host.left == 0)
+        phone.host.alone = false
+        home.refresh()
+        until { phone.host.reads.last().session == "guest" && home.state == Screen.State.Here }
+        assertTrue("the origin says that it is over", phone.app.view.value.who == who + 1 && phone.host.left == 1)
+    }
+
     @Test fun `what this device keeps is not a button's any more once somebody else is here`() {
         for (signs in listOf(true, false)) onMain {
             val phone = Phone(this, node = true); val (home) = phone.shows()

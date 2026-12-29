@@ -115,6 +115,15 @@ test("the application hands out a session while somebody signs in: they are sign
   assert.deepEqual([(await pressed).what, app.session, app.view.notice.said], ["done", "ada", "Hello"]);
 });
 
+test("a device that is cut off, and does not know whose session it is, puts nobody new in their place", async () => {
+  const { app, home } = await ada(), had = app.view.who, handed = { ...desk("For anybody"), session: { token: "visitor" } };
+  void home.load(); await soon(); await asked.at(-1).says(handed, 200, { "x-appd-offline": "true" });
+  assert.deepEqual([app.session, app.view.who, drawn(home)], ["ada", had, "For anybody"]);
+  void home.load(); await soon(); const again = of("/desk").at(-1); assert.equal(again.by, "Bearer ada");
+  await again.says(handed);
+  assert.equal(app.session, "visitor", "the origin says that it is over");
+});
+
 test("nothing of somebody is on the page any more from the moment another is signed in, however long their own takes", async () => {
   const { app, home } = await ada();
   // This device carries the application, and takes its time to forget Ada.

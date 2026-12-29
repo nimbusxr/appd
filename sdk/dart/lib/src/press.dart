@@ -313,7 +313,7 @@ class Presses {
     if (outcome case Done(:final go?) when of.on.isShown) scheduleMicrotask(() => _app.onGo?.call(go));
     return _hears(one, outcome);
   }
-  bool _takes(_Known of, Answered r, int by) { final took = !r.then.isNull && of.on.take(r.then, r.session, by); if (took) _fresh = of.on; return took; }
+  bool _takes(_Known of, Answered r, int by) { final took = !r.then.isNull && of.on.take(r.then, r.session, by, alone: r.alone); if (took) _fresh = of.on; return took; }
 
   /// This screen shows all that had been answered by then.
   void caughtUp(Screen on, int by) { for (final one in _known.values) { if (one.on == on && one.owed.isNotEmpty) { one.owed = one.owed.where((at) => at > by).toList(); _look(one); } } }

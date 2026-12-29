@@ -21,7 +21,7 @@ use crate::node::{token_of, DEVICE_WAITS, Node};
 use crate::runtime::{now_ms, Exec, Response};
 use crate::sign;
 use crate::store::{Offer, Queued, Seen};
-use appd_core::data;
+use appd_core::data::{self, Asking};
 use appd_core::nodes::Enrolled;
 use appd_core::present::{self, Handed, Presentation, Purpose, Shown, Slip, Vouched, Withdrawn};
 use serde_json::{json, Value};
@@ -98,9 +98,9 @@ impl Node {
             unheard = self.grant(scope, session, DEVICE_WAITS).is_err();
             granted = held();
         }
-        // (Whose session it is, the origin was asked just now, and did not say. They may well be signed in.)
-        if granted.is_none() && unheard && !token_of(session).is_empty() {
-            return Err(Box::new(data::ask_again().into()));
+        // (Whose session it is, the origin did not say: it was asked just now, or cannot be. They may well be signed in.)
+        if granted.is_none() && (unheard || !self.online()) && !token_of(session).is_empty() {
+            return Err(Box::new(data::untold(&Asking { untold: true, alone: !unheard, ..Asking::default() }).into()));
         }
         let Some(subject) = granted.as_ref().and_then(|g| g.subject.clone()) else {
             return Err(Box::new(Response::error(401, "SIGN_IN", "sign in first: only someone this device knows can show who they are")));
@@ -248,7 +248,11 @@ impl Node {
             return Err(refuse(Response::error(503, "OFFLINE", "this machine has not been given anything to run yet")));
         };
         // Who someone is, is for whoever signed in here: not for whoever picked the machine up.
-        if self.signed_in(&exec, scope, session, None, false)?.subject.is_none() {
+        let who = self.signed_in(&exec, scope, session, None, false)?;
+        if who.untold {
+            return Err(refuse(data::untold(&who).into()));
+        }
+        if who.subject.is_none() {
             return Err(refuse(Response::error(401, "SIGN_IN", "sign in first")));
         }
         if !self.enrolment().is_some_and(|(_, me)| me.scopes.iter().any(|s| s == scope)) {
@@ -269,6 +273,9 @@ impl Node {
     fn was_shown(&self, scope: &str, session: &Value, id: &str) -> Result<Response, Box<Response>> {
         let exec = self.exec.read().unwrap().clone();
         let who = exec.map(|exec| self.signed_in(&exec, scope, session, None, false)).transpose()?;
+        if let Some(who) = who.as_ref().filter(|who| who.untold) {
+            return Err(Box::new(data::untold(who).into()));
+        }
         if who.is_none_or(|who| who.subject.is_none()) {
             return Err(Box::new(Response::error(401, "SIGN_IN", "sign in first")));
         }
