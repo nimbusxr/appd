@@ -81,8 +81,8 @@ the starters wait for the SDKs they lean on. Each change to them is packed and t
 GitHub: `MAVEN_CENTRAL_TOKEN` (`name:password` of a token of central.sonatype.com), `MAVEN_SIGNING_KEY` and `MAVEN_SIGNING_KEY_PASSWORD`. npm
 and pub.dev trust `publish.yml` in this repository, with that environment, and no token of theirs is anywhere.
 
-**By hand**, which is how it is done until release-please is on: Actions, `release`, "Run workflow" on `main` with the version that
-comes next, `0.1.0`, or a pre-release of it, `0.1.0-rc.1`. It builds everything, installs each download on a machine that built
+**By hand**, which is how `0.1.0` was released, and how a pre-release is: Actions, `release`, "Run workflow" on `main` with the version that
+comes next, such as `0.1.1`, or a pre-release of it, `0.1.1-rc.1`. It builds everything, installs each download on a machine that built
 nothing, and runs an application there and on the image. Only after that is anything public, and nobody is asked once more.
 Leave `main` as it is until then: the tag goes to the commit the run began with. Afterwards write the version
 into `.release-please-manifest.json`, or the next one is refused.

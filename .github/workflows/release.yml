@@ -49,8 +49,8 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-26.04
-    # Releasing reads the release app's key from the release-pr environment (main only). A dry run uses no environment.
-    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APPD_PUBLISH == 'true' && 'release-pr' || '' }}
+    # Releasing reads the release app's key from the release environment (main only). A dry run uses no environment.
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APPD_PUBLISH == 'true' && 'release' || '' }}
     permissions:
       contents: read
       pull-requests: read
