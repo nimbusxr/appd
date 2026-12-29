@@ -221,7 +221,7 @@ jobs:
     if: needs.versions.outputs.which != ''
     runs-on: ubuntu-26.04
     environment: release
-    timeout-minutes: 45
+    timeout-minutes: 120
     permissions:
       contents: read
       id-token: write
@@ -285,16 +285,19 @@ jobs:
             name=$(tar -xzOf "$one" package/package.json | jq -r .name)
             if npm view "$name@$VERSION" version > /dev/null 2>&1; then echo "$name is there"; else npm publish "$one" --access public; fi
           done
-      # pub.dev takes a pass that GitHub gave to this run, as the action of Dart's makers does it.
+      # pub.dev takes a pass that GitHub gave to this run, as the action of Dart's makers does it. It is good for minutes, so each package gets one of its own.
       - name: pub.dev
         run: |
-          PUB_PASS=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://pub.dev" | jq -r .value)
-          echo "::add-mask::$PUB_PASS"; export PUB_PASS
           dart --disable-analytics > /dev/null; dart pub token add https://pub.dev --env-var PUB_PASS
-          # In the order in which they need each other.
+          shows() { curl -fsS "https://pub.dev/api/packages/$1" 2> /dev/null | jq -e --arg it "$VERSION" 'any(.versions[]; .version == $it)' > /dev/null; }
+          # In the order in which they need each other: pub.dev shows one after some minutes, and takes none before that needs it.
           for name in appd appd_blocks appd_phone appd_node appd_camera appd_map appd_scene appd_ui; do
             [[ -d "out/$WHICH/pub/$name" ]] || continue
-            if curl -fsS -o /dev/null "https://pub.dev/api/packages/$name/versions/$VERSION" 2> /dev/null; then echo "$name is there"; else (cd "out/$WHICH/pub/$name" && dart pub publish --force); fi
+            if shows "$name"; then echo "$name is there"; continue; fi
+            PUB_PASS=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://pub.dev" | jq -r .value)
+            echo "::add-mask::$PUB_PASS"; export PUB_PASS
+            (cd "out/$WHICH/pub/$name" && dart pub publish --force)
+            until shows "$name"; do sleep 10; done
           done
       - name: Maven Central publishes it
         id: publishes
@@ -334,15 +337,19 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/sdk/go/v$VERSION" --silent 2> /dev/null \
-            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/sdk/go/v$VERSION" -f sha="$GITHUB_SHA" --silent
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/sdk/go/v$VERSION" -f sha="$GITHUB_SHA" --silent \
+            || { echo "::error::The release app may tag no commit whose workflows are others than those on main now. Whoever may push tags does it, and runs this job again: git push origin $GITHUB_SHA:refs/tags/sdk/go/v$VERSION"; exit 1; }
           # (Whoever asks the proxy first has it fetch the tag.)
           curl -fsS --retry 5 --retry-all-errors "https://proxy.golang.org/github.com/nimbusxr/appd/sdk/go/@v/v$VERSION.info"
-      # npm looks at what it was given before it shows it, which takes minutes. The starters lean on the SDKs, and whoever runs this again would send them twice.
-      - name: npm shows them
+      # npm and Maven Central show what they were given after minutes, or many. The starters lean on the SDKs, and whoever runs this again would send them twice.
+      - name: npm and Maven Central show them
         run: |
           for one in "out/$WHICH/npm"/*.tgz; do
             name=$(tar -xzOf "$one" package/package.json | jq -r .name)
             until npm view "$name@$VERSION" version --prefer-online > /dev/null 2>&1; do sleep 15; done; echo "$name $VERSION"
+          done
+          (cd "out/$WHICH/maven" && find . -name '*.pom') | while read -r one; do
+            until curl -fsS -o /dev/null "https://repo1.maven.org/maven2/${one#./}" 2> /dev/null; do sleep 15; done; basename "$one" .pom
           done
       - name: Maven Central keeps nothing that is not published
         if: failure() && steps.central.outputs.id && steps.publishes.outcome == 'skipped'

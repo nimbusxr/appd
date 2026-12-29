@@ -79,6 +79,8 @@ the starters wait for the SDKs they lean on. Each change to them is packed and t
 [What is published](sdk/publish/README.md) has the names. The environment `release` holds what Maven Central asks for, as it knows no pass from
 GitHub: `MAVEN_CENTRAL_TOKEN` (`name:password` of a token of central.sonatype.com), `MAVEN_SIGNING_KEY` and `MAVEN_SIGNING_KEY_PASSWORD`. npm
 and pub.dev trust `publish.yml` in this repository, with that environment, and no token of theirs is anywhere.
+A package that is new at pub.dev is published there by hand once, and then its page Admin says who may publish it: GitHub Actions, `nimbusxr/appd`, with
+the tag `sdk-v{{version}}` (`starters-v{{version}}` for one of the starters) and the environment `release`. Until it does, a release stops there.
 
 **By hand**, which is how `0.1.0` was released, and how a pre-release is: Actions, `release`, "Run workflow" on `main` with the version that
 comes next, such as `0.1.1`, or a pre-release of it, `0.1.1-rc.1`. It builds everything, installs each download on a machine that built
