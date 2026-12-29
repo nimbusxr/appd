@@ -5,6 +5,9 @@
 //
 // And in acceptance/ is no script that nothing runs any more: what is replaced goes with what replaces it. Nor is there a
 // file of tests anywhere that no task runs: one that falls out of a list is missed by nobody.
+//
+// And each scenario has an application of its own, and a node of its own: they run side by side, and what one releases
+// would be taken away by another that calls its application the same.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
@@ -62,4 +65,23 @@ test("every file of tests is run by something", () => {
   /** Or by the package it lies in, whose tests a workflow runs. */
   const alone = (file) => existsSync(join(ROOT, dirname(file), "package.json")) && JSON.parse(read(join(dirname(file), "package.json"))).scripts?.test?.includes(basename(file)) && read(".github/workflows/release.yml").includes(dirname(file));
   assert.deepEqual(kept("*.test.mjs").filter((file) => !tasks.includes(file) && !(file.startsWith("docs/") && tasks.includes(file.slice(5))) && !alone(file)), []);
+});
+
+/** The applications that a feature releases and the nodes it enrolls, each with the line of the scenario that does. One that is an outline has some for each of its examples. */
+function own(file, text) {
+  const found = [], cells = (line) => line.trim().slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim());
+  for (const scenario of text.split(/^(?=\s*(?:Background|Scenario|Scenario Outline):)/m).slice(1)) {
+    const [steps, ...examples] = scenario.split(/^\s*Examples:.*$/m), at = text.slice(0, text.indexOf(scenario)).split("\n").length + scenario.match(/^\n*/)[0].length;
+    const does = new Set([...steps.matchAll(/ PUT request to \/(?:_admin\/(apps\/[^/\s]+)\/composition|_edge\/(nodes\/[^/\s]+))(?=\s|$)/gm)].map((path) => path[1] ?? path[2]));
+    const rows = examples.flatMap((table) => { const [names, ...all] = table.split("\n").filter((line) => /^\s*\|/.test(line)).map(cells); return all.map((row) => Object.fromEntries(names.map((name, i) => [name, row[i]]))); });
+    for (const row of examples.length ? rows : [{}]) for (const one of does) found.push([one.replace(/<([^>]+)>/g, (all, name) => row[name] ?? all), `${file}:${at}`]);
+  }
+  return found;
+}
+
+test("no two scenarios have the same application, or the same node", () => {
+  const by = new Map();
+  for (const file of kept("acceptance/features").filter((file) => file.endsWith(".feature"))) for (const [one, where] of own(file, read(file))) by.set(one, [...(by.get(one) ?? []), where]);
+  assert.ok(by.size > 500, "the features are where this looks for them");
+  assert.deepEqual([...by].filter(([, all]) => all.length > 1).map(([one, all]) => `${one}: ${all.join(", ")}`), []);
 });

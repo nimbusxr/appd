@@ -119,20 +119,20 @@ Feature: Who is asking, and what is theirs
     And the "Orders" link is shown
 
   Scenario: Someone whose account was left half made can make it after all
-    Given a PUT request to /_admin/apps/who-again/composition
+    Given a PUT request to /_admin/apps/who-half-made/composition
     And a request payload using an application/json compositions/retail.json resource
     And the request payload properties are:
       | scopes.ecommerce.components.accounts.limits.steps | 100 |
-    And a 2nd ordered POST request to /who-again/ecommerce/accounts
+    And a 2nd ordered POST request to /who-half-made/ecommerce/accounts
     And a request payload using an application/json empty content template for 2nd ordered request
     And the request payload properties for 2nd ordered request are:
       | name     | Grace Hopper      |
       | login    | grace@example.com |
       | password | nanoseconds       |
     And the request header authorization is 'Bearer key-bob-92ae4b17' for 2nd ordered request
-    And a 3rd ordered PUT request to /_admin/apps/who-again/composition
+    And a 3rd ordered PUT request to /_admin/apps/who-half-made/composition
     And a request payload using an application/json compositions/retail.json resource for 3rd ordered request
-    And a 4th ordered POST request to /who-again/ecommerce/accounts
+    And a 4th ordered POST request to /who-half-made/ecommerce/accounts
     And a request payload using an application/json empty content template for 4th ordered request
     And the request payload properties for 4th ordered request are:
       | name     | Grace Hopper      |

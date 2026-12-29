@@ -7,7 +7,7 @@ Feature: What is on a screen changes with what somebody chose, and with what its
       | url | ${sys:operator.url} |
 
   Scenario: A card that can be pressed is called by what is written on it now
-    Given a PUT request to /_admin/apps/drawing-card/composition
+    Given a PUT request to /_admin/apps/drawing-sum/composition
     And a request payload using an application/json empty content template
     And the request payload properties are:
       | scopes.main.components.desk.artifact       | shell@1.0.0      |
@@ -15,7 +15,7 @@ Feature: What is on a screen changes with what somebody chose, and with what its
       | scopes.main.components.blackboard.artifact | blackboard@1.0.0 |
     And the request is executed
     And the desk web app with the following properties:
-      | url | ${sys:host.url}/drawing-card/main |
+      | url | ${sys:host.url}/drawing-sum/main |
     And the "/desk/board" page is opened
     And the "Two and two is four" button is shown
     When the "Another one" button is clicked

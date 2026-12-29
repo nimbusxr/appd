@@ -398,46 +398,46 @@ Feature: A person's device goes on working when it cannot reach the origin
     And the response payload property error.code is "OFFLINE" for 6th ordered response on edge
 
   Scenario: A component that is handed nobody has somebody who is signed in told that it takes a connection, not to sign in
-    Given a PUT request to /_admin/apps/off-nobody/composition
+    Given a PUT request to /_admin/apps/off-handed-nobody/composition
     And a request payload using an application/json compositions/retail.json resource
     And the request is executed
-    And a PUT request to /_edge/nodes/off-nobody on edge
+    And a PUT request to /_edge/nodes/off-handed-nobody on edge
     And a request payload using an application/json empty content template for request on edge
     And the request payload properties for request on edge are:
-      | origin | ${sys:host.url} |
-      | app    | off-nobody      |
+      | origin | ${sys:host.url}   |
+      | app    | off-handed-nobody |
     And the request is executed on edge
-    And a 2nd ordered POST request to /@off-nobody/off-nobody/ecommerce/carts/acct_7f3a9c2e41b8d605/items on edge
+    And a 2nd ordered POST request to /@off-handed-nobody/off-handed-nobody/ecommerce/carts/acct_7f3a9c2e41b8d605/items on edge
     And a request payload using an application/json empty content template for 2nd ordered request on edge
     And the request payload property sku is "backpack" for 2nd ordered request on edge
     And the request header authorization is 'Bearer key-ada-5d0c81f3' for 2nd ordered request on edge
     And the 2nd ordered request is executed on edge
-    And a 3rd ordered POST request to /_edge/nodes/off-nobody/sync on edge
+    And a 3rd ordered POST request to /_edge/nodes/off-handed-nobody/sync on edge
     And the 3rd ordered request is executed on edge
-    And a 4th ordered POST request to /_edge/nodes/off-nobody/link on edge
+    And a 4th ordered POST request to /_edge/nodes/off-handed-nobody/link on edge
     And a request payload using an application/json empty content template for 4th ordered request on edge
     And the request payload properties for 4th ordered request on edge are:
       | up | false |
     And the 4th ordered request is executed on edge
-    And a 5th ordered POST request to /_edge/nodes/off-nobody/leave on edge
+    And a 5th ordered POST request to /_edge/nodes/off-handed-nobody/leave on edge
     And the 5th ordered request is executed on edge
-    And a 6th ordered POST request to /@off-nobody/off-nobody/ecommerce/carts/acct_7f3a9c2e41b8d605/items on edge
+    And a 6th ordered POST request to /@off-handed-nobody/off-handed-nobody/ecommerce/carts/acct_7f3a9c2e41b8d605/items on edge
     And a request payload using an application/json empty content template for 6th ordered request on edge
     And the request payload property sku is "bottle" for 6th ordered request on edge
-    And the request header idempotency-key is 'off-nobody-1' for 6th ordered request on edge
+    And the request header idempotency-key is 'off-handed-nobody-1' for 6th ordered request on edge
     And the request header authorization is 'Bearer key-ada-5d0c81f3' for 6th ordered request on edge
-    And a 7th ordered POST request to /@off-nobody/off-nobody/_together on edge
+    And a 7th ordered POST request to /@off-handed-nobody/off-handed-nobody/_together on edge
     And a request payload using an application/json empty content template for 7th ordered request on edge
     And the request payload properties for 7th ordered request on edge are:
       | scope          | ecommerce                          |
       | asks           | [{}]                               |
       | asks[0].method | POST                               |
       | asks[0].path   | /carts/acct_7f3a9c2e41b8d605/items |
-      | asks[0].key    | off-nobody-2                       |
+      | asks[0].key    | off-handed-nobody-2                |
       | asks[0].body   | "{"sku":"tee"}"                    |
     And the request header authorization is 'Bearer key-ada-5d0c81f3' for 7th ordered request on edge
-    And a 8th ordered GET request to /@off-nobody/off-nobody/ecommerce/carts/acct_7f3a9c2e41b8d605 on edge
-    And a 9th ordered GET request to /_edge/nodes/off-nobody on edge
+    And a 8th ordered GET request to /@off-handed-nobody/off-handed-nobody/ecommerce/carts/acct_7f3a9c2e41b8d605 on edge
+    And a 9th ordered GET request to /_edge/nodes/off-handed-nobody on edge
     When the 6th ordered request is executed on edge
     And the 7th ordered request is executed on edge
     And the 8th ordered request is executed on edge
