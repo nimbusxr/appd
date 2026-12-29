@@ -80,7 +80,7 @@ services:
 
   told:
     # An edge server that was started with the authority the origin's certificate is from, which no system knows.
-    command: mise exec -- node ../framework/cli/edge.mjs serve --port 8781 --authority keys/authority.pem
+    command: mise exec -- node ../framework/cli/edge.mjs serve --port 8781 --built --authority keys/authority.pem
     active:
       tags: ["@authority"]
     ready:
@@ -89,7 +89,7 @@ services:
       timeout: 300s
   untold:
     # And one that was not.
-    command: mise exec -- node ../framework/cli/edge.mjs serve --port 8782
+    command: mise exec -- node ../framework/cli/edge.mjs serve --port 8782 --built
     active:
       tags: ["@authority"]
     ready:

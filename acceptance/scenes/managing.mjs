@@ -38,7 +38,6 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { appd } from "../../examples/host.mjs";
 import { workerd } from "../../framework/cli/build.mjs";
 import { ROOT, api, built, managementHeaders, managementOf, managementToken, myKey, newKey, publish, signArtifact, trustDocument } from "../host.mjs";
 
@@ -48,7 +47,6 @@ const KEYS = join(ROOT, ".data", "managing"), file = join(KEYS, `${app}.json`);
 const MADE_OF = { notes: "turns", door: "two-steps", gate: "lookout", copy: "two-steps" };
 /** A component of this application's own, under a name of its own: a test component's code. */
 const crafted = (name, version = "1.0.0") => {
-  appd(["build", `acceptance/test-components/${MADE_OF[name]}`]);
   const { manifest, bytes } = built(MADE_OF[name], "1.0.0");
   return { manifest: { ...manifest, name: `${app}-${name}`, version }, bytes };
 };

@@ -184,6 +184,7 @@ Feature: While Kafka is slow or away, what is known is shown, and it is said wha
     And the response payload properties for 5th ordered response are:
       | messages.length() | 2 |
 
+  @waits
   Scenario: What was seen last is shown while nobody can ask Kafka, with when that was
     Given a PUT request to /_admin/apps/level-seen/composition
     And a request payload using an application/json compositions/level.json resource

@@ -4,12 +4,13 @@
 //
 //   node framework/cli/edge.mjs serve [--port 8790] [--data <dir>] [--nodes <address:port>]
 //                             [--origin <url> --app <name> [--scopes a,b] [--says <what it calls itself>] [--operator <key>] [--peers <url,url>] [--first <url,url>]
-//                              [--allow-plain-http]] [--authority <file.pem>]
+//                              [--allow-plain-http]] [--authority <file.pem>] [--built]
 //
 // It answers what `appd-edge serve` answers, and says where it listens as that does. With --origin and --app it starts
 // the node "default" at once. With --nodes it also listens at that address, for other nodes and for nothing else: what they say
 // to each other (--peers), and what one asks before it asks the origin (--first). Plain HTTP goes no further than this machine;
 // --allow-plain-http lets it. Without --data it keeps what it has in a folder that goes with it.
+// With --built it is what was built last, as it is.
 import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +21,7 @@ import { ROOT, buildServer, workerd } from "./build.mjs";
 const [what, ...args] = process.argv.slice(2);
 if (what !== "serve") { console.error("usage: node framework/cli/edge.mjs serve [--port 8790] [--data <dir>] [--nodes <address:port>] [--origin <url> --app <name> ...]"); process.exit(2); }
 const flag = (name) => { const i = args.indexOf(`--${name}`); return i < 0 ? undefined : args[i + 1]; };
-await buildServer();
+if (!args.includes("--built")) await buildServer();
 const own = flag("data") ? null : mkdtempSync(join(tmpdir(), "appd-edge-")), data = own ?? resolve(flag("data"));
 mkdirSync(join(data, "state"), { recursive: true });
 const told = { ORIGIN: flag("origin"), APP: flag("app"), SCOPES: flag("scopes"), SAYS: flag("says"), OPERATOR: flag("operator"), PEERS: flag("peers"), FIRST: flag("first"), ALLOW_PLAIN_HTTP: args.includes("--allow-plain-http") ? "1" : undefined, AUTHORITY: flag("authority") };

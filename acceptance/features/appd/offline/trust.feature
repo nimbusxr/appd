@@ -30,7 +30,7 @@ Feature: An application runs only what the teams its operator trusts have signed
     And the 2nd ordered response status code is 404
 
   Scenario: What a trusted team signed is installed
-    Given the appd command is run with 'publish examples/omnichannel/components/catalog --key acceptance/keys/fashion.json'
+    Given the appd command is run with 'publish examples/omnichannel/components/catalog --built --key acceptance/keys/fashion.json'
     And the appd command is run with 'trust trust-signed --key acceptance/keys/operator.json --team fashion=acceptance/keys/fashion.json'
     And a PUT request to /_admin/apps/trust-signed/composition
     And a request payload using an application/json empty content template
@@ -50,7 +50,7 @@ Feature: An application runs only what the teams its operator trusts have signed
       | signer        | rg4V2rTR14RtXYYYnE4xZWiPMkcDJR6zNjiBTuHmIN0= |
 
   Scenario: What someone else signed is not installed
-    Given the appd command is run with 'publish acceptance/test-components/slow --key acceptance/keys/stranger.json'
+    Given the appd command is run with 'publish acceptance/test-components/slow --built --key acceptance/keys/stranger.json'
     And the appd command is run with 'trust trust-stranger --key acceptance/keys/operator.json --team fashion=acceptance/keys/fashion.json'
     And a PUT request to /_admin/apps/trust-stranger/composition
     And a request payload using an application/json empty content template
@@ -82,7 +82,7 @@ Feature: An application runs only what the teams its operator trusts have signed
     And the response payload property error.code is "BAD_SIGNATURE"
 
   Scenario: A node that knows its operator checks for itself what it is sent
-    Given the appd command is run with 'publish examples/omnichannel/components/catalog --key acceptance/keys/fashion.json'
+    Given the appd command is run with 'publish examples/omnichannel/components/catalog --built --key acceptance/keys/fashion.json'
     And the appd command is run with 'trust trust-node --key acceptance/keys/operator.json --team fashion=acceptance/keys/fashion.json'
     And a PUT request to /_admin/apps/trust-node/composition
     And a request payload using an application/json empty content template
@@ -122,7 +122,7 @@ Feature: An application runs only what the teams its operator trusts have signed
       | problem       | this node runs only what its operator vouches for, and the application has no trust document |
 
   Scenario: A node that knows another operator does not take this one's word
-    Given the appd command is run with 'publish examples/omnichannel/components/catalog --key acceptance/keys/fashion.json'
+    Given the appd command is run with 'publish examples/omnichannel/components/catalog --built --key acceptance/keys/fashion.json'
     And the appd command is run with 'trust trust-other --key acceptance/keys/operator.json --team fashion=acceptance/keys/fashion.json'
     And a PUT request to /_admin/apps/trust-other/composition
     And a request payload using an application/json empty content template

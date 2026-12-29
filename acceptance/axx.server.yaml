@@ -10,5 +10,5 @@ services:
     # The handhelds of offline/first.feature run `appd-edge` here too, and nothing else in this profile builds it.
     command: >-
       mise exec -- cargo build --release --quiet -p appd-edge
-      && exec mise exec -- node ../framework/cli/edge.mjs serve --port 8790 --authority keys/authority.pem
+      && exec mise exec -- node ../framework/cli/edge.mjs serve --port 8790 --built --authority keys/authority.pem
     shell: true

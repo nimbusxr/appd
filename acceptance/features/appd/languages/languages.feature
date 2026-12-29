@@ -1,3 +1,4 @@
+@compilers
 Feature: A component may be written in any language that compiles to WebAssembly
   The same small component, once in each language: it counts, looks at the clock, rolls a die and
   writes to its log with whatever its language has for that. The host asks it in JSON and is

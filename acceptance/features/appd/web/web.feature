@@ -147,7 +147,7 @@ Feature: Web files
 
   Scenario: Where the operator says which teams are trusted, web files are signed by one of them
     Given the appd command is run with 'trust web-unsigned --key acceptance/keys/operator.json --team fashion=acceptance/keys/fashion.json'
-    And the appd command is run with 'publish framework/defaults/shell --key acceptance/keys/fashion.json'
+    And the appd command is run with 'publish shell --key acceptance/keys/fashion.json'
     And a PUT request to /_admin/apps/web-unsigned/composition
     And a request payload using an application/json empty content template
     And the request payload properties are:

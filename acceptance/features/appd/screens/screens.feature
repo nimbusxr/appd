@@ -441,6 +441,7 @@ Feature: Screens are a contract a shell keeps
     And the "The latest" link is clicked
     Then within 11s the page shows "The lift is out again"
 
+  @waits
   Scenario: An open page hears of a change after a quiet minute
     Given a PUT request to /_admin/apps/screens-quiet/composition
     And a request payload using an application/json empty content template

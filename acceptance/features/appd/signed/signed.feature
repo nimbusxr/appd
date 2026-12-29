@@ -201,7 +201,7 @@ Feature: Somebody agrees to a request on their own device, and another device do
     And the 2nd ordered response status code is 403 on edge
     And the response payload property error.message is "what was shown was already used: it is good for one request" for 2nd ordered response on edge
 
-  @asvs:4.1.5
+  @asvs:4.1.5 @waits
   Scenario: A yes is good for as long as its component said, and no longer
     Given the scene command is run with 'two-devices.mjs signed-old'
     When the helper command is run with 'show http://127.0.0.1:8790/@signed-old-own/signed-old/main http://127.0.0.1:8790/@signed-old-desk/signed-old/main --as ada --to desk --for main/emptied --body locker=ada --agrees "Give the umbrella to whoever reads this" --holds 1s --records main/locker/ada --later 62'

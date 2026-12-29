@@ -10,6 +10,7 @@ Feature: Independent component loading
       | dir     | ..                    |
       | timeout | 3m                    |
 
+  @compilers
   Scenario: A component built after the application started becomes reachable
     Given a PUT request to /_admin/apps/loading/composition
     And a request payload using an application/json ../examples/omnichannel/compositions/online-store.json resource

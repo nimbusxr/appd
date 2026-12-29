@@ -516,6 +516,7 @@ Feature: A person's device goes on working when it cannot reach the origin
       | through.status | 200  |
       | through.passed | true |
 
+  @waits
   Scenario: Someone who did much offline is answered while it is being sent over a slow line
     When the scene command is run with 'line.mjs back back-much --late 900 --changes 11'
     Then the scene command's output has the following properties:

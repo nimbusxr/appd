@@ -137,6 +137,7 @@ Feature: Mission control: how things go for the people a shop is there for, and 
       | numbers['Have it when we promised']       | 50 of 100  |
       | numbers['Clear the dock within the hour'] | 100 of 100 |
 
+  @waits
   Scenario: A distribution center that loses its line is said to be offline, on every screen
     Given the mission command is run with 'center mission-line --idle'
     And the mission command is run with 'machines mission-line'
@@ -147,6 +148,7 @@ Feature: Mission control: how things go for the people a shop is there for, and 
     And the mission command's output has a line matching '"Columbus": "Offline for \d+ minutes?"'
     And the mission command's output has a line matching '"Columbus is offline. Last heard \d+ minutes? ago"'
 
+  @waits
   Scenario: Once its line is back it is in step again
     Given the mission command is run with 'center mission-line-back --idle'
     And the mission command is run with 'machines mission-line-back'

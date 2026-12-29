@@ -103,6 +103,7 @@ Feature: A change happens once
     And the response header idempotency-replayed is missing for 3rd ordered response
     And the response payload property first is 2 for 3rd ordered response
 
+  @waits
   Scenario: Whoever waits long for a change hears what came of it, though a second run of it ended first
     Given a POST request to /_admin/apps/once-long/scopes/main/components
     And a request payload using an application/json empty content template

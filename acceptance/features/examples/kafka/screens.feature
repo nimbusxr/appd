@@ -45,6 +45,7 @@ Feature: Level says on its screens what is missing, what was refused and what wa
     And the page shows "are not here"
     And the page shows "kafka.localhost:19318"
 
+  @waits
   Scenario: When all of Kafka goes away, what was seen last stays on the screen, with from when it is
     Given a PUT request to /_admin/apps/level-screen-away/composition
     And a request payload using an application/json compositions/level.json resource
@@ -220,6 +221,7 @@ Feature: Level says on its screens what is missing, what was refused and what wa
     Then the page shows "Done"
 
   # Topics are looked through by their names, and an answer has what was found in a second and a half: these come first.
+  @compilers
   Scenario: Whoever has a customer on the line reads what became of an order, from the number on its confirmation
     Given the appd command is run with 'publish examples/kafka/extensions/order-story'
     And a PUT request to /_admin/apps/level-screen-story/composition

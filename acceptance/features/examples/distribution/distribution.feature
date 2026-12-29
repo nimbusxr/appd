@@ -18,6 +18,7 @@ Feature: A distribution center
       | dir     | scenes                      |
       | timeout | 3m                          |
 
+  @compilers
   Scenario: A new kind of work arrives while people work, and leaves when the last of it is done
     Given the floor command is run with 'open dc-kinds --goods mug'
     And the appd command is run with 'publish examples/distribution/extensions/sampling'
@@ -40,6 +41,7 @@ Feature: A distribution center
     And the response payload properties for 2nd ordered response are:
       | state | ready |
 
+  @compilers
   Scenario: A carton that was packed wrong is found before it leaves, and is packed again
     Given the floor command is run with 'open dc-wrong --goods mug'
     And the appd command is run with 'publish examples/distribution/extensions/sampling'

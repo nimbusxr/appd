@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-# The acceptance tests (acceptance/): axx runs every scenario that needs no phone and no cloud against one instance of appd, as `axx run` does on
-# anybody's machine. What it takes is built once and handed to several runners, each of which runs its share of the scenarios.
+# The acceptance tests (acceptance/): axx runs every scenario that needs no phone and no cloud, as it does on anybody's machine. What that takes is built once, on
+# several machines side by side, and handed to many others, each of which runs its share (.github/actions/scenarios). acceptance/README.md says
+# how they are shared.
 name: acceptance
 
 on:
@@ -15,10 +16,18 @@ env:
   # Each job says which tools it needs. The others are not fetched because something is run with mise.
   MISE_EXEC_AUTO_INSTALL: "false"
   MISE_TASK_RUN_AUTO_INSTALL: "false"
+  # Where gradle keeps what it made of the components in Kotlin.
+  GRADLE: |
+    examples/*/components/*/build
+    examples/languages/*/build
+    acceptance/test-components/*/build
+    sdk/kotlin/build
+  # What a run on main leaves for the next ones.
+  KEEP: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
-  # What acceptance/axx.yaml has `appd serve` build when it starts: there it is found then.
-  components:
+  # appd with what it carries, the web apps, and the components that are not in Rust.
+  appd:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -27,37 +36,82 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          install_args: "node rust go java gradle zig"
-          cache_save: false
+          install_args: "node go java gradle zig"
+          cache_save: ${{ env.KEEP }}
+      - uses: ./.github/actions/rust
       - id: built
         uses: ./.github/actions/built
         with:
-          for: acceptance
+          for: appd
           ours: true
+          more: ${{ env.GRADLE }}
       - run: npm ci --no-audit --no-fund
-      - run: framework/cli/appd build framework/defaults examples/*/components examples/*/web acceptance/test-components acceptance/test-web
-      # With the dates of the files: whatever builds goes by them.
-      - name: all of it, in one file
-        run: |
-          mkdir -p ~/go/pkg/mod ~/.cache/go-build ~/.gradle/caches
-          tar -C / --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/components.tar.zst" --exclude=target/debug \
-            "${GITHUB_WORKSPACE#/}" "${HOME#/}/.cargo/registry" "${HOME#/}/.cache/go-build" "${HOME#/}/go/pkg/mod" "${HOME#/}/.gradle/caches"
-          ls -lh "$RUNNER_TEMP/components.tar.zst"
+      # As framework/cli/appd builds it, but for the last step: to optimize the program as a whole takes half a minute, and nothing that is tested here.
+      - run: |
+          node framework/cli/build.mjs carried
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --quiet -p appd-cli
+          touch target/release/appd.made
+      # (The one in `languages` is built once more while the scenarios run, with what is kept of it here.)
+      - run: |
+          others=$(for it in examples/*/components/*/ examples/*/extensions/*/ acceptance/test-components/*/; do [ -f "$it/Cargo.toml" ] || echo "$it"; done)
+          framework/cli/appd build framework/defaults examples/*/web acceptance/test-web examples/languages/kotlin $others > /dev/null
+      - run: tar --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/appd.tar.zst" .appd/artifacts dist node_modules target/release/appd target/release/appd.made
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: components
-          path: ${{ runner.temp }}/components.tar.zst
+          name: built-appd
+          path: ${{ runner.temp }}/appd.tar.zst
           compression-level: 0
           retention-days: 1
-      - if: github.ref == 'refs/heads/main' && steps.built.outputs.hit != 'true'
+      - if: env.KEEP == 'true' && steps.built.outputs.hit != 'true'
         uses: ./.github/actions/built
         with:
-          for: acceptance
+          for: appd
+          ours: true
+          more: ${{ env.GRADLE }}
+          mode: save
+
+  # All the other components that scenarios publish, half of them on each of two machines. What builds them is an appd that carries nothing.
+  components:
+    name: components ${{ matrix.part }}/2
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: "node"
+          cache_save: ${{ env.KEEP }}
+      - uses: ./.github/actions/rust
+      - id: built
+        uses: ./.github/actions/built
+        with:
+          for: components-${{ matrix.part }}
+          ours: true
+      - run: |
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --quiet -p appd-cli
+          touch target/release/appd.made
+      - run: ls examples/*/components/*/Cargo.toml examples/*/extensions/*/Cargo.toml acceptance/test-components/*/Cargo.toml | xargs dirname | split -n r/${{ matrix.part }}/2 | xargs framework/cli/appd build > /dev/null
+      - run: tar --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/components-${{ matrix.part }}.tar.zst" .appd/artifacts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: built-components-${{ matrix.part }}
+          path: ${{ runner.temp }}/components-${{ matrix.part }}.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - if: env.KEEP == 'true' && steps.built.outputs.hit != 'true'
+        uses: ./.github/actions/built
+        with:
+          for: components-${{ matrix.part }}
           ours: true
           mode: save
 
-  # The edge host, the shop's photos in three widths, and axx with the packs of this project.
-  around:
+  # The edge host, and the shop's photos in three widths.
+  edge:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -66,16 +120,40 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          install_args: "node rust go java gradle zig"
-          cache_save: false
+          install_args: "node"
+          cache_save: ${{ env.KEEP }}
+      - uses: ./.github/actions/rust
       - id: built
         uses: ./.github/actions/built
         with:
-          for: edge
+          for: edge-host
           ours: true
-      - run: cargo build --release --quiet -p appd-edge
+      # (Not optimized as a whole, which takes over a minute for each change. The one that is released is: release.yml.)
+      - run: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --quiet -p appd-edge
       # (Those that were made before are not made again, and nothing is needed for them.)
       - run: node examples/omnichannel/media.mjs make || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg webp > /dev/null && node examples/omnichannel/media.mjs make; }
+      - run: tar --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/edge.tar.zst" target/release/appd-edge dist/media
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: built-edge
+          path: ${{ runner.temp }}/edge.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - if: env.KEEP == 'true' && steps.built.outputs.hit != 'true'
+        uses: ./.github/actions/built
+        with:
+          for: edge-host
+          ours: true
+          mode: save
+
+  # axx with the packs of this project, and what it says of the features before any of them runs.
+  axx:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - id: axx
         run: |
           version=$(sed -n 's/^axx: //p' acceptance/axx.yaml)
@@ -92,75 +170,60 @@ jobs:
           key: ${{ steps.axx.outputs.key }}
       - run: axx fmt --check && axx validate && axx lint
         working-directory: acceptance
-      - if: github.ref == 'refs/heads/main' && steps.packs.outputs.cache-hit != 'true'
+      - run: tar -C / --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/axx.tar.zst" "${HOME#/}/.cache/axx/builds" "${RUNNER_TOOL_CACHE#/}/axx"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: built-axx
+          path: ${{ runner.temp }}/axx.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - if: env.KEEP == 'true' && steps.packs.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/axx/builds
           key: ${{ steps.axx.outputs.key }}
-      - name: all of it, in one file
-        run: |
-          tar -C / --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/around.tar.zst" \
-            "${GITHUB_WORKSPACE#/}/target/release/appd-edge" "${GITHUB_WORKSPACE#/}/dist/media" "${HOME#/}/.cache/axx/builds" "${RUNNER_TOOL_CACHE#/}/axx"
-          ls -lh "$RUNNER_TEMP/around.tar.zst"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - if: env.KEEP == 'true'
+        uses: ./.github/actions/browser
         with:
-          name: around
-          path: ${{ runner.temp }}/around.tar.zst
-          compression-level: 0
-          retention-days: 1
-      - if: github.ref == 'refs/heads/main' && steps.built.outputs.hit != 'true'
-        uses: ./.github/actions/built
-        with:
-          for: edge
-          ours: true
-          mode: save
+          save: true
 
+  # Every one of these scenarios, each in one of these parts. The part that takes longest decides how long all of this
+  # takes: so what waits for a minute itself begins at once, and what has to be alone waits for no others.
   scenarios:
-    needs: [components, around]
-    name: scenarios (${{ matrix.shard }}/8)
+    needs: [appd, components, edge, axx]
+    name: ${{ matrix.part }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [
+          compilers 1/1,
+          waits 1/2, waits 2/2,
+          alone 1/6, alone 2/6, alone 3/6, alone 4/6, alone 5/6, alone 6/6,
+          others 1/16, others 2/16, others 3/16, others 4/16, others 5/16, others 6/16, others 7/16, others 8/16,
+          others 9/16, others 10/16, others 11/16, others 12/16, others 13/16, others 14/16, others 15/16, others 16/16,
+        ]
+    env:
+      COMPILERS: ${{ startsWith(matrix.part, 'compilers') }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          path: ${{ runner.temp }}
-          merge-multiple: true
-      - name: what was built
-        run: |
-          for it in components around; do tar -C / --use-compress-program='zstd -T0' -xf "$RUNNER_TEMP/$it.tar.zst"; rm "$RUNNER_TEMP/$it.tar.zst"; done
-          find dist/media -type f -exec touch {} +
-          echo "$RUNNER_TOOL_CACHE/axx/bin" >> "$GITHUB_PATH"
-      - uses: ./.github/actions/docker-hub-mirror
-      - name: the images (in the background)
-        run: (docker compose -f acceptance/compose.yaml pull --quiet; docker compose -f acceptance/kafka/compose.yaml pull --quiet --ignore-buildable) > "$RUNNER_TEMP/pull.log" 2>&1 &
-      # On a Mac and on Windows a container reaches what listens on 127.0.0.1 at host.docker.internal. On Linux that is an address of its own.
-      - name: what containers ask of this machine is led to 127.0.0.1
-        run: |
-          sudo sysctl -qw net.ipv4.conf.all.route_localnet=1
-          sudo iptables -t nat -I PREROUTING -d "$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')" -p tcp -j DNAT --to-destination 127.0.0.1
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+          persist-credentials: false
+      # (Only these scenarios build something while they run: a component in another language, one that arrives later.)
+      - if: env.COMPILERS == 'true'
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          install_args: "node rust go java gradle zig"
+          install_args: "node go java gradle zig"
           cache_save: false
-      - name: axx run
-        working-directory: acceptance
-        run: >-
-          axx run --shard ${{ matrix.shard }}/8 --tags "not @cloud and not @ios and not @android and not @flutter and not @react-native"
-          --set "services.edge.command=../target/release/appd-edge serve --port 8790"
-          --format progress --format junit:build/axx/junit.xml --format html:build/axx/report.html
-      # What was said, and what the browsers did and showed.
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - if: env.COMPILERS == 'true'
+        uses: ./.github/actions/rust
+      - if: env.COMPILERS == 'true'
+        uses: ./.github/actions/built
         with:
-          name: scenarios-${{ matrix.shard }}
-          path: |
-            acceptance/build/axx/
-            acceptance/.axx/logs/services.log
-            acceptance/.axx/web/traces/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
+          for: appd
+          ours: true
+          more: ${{ env.GRADLE }}
+      - uses: ./.github/actions/scenarios
+        with:
+          part: ${{ matrix.part }}

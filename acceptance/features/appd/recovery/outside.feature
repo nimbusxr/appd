@@ -270,6 +270,7 @@ Feature: What is done outside is done once, or undone
       | charged  | 5800 |
       | refunded | 4100 |
 
+  @waits
   Scenario: What cannot be undone right away is tried again until it is
     Given a PUT request to /_admin/apps/outside-stuck/composition
     And a request payload using an application/json ../examples/omnichannel/compositions/online-store.json resource

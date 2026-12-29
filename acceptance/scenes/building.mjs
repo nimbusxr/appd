@@ -7,7 +7,7 @@
 //
 // Each machine and each handheld is a program of its own, at an address of its own and with its own
 // storage, as it is in a building: a machine is an edge server (workerd, framework/cli/edge.mjs), a handheld is
-// `appd-edge`. One that breaks is killed.
+// `appd-edge`. One that breaks is killed. Both are what was built last: a run has done that before (axx.yaml).
 //
 //     out      the way out of the building is gone; both handhelds take turns
 //     dark     and one of them walks to where nothing is in reach, takes one there, and comes back
@@ -59,7 +59,8 @@ process.on("exit", () => { started.forEach(kill); rmSync(kept, { recursive: true
 // Whoever stops this in the middle is left with none of them either.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => process.exit(130));
 const program = (node, port = "0") => new Promise((on, off) => {
-  const child = spawn(machines.includes(node) ? join(ROOT, "framework/cli/edge.mjs") : join(ROOT, "target", "release", "appd-edge"), ["serve", "--port", port, "--data", join(kept, node)], { stdio: ["ignore", "ignore", "pipe"], detached: true });
+  const [command, ...more] = machines.includes(node) ? [join(ROOT, "framework/cli/edge.mjs"), "--built"] : [join(ROOT, "target", "release", "appd-edge")];
+  const child = spawn(command, ["serve", "--port", port, "--data", join(kept, node), ...more], { stdio: ["ignore", "ignore", "pipe"], detached: true });
   started.add(child); child.on("exit", () => started.delete(child));
   let said = "";
   child.stderr.on("data", (d) => { said += d; const url = /listening on (\S+)\n/.exec(said)?.[1]; if (url) { programs[node] = { child, url }; on(); } });

@@ -14,6 +14,9 @@ inputs:
   ours:
     description: true for a job that builds much of what is ours. Say it with `save` too
     default: "false"
+  more:
+    description: Further paths to keep, one on each line. Say them with `save` too
+    default: ""
 outputs:
   hit:
     description: true if all of it was there
@@ -37,6 +40,7 @@ runs:
           ~/.gradle/caches
           target
           ${{ inputs.ours == 'true' && 'dist' || '' }}
+          ${{ inputs.more }}
         key: ${{ steps.key.outputs.key }}
         restore-keys: built-${{ inputs.for }}-
     - if: inputs.mode == 'restore' && inputs.ours == 'true'
@@ -68,4 +72,5 @@ runs:
           ~/.gradle/caches
           target
           ${{ inputs.ours == 'true' && 'dist' || '' }}
+          ${{ inputs.more }}
         key: ${{ steps.key.outputs.key }}

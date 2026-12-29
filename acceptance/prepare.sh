@@ -44,7 +44,7 @@ sed -e 's/^\( *\)payments-ui: 1\.0\.0$/\1payments-ui: { artifact: payments-ui@1.
 mise exec -- node demos/codes.mjs > /dev/null
 # A publish request whose signature is not its key's own, for features/appd/offline/trust.feature:
 # the catalog as it is built, with a team's key beside 64 bytes that key never produced.
-(cd .. && framework/cli/appd build examples/omnichannel/components/catalog > /dev/null)
+[ -f ../.appd/artifacts/catalog-1.0.0.wasm ] || (cd .. && framework/cli/appd build examples/omnichannel/components/catalog > /dev/null)
 mise exec -- node --input-type=module -e '
   import fs from "node:fs";
   const built = "../.appd/artifacts/catalog-1.0.0", manifest = JSON.parse(fs.readFileSync(`${built}.json`, "utf8")), wasm = fs.readFileSync(`${built}.wasm`).toString("base64");

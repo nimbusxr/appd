@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+name: browser
+description: >-
+  The browser that axx opens pages in. axx fetches it when the first scenario with a page begins, which takes ten seconds in which that scenario waits: so it is
+  fetched before, by opening a page of nobody's. It wants axx to be there.
+inputs:
+  save:
+    description: true to keep it for others
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - id: axx
+      shell: bash
+      run: |
+        echo "key=browser-$(sed -n 's/^axx: //p' acceptance/axx.yaml)" >> "$GITHUB_OUTPUT"
+    - id: there
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/.cache/axx/web
+        key: ${{ steps.axx.outputs.key }}
+    - if: steps.there.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: acceptance
+      run: |
+        at=$(mktemp -d); echo '<p>Here</p>' > "$at/index.html"
+        python3 -m http.server 8000 --bind 127.0.0.1 --directory "$at" > /dev/null 2>&1 & server=$!
+        printf '%s\n' 'Feature: A browser' '  Scenario: It is there' '    Given the site web app with the following properties:' \
+          '      | url | http://127.0.0.1:8000 |' '    When the "/" page is opened' '    Then the page shows "Here"' > "$at/browser.feature"
+        axx run --no-start --set 'hooks.commands=[]' "$at/browser.feature"
+        kill $server
+    - if: inputs.save == 'true' && steps.there.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/.cache/axx/web
+        key: ${{ steps.axx.outputs.key }}

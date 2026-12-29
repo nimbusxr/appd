@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nimbusxr/axx/main/schemas/v0/axx.schema.json
+# The profile of GitHub's machines (.github/workflows/acceptance.yml): what `appd serve` and cargo build when a run starts was built by other
+# machines before, and is taken as it is. So these need no compiler, but for the scenarios that build something themselves (`@compilers`): those
+# have a machine of their own.
+run:
+  tags: "not @compilers and not @cloud and not @ios and not @android and not @flutter and not @react-native"
+services:
+  appd:
+    command: >-
+      framework/cli/appd serve --fresh --no-publish --data .appd/acceptance --secrets acceptance/keys/secrets.json --authority acceptance/keys/authority.pem,examples/kafka/keys/authority.pem &
+      until curl -fsS -o /dev/null http://127.0.0.1:8787/_ready 2> /dev/null; do sleep 0.1; done;
+      framework/cli/appd publish --built registered-device shell examples/*/components examples/*/web acceptance/test-components acceptance/test-web && wait
+    shell: true
+    ready:
+      log: '"published"'
+  edge:
+    command: ../target/release/appd-edge serve --port 8790
