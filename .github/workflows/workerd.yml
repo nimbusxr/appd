@@ -2,7 +2,9 @@
 # Builds workerd with our change to it (framework/relay/workerd), which the servers' image has in it. That takes an hour and a half, most of
 # them for V8, so it is done when the change or workerd's version changes, and not for each release.
 #
-# Run by hand, it only tries: what it built stays with its run for thirty days.
+# Run by hand, it only tries: what it built stays with its run for thirty days. So a new version is built on a branch first
+# (`gh workflow run workerd.yml --ref <branch>`), and what that built is what acceptance.yml tries, there and then on main, until main has its own.
+# Nothing that was built on a branch is ever published.
 #
 # With `publish` it keeps the program, once it was built, at
 # ghcr.io/nimbusxr/workerd, under a name for what it was made of (`node framework/cli/workerd.mjs named`). A release takes it
@@ -37,7 +39,7 @@ concurrency:
 
 jobs:
   needed:
-    if: github.ref == 'refs/heads/main' && (vars.APPD_PUBLISH == 'true' || github.event_name == 'workflow_dispatch')
+    if: github.event_name == 'workflow_dispatch' && !inputs.publish || github.ref == 'refs/heads/main' && (vars.APPD_PUBLISH == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -129,7 +131,7 @@ jobs:
   publish:
     needs: [needed, build]
     if: >-
-      !cancelled() && needs.needed.outputs.publish == 'true' && needs.needed.outputs.there != 'true'
+      !cancelled() && github.ref == 'refs/heads/main' && needs.needed.outputs.publish == 'true' && needs.needed.outputs.there != 'true'
       && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.needed.outputs.built != ''))
     runs-on: ubuntu-26.04
     environment: release

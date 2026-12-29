@@ -92,7 +92,9 @@ tries it with a server that runs this image.
 
 With `APPD_SIGNS` set to `true`, and Apple's five secrets in an environment `apple`, the downloads for a Mac are signed and shown to
 Apple. Without them the run says so, and Homebrew and the script install them all the same. The image has our workerd in it, which
-`workerd.yml` builds, in an hour and a half, or takes from an earlier run of it that built the same. Run it with `publish` when our change to workerd or its version changed, before the release.
+`workerd.yml` builds, in an hour and a half, or takes from an earlier run of it that built the same. A push to main that changes our change to workerd, or its version, publishes it before the release.
+Before that such a change is tried on a branch: `gh workflow run workerd.yml --ref <branch>` builds it there, and `ci.yml` takes that one for as long as none is
+published. What was built on a branch is never published.
 
 release-please is on where the `APPD_PUBLISH` repository variable is `true`. Every run of `release.yml` that is neither its nor one with a
 version is a dry run, which builds and tries all of it. So is each push to main, where something was changed
