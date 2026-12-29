@@ -62,6 +62,15 @@ four processors, an iPhone with three; the middle one of four or five rounds, in
 If it came last to the end, whoever needs the one that is being compiled would wait for 37.8 and 4.0 seconds in the last of these. Fewer threads in the place of coming last
 helped less: with half of them another large one took 5.0 seconds on Android. The price is paid by what nobody waits for: while the app is busy it is ready on Android after 37 to 40 seconds.
 
+Nobody else waits with them. What a request changes is stored whole or not at all, so it has the node's database to itself while it runs, and
+whatever a component asked for used to be compiled in the middle of that: until it was, the node answered nobody, not even how it was, and
+did not find out that the origin was back. An app that somebody came back to from their browser drew its screen by itself, since it had been without
+a connection, and for as long as that was compiled nothing they pressed went anywhere: 1.5 to 13 seconds in 11 of 60 rounds on GitHub's simulated phones, and never more
+than 1.3 where nothing had to be compiled. So a request that comes to something that is not ready says what that is, is given up as if it had never begun,
+and is run again once it is ready (`Needs` in `framework/edge/src/runtime.rs`). Nothing is held meanwhile. And before anybody waits for that, the
+node asks once more whether the origin is there (ADR 150), which has the answer at once. In a test, whoever compiles something and has the
+database fails.
+
 In a browser and on an edge server the same code has one thread, and what is to be done there for each component is little: 37 took
 a quarter of a second on a Mac. But it was done in one go, and nobody was answered meanwhile. Now it is done at the end of a round, and
 whoever asked something goes on between one component and the next.

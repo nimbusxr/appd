@@ -42,7 +42,7 @@
 //! deal with each other with no network at all: present.rs.
 use crate::first::{counted_by, moving, Asker, First, CHANGES_HANDS, MEANWHILE, SOON};
 use crate::present::{self, Done, Shows};
-use crate::runtime::{now_ms, Exec, Inputs, Response};
+use crate::runtime::{now_ms, Exec, Inputs, Needs, Response};
 use crate::sign::{self, Key};
 use crate::store::{at_once, Counts, Db, Grant, Queued, Shared, Unsent, CARRIED_BYTES, TRIES};
 use crate::times::{Measuring, Served};
@@ -1101,9 +1101,11 @@ impl Node {
     pub(crate) fn answer_after(&self, incoming: &Incoming, on: Option<&Asker>, unheard: bool) -> Response {
         let (since, online) = (self.looked.load(Ordering::SeqCst), self.online());
         let answer = self.answer_now(incoming, on, unheard);
-        // Somebody wants something done that cannot be done here, and the origin was taken for unreachable before they came. (Whoever only looks
-        // is not kept waiting: a screen is asked for again as soon as the origin is back. Nor is another node, which has others to ask.)
-        let refused = answer.status == 503 && !looks(&incoming.method) && answer.headers.iter().any(|(name, _)| name == OFFLINE);
+        // Somebody wants something done that cannot be done here, and the origin was taken for unreachable before they came. (Whoever only
+        // looks is not kept waiting for that: a screen is asked for again as soon as the origin is back. If it was found out meanwhile, they go
+        // by it. Nor is another node, which has others to ask.)
+        let asked = || !looks(&incoming.method) || self.looked.load(Ordering::SeqCst) > since;
+        let refused = answer.status == 503 && asked() && answer.headers.iter().any(|(name, _)| name == OFFLINE);
         let mut answer = if refused && !online && !unheard && on.is_none() && self.is_there_again(since) { self.answer_now(incoming, on, unheard) } else { answer };
         if on.is_none() && self.is_a_server() {
             answer.headers.retain(|(name, _)| name != OFFLINE);
@@ -1111,7 +1113,7 @@ impl Node {
         answer
     }
     fn answer_now(&self, incoming: &Incoming, on: Option<&Asker>, unheard: bool) -> Response {
-        let began = Instant::now();
+        let (began, since) = (Instant::now(), self.looked.load(Ordering::SeqCst));
         // What the origin would not take in, it is not told of afterwards either.
         let may = carries(&incoming.path);
         if incoming.body.len() > may.most {
@@ -1217,12 +1219,25 @@ impl Node {
         };
         let mut served: Served = None;
         let mut run = |shows: &mut Option<Shows>| -> Result<Response, Response> {
-            let _one = self.one();
-            // Asked again now that nothing else runs here: what was shown is good for one request.
-            if shows.is_some() {
-                *shows = shown()?;
+            loop {
+                let one = self.one();
+                // Asked again now that nothing else runs here: what was shown is good for one request.
+                if shows.is_some() {
+                    *shows = shown()?;
+                }
+                let done = self.here_now(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &String::from_utf8_lossy(&incoming.body), true, None, shows.as_ref(), named.as_deref().map(|id| (id, theirs.as_deref())), promised.as_ref(), on, unheard.get(), &mut served);
+                drop(one);
+                let needs = match done {
+                    Ok(said) => return Ok(said),
+                    Err(needs) => needs,
+                };
+                // To make that ready may take seconds. The origin says it at once, if it is there after all (`answer_after` asks it).
+                if !online && !unheard.get() && on.is_none() && self.is_there_again(since) {
+                    served = None;
+                    return Ok(Response::error(503, "OFFLINE", "the origin is there, and is asked instead").with(OFFLINE, "true"));
+                }
+                needs.made_ready();
             }
-            Ok(self.here(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &String::from_utf8_lossy(&incoming.body), true, None, shows.as_ref(), named.as_deref().map(|id| (id, theirs.as_deref())), promised.clone(), on, unheard.get(), &mut served))
         };
         let passed = |response: &Response| changes && response.status >= 400 && response.status != 401 && named.as_ref().is_some_and(|id| self.db.lock().was_passed(id));
         // The origin is back, and has not been told yet of everything this node did without it:
@@ -1470,12 +1485,23 @@ impl Node {
     /// key it was sent with. `unheard`: as for `signed_in`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn here(&self, method: &str, scope: &str, path: &str, query: &str, session: &Value, forms: Forms, body: &str, keep: bool, given: Option<Inputs>, shows: Option<&Shows>, named: Option<(&str, Option<&str>)>, promised: Option<Promised>, on: Option<&Asker>, unheard: bool, served: &mut Served) -> Response {
+        loop {
+            match self.here_now(method, scope, path, query, session, forms, body, keep, given.as_ref(), shows, named, promised.as_ref(), on, unheard, served) {
+                Ok(said) => return said,
+                Err(needs) => needs.made_ready(),
+            }
+        }
+    }
+    /// The same, unless it needs a component that is not ready to run yet. Then nothing was done, and it is asked again once that is ready:
+    /// whoever has the turn here gives it back until then.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn here_now(&self, method: &str, scope: &str, path: &str, query: &str, session: &Value, forms: Forms, body: &str, keep: bool, given: Option<&Inputs>, shows: Option<&Shows>, named: Option<(&str, Option<&str>)>, promised: Option<&Promised>, on: Option<&Asker>, unheard: bool, served: &mut Served) -> Result<Response, Needs> {
         let offline = |message: String| Response::error(503, "OFFLINE", message).with("x-appd-offline", "true");
         if let Some(refused) = self.shut() {
-            return refused;
+            return Ok(refused);
         }
         let Some(exec) = self.exec.read().unwrap().clone() else {
-            return offline("this node cannot reach the origin, and has not yet been given anything to run".into());
+            return Ok(offline("this node cannot reach the origin, and has not yet been given anything to run".into()));
         };
         exec.begin();
         let asking = self.asking_on(&exec, scope, session, on, unheard);
@@ -1505,13 +1531,16 @@ impl Node {
         let asked = Asked { method: method.to_string(), scope: scope.to_string(), path: path.to_string(), query: query.to_string(), body: body.to_string(), accept: forms.takes.map(str::to_string), content_type: forms.sent.map(str::to_string), follows: forms.told.map(str::to_string) };
         let chosen = match exec.route(&asked, &asking, shows.map(|s| s.shown.presenter()), run.clone()) {
             Ok(chosen) => chosen,
-            Err(response) => return if response.status == 401 || asking.untold && asking.alone { response.with("x-appd-offline", "true") } else { response },
+            Err(response) => return Ok(if response.status == 401 || asking.untold && asking.alone { response.with("x-appd-offline", "true") } else { response }),
         };
         match (chosen.here, chosen.offline.as_deref()) {
-            (_, Some("queue")) if changes && keep => return wait(&format!("This is kept on this device and will be sent when it is back online. {} decides then.", chosen.entry)),
-            (false, _) => return offline(format!("{} does not run on this node, and the origin cannot be reached", chosen.entry)),
-            (true, Some("never")) => return offline(format!("{} does not answer {method} {path} without the origin", chosen.entry)),
+            (_, Some("queue")) if changes && keep => return Ok(wait(&format!("This is kept on this device and will be sent when it is back online. {} decides then.", chosen.entry))),
+            (false, _) => return Ok(offline(format!("{} does not run on this node, and the origin cannot be reached", chosen.entry))),
+            (true, Some("never")) => return Ok(offline(format!("{} does not answer {method} {path} without the origin", chosen.entry))),
             _ => {}
+        }
+        if let Some(needs) = exec.needs(&chosen) {
+            return Err(needs);
         }
         *served = chosen.address.clone().map(|address| (Counted { by: chosen.entry.clone(), version: chosen.version.clone(), arms: chosen.arms.clone() }, address));
         // What they showed of their own is here for as long as it takes.
@@ -1529,9 +1558,11 @@ impl Node {
             let db = self.db.lock();
             let all = match db.whole() {
                 Ok(all) => all,
-                Err(e) => return offline(format!("nothing can be stored here: {e}")),
+                Err(e) => return Ok(offline(format!("nothing can be stored here: {e}"))),
             };
-            let (mut response, mut wrote, made) = exec.serve(&chosen, changes, given, promised, &has);
+            // (Nothing is waited for from here on: whoever has the database keeps everybody else from it, the node's own round as well. What
+            // is written until `commit` is given up where this returns before.)
+            let (mut response, mut wrote, made) = exec.serve(&chosen, changes, given.cloned(), promised.cloned(), &has)?;
             // (What it did for nobody before it refused them is taken back with it: they are somebody.)
             if let Some(unplaced) = data::unplaced(&asking, response.status) {
                 response = unplaced.into();
@@ -1569,7 +1600,7 @@ impl Node {
                 q.touched = Some(touched);
                 q.counted = exec.counted();
                 if let Err(e) = db.enqueue(&q) {
-                    return offline(format!("this could not be kept here: {e}"));
+                    return Ok(offline(format!("this could not be kept here: {e}")));
                 }
                 db.say(&q.id, response.status, &String::from_utf8_lossy(&response.body));
                 db.passed(&q.id);
@@ -1593,18 +1624,18 @@ impl Node {
             match kept {
                 Ok(true) => {}
                 Ok(false) => wrote.clear(),
-                Err(e) => return offline(format!("what this changed could not be stored here: {e}")),
+                Err(e) => return Ok(offline(format!("what this changed could not be stored here: {e}"))),
             }
             (response, wrote, refused)
         };
         // (It was done, so a no is none, whatever its component says now that it was.)
         if refused {
-            return wait(DONE_THERE);
+            return Ok(wait(DONE_THERE));
         }
         if !wrote.is_empty() && keep {
             self.tell();
         }
-        if self.config.on_its_own() { response } else { response.with("x-appd-offline", "true") }
+        Ok(if self.config.on_its_own() { response } else { response.with("x-appd-offline", "true") })
     }
 
     // ------------------------------------------------------------------ catching up
@@ -2071,6 +2102,16 @@ impl Node {
             self.redo(waiting.into_iter().filter(|q| q.mode == "with").collect());
         }
         one
+    }
+    /// Do this with the turn, which is given back while something is made ready for it.
+    pub(crate) fn in_turn(&self, mut does: impl FnMut() -> Result<Response, Needs>) -> Response {
+        loop {
+            let done = { let _one = self.one(); does() };
+            match done {
+                Ok(said) => return said,
+                Err(needs) => needs.made_ready(),
+            }
+        }
     }
     /// Do these again on the copies that are here now, one after the other as they were done: what this node did, and what another did
     /// for whoever uses it, where these lack it.
@@ -2573,8 +2614,7 @@ impl Node {
             if self.online() || last.is_none_or(|last| last >= slot) {
                 continue;
             }
-            let _one = self.one();
-            let said = self.here("POST", &due.scope, &due.path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None);
+            let said = self.in_turn(|| self.here_now("POST", &due.scope, &due.path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None));
             // (One that is not embedded here says it cannot be done without the origin.)
             if said.status >= 500 && said.status != 503 {
                 crate::os::say(&format!("[{}{}] {} {}", due.scope, due.path, said.status, said.text()));
@@ -2588,7 +2628,7 @@ impl Node {
     fn follow(&self) {
         let began = Instant::now();
         while began.elapsed() < FOLLOWS && (self.config.on_its_own() || (self.config.enrolled() && self.shut().is_none() && !self.online())) {
-            let (_one, exec) = (self.one(), self.exec.read().unwrap().clone());
+            let (one, exec) = (self.one(), self.exec.read().unwrap().clone());
             let (Some(name), Some(exec)) = (self.db.lock().due(self.time()), exec) else { return };
             let (scope, kind, id) = after::parts(&name);
             let run = Some(after::run(&exec.published, scope, kind, id, 0)).filter(|_| exec.follows(&name));
@@ -2597,7 +2637,14 @@ impl Node {
                 self.db.lock().owe(&name, None);
                 continue;
             };
-            let said = self.here("POST", scope, &path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None);
+            let said = match self.here_now("POST", scope, &path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None) {
+                Ok(said) => said,
+                Err(needs) => {
+                    drop(one);
+                    needs.made_ready();
+                    continue;
+                }
+            };
             self.failed(Some(&name), &said);
             if said.status >= 400 && said.status != 503 {
                 crate::os::say(&format!("[{name}] what is run after it was changed: {} {}", said.status, said.text()));
@@ -3205,6 +3252,89 @@ mod tests {
         }
         held["rooms"].begins.recv_timeout(SOON).expect("the rest comes one after the other");
         held["rooms"].goes_on.send(()).unwrap();
+    }
+
+    /// A component that asks the one which offers "news", and then says what it always says.
+    fn asking() -> Vec<u8> {
+        let (asks, says) = (json!({ "op": "call", "capability": "news", "method": "fetch", "args": [{}] }).to_string(), json!({ "ok": { "status": 201, "body": "a page" } }).to_string());
+        let text = |it: &str| it.replace('"', "\\22");
+        wat::parse_str(format!(
+            r#"(module (import "appd" "call" (func $call (param i32 i32) (result i32))) (import "appd" "output" (func $output (param i32 i32))) (memory (export "memory") 1) (data (i32.const 0) "{}") (data (i32.const 1024) "{}")
+                (func (export "appd_handle") (drop (call $call (i32.const 0) (i32.const {}))) (call $output (i32.const 1024) (i32.const {}))))"#,
+            text(&asks), text(&says), asks.len(), says.len(),
+        )).unwrap()
+    }
+    /// A node of this origin on which "page" asks "news", and nothing is compiled yet.
+    fn pages(origin: &str, news: &[u8]) -> Arc<Node> {
+        let (node, mut episodes, mut routes) = (node(origin, None), json!({}), Vec::new());
+        for (name, code) in [("page", asking()), ("news", news.to_vec()), ("keys", answering(0))] {
+            let (manifest, entry) = (manifest(name), format!("main/{name}"));
+            let digest = sign::digest(&manifest, &code);
+            node.db.lock().put_artifact(&digest, &manifest, &code);
+            let view = if name == "page" { json!({ "news": { "episode": "news", "entrypoint": "Serves" } }) } else { json!({}) };
+            episodes[name] = json!({ "key": name, "entry": entry, "scope": "main", "name": name, "family": entry, "arm": entry, "seq": 1, "state": "active", "artifact": { "name": name, "version": "1.0.0", "digest": digest }, "config": {}, "view": view, "provides": {}, "entities": {}, "embed": true });
+            routes.extend(["GET", "POST"].map(|method| json!({ "method": method, "path": format!("/{name}"), "episode": name, "entrypoint": "Serves", "phase": "service", "open": true })));
+        }
+        let snapshot = serde_json::from_value(json!({ "episodes": episodes, "routes": { "main": routes }, "tables": {}, "splits": {} })).unwrap();
+        let exec = Exec::new("app", None, Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap();
+        *node.exec.write().unwrap() = Some(Arc::new(exec));
+        node
+    }
+    /// Ask this beside everything else, and hear the status of the answer.
+    fn beside(node: &Arc<Node>, method: &str, name: &str) -> std::sync::mpsc::Receiver<u16> {
+        let (node, (tells, told)) = (node.clone(), std::sync::mpsc::channel());
+        let asked = Incoming { method: method.into(), path: format!("/app/main/{name}"), query: String::new(), headers: Vec::new(), body: b"{}".to_vec() };
+        std::thread::spawn(move || tells.send(node.handle(&asked).status));
+        told
+    }
+
+    /// A device that is slow, and cut off, draws a page itself, and what that page asks has yet to be compiled there. Whoever wants the page
+    /// waits for that. Nobody else does: not who looks at something else or changes it, and not the node, which would not find out
+    /// meanwhile that the origin is back.
+    #[test]
+    fn while_a_component_is_compiled_that_another_one_asks_everybody_else_is_answered() {
+        const SOON: Duration = Duration::from_secs(20);
+        for method in ["GET", "POST"] {
+            let news = saying(method, 0);
+            let held = machine::held(&sign::digest(&manifest("news"), &news));
+            let node = pages("http://127.0.0.1:9", &news);
+            node.force(false, false);
+            let page = beside(&node, method, "page");
+            held.begins.recv_timeout(SOON).expect("what the page asks is compiled when it is asked");
+            let (it, (tells, told)) = (node.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || {
+                it.tick();
+                tells.send(it.status()["link"].clone())
+            });
+            assert_eq!(told.recv_timeout(SOON), Ok(json!("down")), "{method}: the node waits for what somebody else has compiled");
+            for other in ["GET", "POST"] {
+                assert_eq!(beside(&node, other, "keys").recv_timeout(SOON), Ok(201), "{method}: whoever wants something else ({other}) waits for it as well");
+            }
+            assert!(page.try_recv().is_err());
+            held.goes_on.send(()).unwrap();
+            assert_eq!(page.recv_timeout(SOON), Ok(201), "{method}");
+        }
+    }
+    /// The origin was taken to be out of reach, and is there: whoever would wait here until something is compiled is answered by it.
+    #[test]
+    fn nobody_waits_for_a_compiler_where_the_origin_turns_out_to_be_there() {
+        const SOON: Duration = Duration::from_secs(20);
+        for (method, name) in [("GET", "page"), ("POST", "page"), ("GET", "news")] {
+            let news = saying(&format!("{method} {name}"), 0);
+            let held = machine::held(&sign::digest(&manifest("news"), &news));
+            let (at, (out, _)) = hands();
+            *out.lock().unwrap() = json!({ "answers": "the origin" });
+            let node = pages(&at, &news);
+            node.reachable.store(false, Ordering::SeqCst);
+            assert_eq!(beside(&node, method, name).recv_timeout(SOON), Ok(200), "{method} {name}");
+            assert!(node.online() && held.begins.try_recv().is_err());
+            // Whoever looks at what is ready is answered here at once, and nobody is asked.
+            node.force(false, false);
+            assert_eq!(beside(&node, "GET", "keys").recv_timeout(SOON), Ok(201));
+            node.force(true, false);
+            node.reachable.store(false, Ordering::SeqCst);
+            assert_eq!(beside(&node, "GET", "keys").recv_timeout(SOON), Ok(201));
+        }
     }
 
     /// An app is closed while the second of its components is still being compiled. The first is there when it is opened again.

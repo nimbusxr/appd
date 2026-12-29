@@ -642,8 +642,7 @@ impl Node {
         // the origin's to look at.
         if replay::held(&opened, &asking).is_none() && made.presented.is_empty() {
             let given = opened.inputs.clone().and_then(|inputs| serde_json::from_value(inputs).ok());
-            let _one = self.one();
-            let said = self.here(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &body, true, given, None, Some((&id, None)), None, Some(&asker), false, &mut None);
+            let said = self.in_turn(|| self.here_now(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &body, true, given.as_ref(), None, Some((&id, None)), None, Some(&asker), false, &mut None));
             self.failed(after.as_deref(), &said);
         }
         {

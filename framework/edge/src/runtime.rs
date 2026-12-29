@@ -36,7 +36,7 @@ use appd_engine::calculus::{installed_under, named};
 use appd_engine::{Copying, EpisodeView, Share, Snapshot};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -54,6 +54,8 @@ struct Frame {
     entity: Option<String>,
     /// Somebody only looks: what is said may be said again. Since when they do (remembered.rs).
     looks: Option<u64>,
+    /// What it asks that is not ready to run is noted here, and not waited for: whoever has it run has the database (`Exec::serve`).
+    needs: Option<Arc<Mutex<BTreeSet<Code>>>>,
     depth: u32,
 }
 
@@ -132,7 +134,23 @@ impl Call {
             Ok(Told::Value(value)) => format!("{{\"ok\":{value}}}"),
             Ok(Told::Text(text)) => format!("{{\"ok\":{text}}}"),
             Err(message) => refusals::told(&message).to_string(),
-        }, never)
+        }, never || self.frame.needs.as_ref().is_some_and(|needs| !needs.lock().unwrap().is_empty()))
+    }
+}
+
+/// The code of a component, by its digest, and what it may take.
+type Code = (String, Share);
+/// What a request needs and is not ready to run yet. On a slow device that takes seconds: whoever has the database gives it back first,
+/// and begins anew once this is ready.
+pub struct Needs {
+    exec: Arc<Exec>,
+    code: BTreeSet<Code>,
+}
+impl Needs {
+    pub fn made_ready(self) {
+        for code in &self.code {
+            self.exec.ready(code, false);
+        }
     }
 }
 
@@ -158,7 +176,7 @@ pub struct Exec {
     pub generation: u64,
     /// The composition this node runs, as the core reads it.
     pub published: Published,
-    parts: BTreeMap<(String, Share), Part>,
+    parts: BTreeMap<Code, Part>,
     /// Where what was compiled is kept for the next start, if this node keeps it.
     kept: Option<Arc<machine::Kept>>,
     /// Which one since this node's start this is: said where code is kept.
@@ -332,7 +350,7 @@ impl Exec {
     pub fn new(app: &str, scopes: Option<Vec<String>>, held: Held, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool) -> Result<Exec, String> {
         let published = Published { snapshot, generation, grace: BTreeMap::new() };
         let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), number: kept.as_ref().map_or(0, |kept| kept.next()), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
-        let wanted: BTreeMap<(String, Share), String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
+        let wanted: BTreeMap<Code, String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
         for ((digest, may), name) in wanted {
             let Some(manifest) = exec.db.lock().manifest(&digest) else { continue };
             let warm = serde_json::from_str::<Value>(&manifest).ok().and_then(|m| m["warm"].as_array().cloned()).unwrap_or_default();
@@ -345,10 +363,12 @@ impl Exec {
 
     /// A component's code, ready to run: whoever asks first waits for it, and whoever asks meanwhile waits with them. `ahead`: nobody
     /// asked for it yet.
-    fn ready(&self, which: &(String, Share), ahead: bool) -> Option<&machine::Ready> {
+    fn ready(&self, which: &Code, ahead: bool) -> Option<&machine::Ready> {
         let part = self.parts.get(which)?;
         if part.ready.get().is_none() {
-            // (Read before anybody waits: who waits here may be the one that has the database.)
+            // Nobody waits here who has the database: everybody else would wait with them (`Needs`).
+            #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+            assert!(!self.db.is_owned_by_current_thread(), "{} is made ready by whoever has the database", part.name);
             let wasm = self.db.lock().artifact(&which.0);
             // (It hears of each who asks: of whoever needs what is compiled ahead just now, too.)
             let made = wasm.ok_or_else(|| "its code is gone".to_string()).and_then(|wasm| machine::prepared(self.scopes.is_some(), &which.0, &wasm, which.1, self.kept.as_deref(), ahead));
@@ -404,9 +424,15 @@ impl Exec {
     pub fn resident(&self, ep: &EpisodeView) -> bool {
         self.placed(ep) && self.parts.get(&(ep.artifact.digest.clone(), ep.limits)).is_some_and(|part| !matches!(part.ready.get(), Some(Err(_))))
     }
-    /// And does it run, now that it is asked for something?
-    fn runs(&self, ep: &EpisodeView) -> bool {
-        self.placed(ep) && self.ready(&(ep.artifact.digest.clone(), ep.limits), false).is_some()
+    /// What has yet to be made ready before this route can be run here.
+    pub fn needs(self: &Arc<Self>, chosen: &Chosen) -> Option<Needs> {
+        let ep = self.snapshot().episodes.get(&chosen.episode)?;
+        self.lacks(ep).map(|code| Needs { exec: self.clone(), code: [code].into() })
+    }
+    /// It is here, and not ready to run.
+    fn lacks(&self, ep: &EpisodeView) -> Option<Code> {
+        let code = (ep.artifact.digest.clone(), ep.limits);
+        (self.placed(ep) && self.parts.get(&code).is_some_and(|part| part.ready.get().is_none())).then_some(code)
     }
     /// Where code is kept: of how many components it is ready, of how many of these an earlier start had kept it, and of how many the next one finds it kept.
     pub fn code(&self) -> Option<Value> {
@@ -461,7 +487,7 @@ impl Exec {
     /// Ask the scope's identity component who a session is. None: it is not here, or cannot say without the origin.
     pub fn resolve(self: &Arc<Self>, scope: &str, token: &str) -> Option<Asking> {
         let (ep, entrypoint) = self.identity(scope).filter(|(ep, _)| self.resident(ep))?;
-        let frame = Frame { who: self.who(None), episode: ep.key.clone(), entity: None, looks: Some(self.remembered.now()), depth: 0 };
+        let frame = Frame { who: self.who(None), episode: ep.key.clone(), entity: None, looks: Some(self.remembered.now()), needs: None, depth: 0 };
         match self.invoke(ep, json!({ "kind": "call", "entrypoint": entrypoint, "method": "resolve", "args": [token] }), frame) {
             Ok(said) => Some(data::asking_of(&said)),
             Err(message) if message.starts_with("[503] offline") => None,
@@ -473,7 +499,7 @@ impl Exec {
     /// cannot say without the origin.
     pub fn holds(self: &Arc<Self>, ask: &Ask, about: Value, subject: Option<String>, holds: Vec<String>) -> Option<bool> {
         let ep = self.snapshot().episodes.get(&ask.episode).filter(|ep| self.resident(ep))?;
-        let frame = Frame { who: Who { holds, ..self.who(subject) }, episode: ep.key.clone(), entity: None, looks: Some(self.remembered.now()), depth: 0 };
+        let frame = Frame { who: Who { holds, ..self.who(subject) }, episode: ep.key.clone(), entity: None, looks: Some(self.remembered.now()), needs: None, depth: 0 };
         match self.invoke(ep, json!({ "kind": "call", "entrypoint": ask.entrypoint, "method": "holds", "args": [about] }), frame) {
             Ok(said) => Some(said == json!(true)),
             Err(message) if message.starts_with("[503] offline") => None,
@@ -512,7 +538,7 @@ impl Exec {
             Routed::File { digest, name } => Err(self.file(&digest, &name, None).unwrap_or_else(not_kept)),
             Routed::Invoke { episode, entrypoint, args, who, served, counted, address, offline } => {
                 let ep = self.snapshot().episodes.get(&episode);
-                Ok(Chosen { entry: ep.map(|ep| ep.entry.clone()).unwrap_or_default(), here: ep.is_some_and(|ep| self.runs(ep)), episode, entrypoint, args, who, served, arms: counted.arms, version: counted.version, address, offline })
+                Ok(Chosen { entry: ep.map(|ep| ep.entry.clone()).unwrap_or_default(), here: ep.is_some_and(|ep| self.resident(ep)), episode, entrypoint, args, who, served, arms: counted.arms, version: counted.version, address, offline })
             }
         }
     }
@@ -545,7 +571,8 @@ impl Exec {
 
     /// Run a route of a component embedded here, as the origin would. Returns the answer, the
     /// entities it wrote, and the clock readings and ids it was given. `has`: the records that have it in them already.
-    pub fn serve(self: &Arc<Self>, chosen: &Chosen, changes: bool, given: Option<Inputs>, promised: Option<Promised>, has: &BTreeMap<String, String>) -> (Response, Vec<String>, Inputs) {
+    /// Or what it needs first: then nothing of this counts. Whoever calls this has the database, and nobody else has it until this is over.
+    pub fn serve(self: &Arc<Self>, chosen: &Chosen, changes: bool, given: Option<Inputs>, promised: Option<Promised>, has: &BTreeMap<String, String>) -> Result<(Response, Vec<String>, Inputs), Needs> {
         // (What is run again is given what it was given before, in the order in which it asks.)
         let looks = (!changes && given.is_none() && promised.is_none()).then(|| self.remembered.whose(&chosen.who.subject));
         self.wrote.lock().unwrap().clear();
@@ -557,21 +584,26 @@ impl Exec {
         *self.given.lock().unwrap() = given;
         *self.promised.lock().unwrap() = promised;
         *self.has.lock().unwrap() = Has { by: has.values().next().cloned(), records: has.keys().map(|name| (name.clone(), false)).collect() };
-        let frame = Frame { who: chosen.who.clone(), episode: chosen.episode.clone(), entity: None, looks, depth: 0 };
+        let needs = Arc::new(Mutex::new(BTreeSet::new()));
+        let frame = Frame { who: chosen.who.clone(), episode: chosen.episode.clone(), entity: None, looks, needs: Some(needs.clone()), depth: 0 };
         let asked = json!({ "kind": "call", "entrypoint": chosen.entrypoint, "method": "fetch", "args": chosen.args });
         let answer = match self.snapshot().episodes.get(&chosen.episode).ok_or_else(|| format!("revoked: {} is no longer part of the composition", chosen.episode)).and_then(|ep| self.invoke(ep, asked, frame)) {
             Ok(out) => data::answer(&out, &chosen.served, changes, &self.me),
             Err(message) => data::refusal(&message, &chosen.served),
         };
-        self.answered.store(true, Ordering::SeqCst);
         let undo = std::mem::take(&mut *self.undo.lock().unwrap());
-        if answer.status >= 400 {
+        if answer.status >= 400 && needs.lock().unwrap().is_empty() {
             for (frame, asked) in undo.into_iter().rev() {
                 if let Some(Err(message)) = self.snapshot().episodes.get(&frame.episode).map(|ep| self.invoke(ep, asked, frame.clone())) {
                     os::say(&format!("[{}] could not be undone here: {}", frame.episode, refusals::words(&message)));
                 }
             }
         }
+        let code = std::mem::take(&mut *needs.lock().unwrap());
+        if !code.is_empty() {
+            return Err(Needs { exec: self.clone(), code });
+        }
+        self.answered.store(true, Ordering::SeqCst);
         let (wrote, has) = (std::mem::take(&mut *self.wrote.lock().unwrap()), std::mem::take(&mut *self.has.lock().unwrap()));
         for (name, written) in self.touched.lock().unwrap().iter_mut() {
             *written |= wrote.contains(name) || has.records.get(name) == Some(&true);
@@ -580,7 +612,7 @@ impl Exec {
         if !made.merged.is_empty() && (has.by.is_some() || self.there.lock().unwrap().is_empty()) {
             made.counted = has.by.or_else(|| Some(self.me.clone()));
         }
-        (answer.into(), wrote, made)
+        Ok((answer.into(), wrote, made))
     }
     /// In how many seconds what was just run asked to be run again.
     pub fn again(&self) -> Option<u32> {
@@ -614,6 +646,10 @@ impl Exec {
     fn said(self: &Arc<Self>, ep: &EpisodeView, request: &Value, frame: Frame) -> Result<Text, String> {
         if frame.depth > DEPTH {
             return Err("components called each other too deeply".into());
+        }
+        if let Some((needs, code)) = frame.needs.as_ref().zip(self.lacks(ep)) {
+            needs.lock().unwrap().insert(code);
+            return Err(format!("[503] offline: {} is not ready to run yet", ep.entry));
         }
         let Some(module) = self.ready(&(ep.artifact.digest.clone(), ep.limits), false).filter(|_| self.placed(ep)) else {
             return Err(format!("[503] offline: {} does not run on this node", ep.entry));
@@ -713,7 +749,7 @@ impl Exec {
             "register" | "install" => return Err(format!("\"{op}\" is available only during activation, and a node activates nothing")),
             _ => {}
         }
-        let next = |episode: &EpisodeView, who: Who| Frame { who, episode: episode.key.clone(), entity: None, looks: frame.looks, depth: frame.depth + 1 };
+        let next = |episode: &EpisodeView, who: Who| Frame { who, episode: episode.key.clone(), entity: None, looks: frame.looks, needs: frame.needs.clone(), depth: frame.depth + 1 };
         let episode = |key: &str| self.snapshot().episodes.get(key).ok_or_else(|| format!("revoked: {key} is no longer part of the composition"));
         match context::step(&self.published, &self.app, &frame.episode, Some(&frame.who), request, 0)? {
             Step::Value { value: is } => value(is),
