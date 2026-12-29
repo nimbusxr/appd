@@ -7,5 +7,9 @@ RUN mkdir /tmp/made /tmp/plugin && cd /tmp/made \
  && cp -r /tmp/src/META-INF . && python3 -m zipfile -c /tmp/plugin/appd-events.jar appd META-INF \
  && cp /kafka/connect/debezium-connector-postgres/debezium-*.jar /tmp/plugin && rm /tmp/plugin/debezium-connector-postgres-*.jar
 
+# What came of it, a few files: whoever has them already hands them in (`--build-context plugin=<folder>`), and nothing of the above is fetched.
+FROM scratch AS plugin
+COPY --from=made /tmp/plugin /
+
 FROM apache/kafka:4.4.0
-COPY --from=made /tmp/plugin /plugins/appd-events
+COPY --from=plugin / /plugins/appd-events

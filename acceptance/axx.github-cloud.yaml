@@ -11,3 +11,8 @@ services:
       COMPOSE_PROFILES: ""
   edge:
     command: ../target/release/appd-edge serve --port 8790
+  kafka:
+    command: >-
+      docker build --quiet --build-context plugin=../.data/connector --tag appd-kafka-connect ../examples/kafka/connector
+      && docker compose -f kafka/compose.yaml up
+    shell: true

@@ -165,6 +165,19 @@ jobs:
           ours: true
       - uses: ./.github/actions/docker-hub-mirror
       - run: npm ci --no-audit --no-fund
+      # The connector for Kafka Connect is built once for each change to it: what builds it is an image of a gigabyte.
+      - id: connector
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .data/connector
+          key: connector-${{ hashFiles('examples/kafka/connector/**') }}
+      - if: steps.connector.outputs.cache-hit != 'true'
+        run: docker build --quiet --target plugin --output .data/connector examples/kafka/connector
+      - if: env.KEEP == 'true' && steps.connector.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .data/connector
+          key: connector-${{ hashFiles('examples/kafka/connector/**') }}
       # The programs are built in a container, which keeps what it needs in this volume.
       - run: |
           mkdir -p .data target/servers
@@ -175,7 +188,7 @@ jobs:
           node framework/cli/image.mjs programs
           sudo chown -R "$(id -u)" target/servers
           wait
-      - run: tar --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/servers.tar.zst" .data/image .data/lines.tar .data/workerd
+      - run: tar --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/servers.tar.zst" .data/connector .data/image .data/lines.tar .data/workerd
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: built-servers
