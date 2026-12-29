@@ -3,6 +3,13 @@
 `<AppdScreens at="https://…" />` is a whole app for one [appd](https://appd.nimbusxr.us) application, for iPhone and Android, and the only line such an app
 needs: the way back, the ways along the bottom, a line for what became of a press, and the screens, drawn from building blocks.
 
+```sh
+npm install @nimbusxr/appd-react-native-ui @nimbusxr/appd-react-native react-native-svg react-native-gesture-handler \
+  react-native-screens react-native-safe-area-context @react-native-menu/menu @react-native-community/datetimepicker
+```
+
+All of these are named, because React Native builds in only what the app's own `package.json` names. This was made with React Native 0.89.
+
 ```tsx
 import { AppRegistry } from "react-native";
 import { AppdScreens } from "@nimbusxr/appd-react-native-ui";
