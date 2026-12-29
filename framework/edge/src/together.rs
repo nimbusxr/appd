@@ -124,8 +124,8 @@ fn millis(time: Duration) -> u64 {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use crate::node::Config;
-    use std::io::{BufRead, BufReader, Read, Write};
+    use crate::node::{question, Config};
+    use std::io::Write;
     use std::sync::{Arc, Mutex};
 
     type Heard = Arc<Mutex<Vec<(String, Value)>>>;
@@ -136,11 +136,7 @@ mod tests {
         let all = heard.clone();
         std::thread::spawn(move || {
             for mut to in listener.incoming().flatten() {
-                let (mut from, mut head) = (BufReader::new(to.try_clone().unwrap()), String::new());
-                while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap_or(0) > 0 {}
-                let length = head.to_ascii_lowercase().lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok()).unwrap_or(0);
-                let mut body = vec![0; length];
-                let _ = from.read_exact(&mut body);
+                let (head, body) = question(&to);
                 let (path, body) = (head.split(' ').nth(1).unwrap_or_default().to_string(), serde_json::from_slice(&body).unwrap_or(Value::Null));
                 let answer = says(&path, &body);
                 all.lock().unwrap().push((path, body));

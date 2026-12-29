@@ -2684,6 +2684,8 @@ fn several<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> Result<R, String> +
 }
 
 #[cfg(test)]
+pub(crate) use tests::question;
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
@@ -2704,6 +2706,16 @@ mod tests {
     fn became(node: &Node, id: &str) -> (String, u32) {
         node.db.lock().request(id).map(|q| (q.state, q.attempts)).unwrap()
     }
+    /// What is asked on this line, to its end: its head, and its body. (Whoever hangs up on somebody who is still speaking takes the answer
+    /// with them that was given already.)
+    pub(crate) fn question(to: &std::net::TcpStream) -> (String, Vec<u8>) {
+        let (mut from, mut head) = (BufReader::new(to), String::new());
+        while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap_or(0) > 0 {}
+        let length = head.to_ascii_lowercase().lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok()).unwrap_or(0);
+        let mut body = vec![0; length];
+        let _ = from.read_exact(&mut body);
+        (head, body)
+    }
     /// Whoever takes what is meant for the origin, and answers each request (its first line) with a status, headers and
     /// a body.
     fn answers(says: impl Fn(&str) -> (u16, &'static str, &'static str) + Send + 'static) -> String {
@@ -2711,10 +2723,7 @@ mod tests {
         let at = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             for mut to in listener.incoming().flatten() {
-                let (mut from, mut head) = (BufReader::new(to.try_clone().unwrap()), String::new());
-                while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap_or(0) > 0 {}
-                let length = head.to_ascii_lowercase().lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok()).unwrap_or(0);
-                let _ = from.read_exact(&mut vec![0; length]);
+                let head = question(&to).0;
                 let (status, headers, body) = says(head.lines().next().unwrap_or_default());
                 let _ = write!(to, "HTTP/1.1 {status} So\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
             }
@@ -3066,11 +3075,7 @@ mod tests {
         let (out, asked) = hands.clone();
         std::thread::spawn(move || {
             for mut to in listener.incoming().flatten() {
-                let (mut from, mut head) = (BufReader::new(to.try_clone().unwrap()), String::new());
-                while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap_or(0) > 0 {}
-                let length = head.to_ascii_lowercase().lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok()).unwrap_or(0);
-                let mut body = vec![0; length];
-                let _ = from.read_exact(&mut body);
+                let (head, body) = question(&to);
                 asked.lock().unwrap().push((head.lines().next().unwrap_or_default().to_string(), serde_json::from_slice(&body).unwrap_or(Value::Null)));
                 // (A text, and no more of it than half: the line broke off.)
                 let said = out.lock().unwrap().clone();
@@ -3341,10 +3346,7 @@ mod tests {
             for mut to in listener.incoming().flatten() {
                 let (heard, held) = (heard.clone(), held.clone());
                 std::thread::spawn(move || {
-                    let (mut from, mut head) = (BufReader::new(to.try_clone().unwrap()), String::new());
-                    while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap_or(0) > 0 {}
-                    let length = head.to_ascii_lowercase().lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok()).unwrap_or(0);
-                    let _ = from.read_exact(&mut vec![0; length]);
+                    let head = question(&to).0;
                     let path = head.split(' ').nth(1).unwrap_or_default().to_string();
                     heard.lock().unwrap().push(path.clone());
                     if path.contains(lost) && held.lock().unwrap().is_empty() {
@@ -3378,8 +3380,7 @@ mod tests {
             for mut to in listener.incoming().flatten() {
                 let (wants, asked) = (wants.clone(), asked.clone());
                 std::thread::spawn(move || {
-                    let (mut from, mut head) = (BufReader::new(to.try_clone().unwrap()), String::new());
-                    while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap_or(0) > 0 {}
+                    let head = question(&to).0;
                     let what = head.split(' ').nth(1).unwrap_or_default().split("/_edge/").nth(1).unwrap_or_default().to_string();
                     let (mut status, mut body) = (200, r#"{"current":true}"#);
                     if wants.contains(&what) {
@@ -3406,8 +3407,8 @@ mod tests {
         for scope in ["main", "loans"] {
             node.db.lock().note_session(scope, &json!({ "authorization": "Bearer ada" }), 1);
         }
-        let _ = node.sync();
-        assert_eq!(*came.0.lock().unwrap(), all);
+        let said = node.sync();
+        assert_eq!(*came.0.lock().unwrap(), all, "{said:?}");
     }
     /// Somebody carries a session of which this node was never told whose it is, and the origin, which it takes to be there, says
     /// nothing when it is asked. They may well be signed in: they are to ask again, whatever they asked for. Once it is known that
@@ -3504,9 +3505,8 @@ mod tests {
         let at = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             for (n, mut to) in listener.incoming().flatten().enumerate() {
-                let (mut from, mut head) = (BufReader::new(to.try_clone().unwrap()), String::new());
-                while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap_or(0) > 0 {}
-                let _ = write!(to, "HTTP/1.1 200 So\r\nx-appd: 1\r\ncontent-length: 5\r\n\r\n");
+                question(&to);
+                let _ = write!(to, "HTTP/1.1 200 So\r\nx-appd: 1\r\ncontent-length: 5\r\nconnection: close\r\n\r\n");
                 // Longer than silence may last in all; the second stops in the middle.
                 for part in 0..5 {
                     if n == 1 && part == 2 {
