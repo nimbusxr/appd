@@ -48,6 +48,20 @@ of its own, one component at a time in the whole program, and the system is told
 waits for the rest of it, and it does not come last any more meanwhile. (Linux allows that only where the program may
 be made less nice again.)
 
+What that does while a component written in Go (4.5 MB) arrives and is compiled ahead, on the simulated phones of GitHub's machines (Android with
+four processors, an iPhone with three; the middle one of four or five rounds, in seconds):
+
+| what somebody waits for | Android, before | now | iPhone, before | now |
+|---|---|---|---|---|
+| a small component | 3.4 | 0.3 | 3.7 | 0.7 |
+| a small one, and the app is busy with something else | 7.0 | 0.4 | 3.5 | 0.7 |
+| another large one | 6.6 | 4.0 | 6.2 | 3.6 |
+| the one that is being compiled | 7.3 | 3.6 | 5.3 | 2.2 |
+| the same, and the app is busy | 15.3 | 7.4 | 5.5 | 2.0 |
+
+If it came last to the end, whoever needs the one that is being compiled would wait for 37.8 and 4.0 seconds in the last of these. Fewer threads in the place of coming last
+helped less: with half of them another large one took 5.0 seconds on Android. The price is paid by what nobody waits for: while the app is busy it is ready on Android after 37 to 40 seconds.
+
 In a browser and on an edge server the same code has one thread, and what is to be done there for each component is little: 37 took
 a quarter of a second on a Mac. But it was done in one go, and nobody was answered meanwhile. Now it is done at the end of a round, and
 whoever asked something goes on between one component and the next.
