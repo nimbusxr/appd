@@ -24,6 +24,7 @@ import { away, words } from "./again.ts";
 import { says } from "./logs.ts";
 import { allRuns, allWatches, clockOf, componentOf, registry } from "./runtime.ts";
 import type { Env, Published } from "./runtime.ts";
+import type { Registry } from "./registry.ts";
 import { Promises, SHORTEST_MS } from "./promised.ts";
 
 const ALARM_MS = 1500;
@@ -53,6 +54,14 @@ type EntryInput = string | { artifact: string; config?: unknown; audience?: unkn
  *  meant to keep someone out. */
 const SAID = ["artifact", "config", "audience", "variants", "when", "embed", "limits", "web"];
 const names = (said: unknown): said is string[] => Array.isArray(said) && said.length > 0 && said.every((name) => typeof name === "string" && name !== "");
+const REFERENCE = /^([^@]+)@(\d+\.\d+\.\d+)$/;
+/** All that an entry names as "name@1.0.0". */
+const namedBy = (input: EntryInput | null | undefined): unknown[] =>
+  typeof input === "string" ? [input] : [input?.artifact, input?.web, ...Object.values(input?.variants ?? {}).map((variant) => variant?.artifact)];
+type Named = ReturnType<Registry["named"]>;
+type Artifact = NonNullable<Named["found"][number]>;
+/** What a reference names. It throws a refusal where that is nothing this application may run. */
+type Finds = (ref: unknown) => Artifact;
 interface Fault { on: string; entry?: string; after?: number }
 /** A line of the journal: something the engine did, or something this supervisor did around it. */
 interface Entry { type: string; fiber?: string | null; entry?: string | null; episode?: number | null; detail?: unknown }
@@ -215,10 +224,10 @@ export class Supervisor extends DurableObject<Env> {
     return this.change(app, "apply", async () => {
       const said = doc?.follows as Follows | null | undefined;
       if (said && !(typeof said === "object" && Object.entries(said).every(([of, n]) => (of === "each" || of === "all") && Number.isInteger(n) && n > 0 && n < 2 ** 32))) throw new Refusal("BAD_LIMITS", 'how many answers that go on may be open is "follows": { "each": <for each who asks>, "all": <in all> }, or one of the two');
-      const scopes: Record<string, ScopeSpec> = {};
+      const scopes: Record<string, ScopeSpec> = {}, named = await this.named(Object.values(doc?.scopes ?? {}).flatMap((s) => Object.values(s.components ?? {})));
       for (const [scope, s] of Object.entries(doc?.scopes ?? {})) {
         const components: Record<string, EntrySpec> = {};
-        for (const [name, input] of Object.entries(s.components ?? {})) components[name] = await this.resolve(input);
+        for (const [name, input] of Object.entries(s.components ?? {})) components[name] = this.specOf(input, named);
         scopes[scope] = { components, ...(s.extends ? { extends: s.extends } : {}), ...(s.abstract ? { abstract: true } : {}), ...(s.imports ? { imports: s.imports } : {}) };
       }
       return this.engine({ op: "setDesired", desired: { scopes, ...(said && { follows: said }) }, force, stop });
@@ -254,7 +263,7 @@ export class Supervisor extends DurableObject<Env> {
 
   /** Run a variant of a component beside it, for an audience; or change the one of that name. */
   variant(app: string, scope: string, name: string, variant: string, input: VariantInput, force: boolean, team?: string, stop: string[] = []) {
-    return this.change(app, "variant", async () => { const spec = await this.resolveVariant(variant, input); return this.edited(team, scope, name, () => this.engine({ op: "setVariant", scope, name, variant, spec, force, stop })); });
+    return this.change(app, "variant", async () => { const spec = this.variantOf(variant, input, await this.named([{ artifact: input?.artifact }])); return this.edited(team, scope, name, () => this.engine({ op: "setVariant", scope, name, variant, spec, force, stop })); });
   }
 
   /** Take a variant away: everyone is back on the component itself. */
@@ -349,23 +358,28 @@ export class Supervisor extends DurableObject<Env> {
     if (this.app !== app) { this.app = app; (this.ctx.storage as any).kv.put("app", app); }
   }
 
-  /** Find what "name@1.0.0" names, if this application may run it. */
-  private async named(ref: unknown) {
-    const m = /^([^@]+)@(\d+\.\d+\.\d+)$/.exec(String(ref ?? ""));
-    if (!m) throw new Refusal("BAD_REFERENCE", `"${ref}" is not an artifact reference like name@1.0.0`);
-    const found = await registry(this.env).describe(m[1], m[2]);
-    if (!found) throw new Refusal("NO_ARTIFACT", `artifact ${ref} has not been published`);
-    // Where the application says which teams it trusts, only what one of them signed is run.
-    const trust = await registry(this.env).trusted(this.app);
-    if (trust && !(found.signer && trust.includes(found.signer))) {
-      throw new Refusal("UNTRUSTED", `artifact ${ref} is ${found.signer ? "signed by a key this application does not trust" : "not signed"}; "${this.app}" runs only what a team it trusts has signed`);
-    }
-    return found;
+  /** What each "name@1.0.0" that these entries say names, if this application may run it. All of it is one question: there is one registry for
+   *  all applications, and whoever asked it about one after the other stood in line there for each. */
+  private async named(entries: (EntryInput | null | undefined)[]): Promise<Finds> {
+    const refs = [...new Set(entries.flatMap(namedBy).map(String).filter((ref) => REFERENCE.test(ref)))];
+    const { found, trusted } = refs.length ? await registry(this.env).named(this.app, refs) as Named : { found: [], trusted: null };
+    const all = new Map(refs.map((ref, i) => [ref, found[i]]));
+    return (ref) => {
+      if (!REFERENCE.test(String(ref ?? ""))) throw new Refusal("BAD_REFERENCE", `"${ref}" is not an artifact reference like name@1.0.0`);
+      const it = all.get(String(ref));
+      if (!it) throw new Refusal("NO_ARTIFACT", `artifact ${ref} has not been published`);
+      // Where the application says which teams it trusts, only what one of them signed is run.
+      if (trusted && !(it.signer && trusted.includes(it.signer))) {
+        throw new Refusal("UNTRUSTED", `artifact ${ref} is ${it.signer ? "signed by a key this application does not trust" : "not signed"}; "${this.app}" runs only what a team it trusts has signed`);
+      }
+      return it;
+    };
   }
 
   /** Turn "name@1.0.0" into what the engine needs to know about that artifact. */
-  private async resolve(input: EntryInput): Promise<EntrySpec> {
-    const ref = typeof input === "string" ? input : input?.artifact, found = await this.named(ref);
+  private async resolve(input: EntryInput): Promise<EntrySpec> { return this.specOf(input, await this.named([input])); }
+  private specOf(input: EntryInput, named: Finds): EntrySpec {
+    const ref = typeof input === "string" ? input : input?.artifact, found = named(ref);
     if ((found.manifest as any).files) throw new Refusal("NOT_A_COMPONENT", `${ref} is web files, and runs nothing: a component whose addresses they are for names them, "web": "${ref}"`);
     // The manifest is as its author wrote it; the engine fills in whatever it leaves out.
     const spec: EntrySpec = { artifact: found.artifact, manifest: found.manifest as Manifest, config: typeof input === "string" ? null : (input.config ?? null) as JsonValue };
@@ -390,17 +404,17 @@ export class Supervisor extends DurableObject<Env> {
       spec.limits = said as EntrySpec["limits"];
     }
     if (input.web !== undefined && input.web !== null) {
-      const web = await this.named(input.web);
+      const web = named(input.web);
       if (!(web.manifest as any).files) throw new Refusal("BAD_WEB", `"web" names files a browser is given, and ${input.web} is a component`);
       spec.web = web.artifact;
     }
-    for (const [name, variant] of Object.entries(input.variants ?? {})) (spec.variants ??= {})[name] = await this.resolveVariant(name, variant);
+    for (const [name, variant] of Object.entries(input.variants ?? {})) (spec.variants ??= {})[name] = this.variantOf(name, variant, named);
     return spec;
   }
 
-  private async resolveVariant(name: string, input: VariantInput): Promise<VariantSpec> {
+  private variantOf(name: string, input: VariantInput, named: Finds): VariantSpec {
     if (input?.audience === undefined || input.audience === null) throw new Refusal("BAD_AUDIENCE", `variant "${name}" needs an audience: who gets it instead of the component itself`);
-    const { artifact, manifest, config } = await this.resolve({ artifact: input.artifact, config: input.config });
+    const { artifact, manifest, config } = this.specOf({ artifact: input.artifact, config: input.config }, named);
     return { artifact, manifest, config, audience: audience(input.audience) };
   }
 

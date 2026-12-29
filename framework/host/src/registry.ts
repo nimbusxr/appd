@@ -97,6 +97,11 @@ export class Registry extends DurableObject<Env> {
     return row ? { artifact: { name, version, digest: row.digest as string }, manifest: JSON.parse(row.manifest as string), signer: (row.signer as string | null) ?? null, everywhere: this.isEverywhere(row.digest as string) } : null;
   }
 
+  /** What each of these ("name@1.0.0") is, or null, and the keys of the teams this application trusts: in one question, for a composition names many. */
+  named(app: string, refs: string[]) {
+    return { found: refs.map((ref) => { const at = ref.lastIndexOf("@"); return this.describe(ref.slice(0, at), ref.slice(at + 1)); }), trusted: this.trusted(app) };
+  }
+
   /** The manifest of a web app (ADR 84), as text. Null: this is the digest of none. Anybody may put one into an address. */
   web(digest: string): string | null {
     const row = this.ctx.storage.sql.exec("SELECT manifest FROM released WHERE digest = ?", digest).toArray()[0];
