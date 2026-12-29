@@ -110,7 +110,8 @@ class _PageState extends State<_Page> with WidgetsBindingObserver {
     if (view.who != _who) { _who = view.who; _last = null; }
     if (view.notice != _notice) {
       _notice = view.notice; _gone?.cancel();
-      if (_notice != null) { _gone = Timer(Duration(seconds: _notice!.what == Told.done ? 4 : 6), () => setState(() => _notice = null)); }
+      // (That it takes a moment longer is so until it is answered.)
+      if (_notice != null && _notice!.what != Told.waiting) { _gone = Timer(Duration(seconds: _notice!.what == Told.done ? 4 : 6), () => setState(() => _notice = null)); }
     }
     if (mounted) setState(() {});
   }

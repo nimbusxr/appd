@@ -259,7 +259,8 @@ function Toast() {
       const said = hushed.has(notice) ? "" : notice.said || (look.words as any)[notice.what] || "", bad = ["refused", "unreachable", "unread", "denied", "unasked"].includes(notice.what);
       if (!said) return quiet();
       say({ said, bad, on: true });
-      timer = setTimeout(quiet, bad ? 5000 : 2600);
+      // (That it takes a moment longer is so until it is answered.)
+      if (notice.what !== "waiting") timer = setTimeout(quiet, bad ? 5000 : 2600);
     });
     return () => clearTimeout(timer);
   }, [notice]);

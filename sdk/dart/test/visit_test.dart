@@ -47,6 +47,19 @@ void main() {
     await device.all.single.answers({'loan': 'l-7'});
     expect([(await pressed).isDone, goes], [true, ['loan/l-7']]);
   });
+  test('whoever is outside waits for nothing here: three seconds count until they leave, and anew once they are back', () { final clock = Clock(); return clock.under(() async {
+    final answer = Completer<String?>(); final (app, home, device, went) = await led(() => answer.future);
+    final pressed = button(home, 2).press(); await soon(); await clock.passes(3100); expect(waits(app), true, reason: 'nobody says where to yet');
+    await device.all.single.answers({'address': 'https://pay.example/c/7'}); expect([went.length, waits(app)], [1, false]);
+    await clock.passes(60000); expect(waits(app), false);
+    answer.complete('library:/back?paid=yes'); await soon(); await clock.passes(2900); expect([device.all.length, waits(app)], [2, false]);
+    await clock.passes(200); expect(waits(app), true);
+    await device.all.last.answers({'paid': true}, page()); expect([(await pressed).isDone, app.view.notice?.what], [true, Told.done]);
+  }); });
+  test('whoever left at once is not told to wait for that', () { final clock = Clock(); return clock.under(() async {
+    final (app, home, _, went) = await led(() => Completer<String?>().future);
+    unawaited(button(home).press({'as': 'Ada'})); await soon(); await clock.passes(4000); expect([went.length, waits(app)], [1, false]);
+  }); });
   test('only the answer has the address: one press asks for it, takes them there and is sent once more', () async {
     final (app, home, device, went) = await led(); final pressed = button(home, 2).press(); await soon();
     expect([device.all.single.body, device.all.single.headers.containsKey('x-then')], [{'loan': 'l-7', 'came': {'at': 'library:/back'}}, false]);

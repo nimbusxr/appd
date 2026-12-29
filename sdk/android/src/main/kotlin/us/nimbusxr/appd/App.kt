@@ -88,8 +88,8 @@ data class Link(
 /** Something to tell the person. `said` is the application's own wording, when it gave one. */
 class Notice(val what: What, val said: String) {
     /**
-     * `Waiting`: it takes longer than a moment, because whoever has to do it is not there yet. The last four: not the
-     * address of a screen; this device has no lock; whoever holds it is not its owner; this app has no way to ask for the
+     * `Waiting`: something was pressed three seconds ago, and has no answer yet. It goes with the answer: show it until then,
+     * however long that is. The last four: not the address of a screen; this device has no lock; whoever holds it is not its owner; this app has no way to ask for the
      * owner (`AppdApp.owner`).
      */
     enum class What { Done, Refused, Kept, Unreachable, Read, Unread, Waiting, NotAnAddress, Unlocked, NotOwner, Unasked }
@@ -360,8 +360,6 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         for (press in talk?.looking.orEmpty().filter { it.screen === screen }) {
             talk?.over(press)
             press.giveUp()
-            // Whoever waits for something else says so again.
-            if (now.value.notice?.what == Notice.What.Waiting) told()
         }
     }
     private fun live() {
@@ -430,6 +428,8 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         val same = before?.takeIf { !action["each"].isTrue && it.doing === doing && it.body == body }
         val known = leads != null && !leads.asksFirst
         val press = same ?: screen.atOnce { Press(action, body, doing, panel, leads, visits?.back.orEmpty()).also { (if (looks) talk.looking else if (known) talk.away else talk.line) += it } }
+        // (What is signed is done here, once the person has agreed.)
+        if (same == null && !signs) slows(press)
         if (same != null) Unit
         else if (looks) press.looks = scope.launch { if (signs) sign(press, talk) else look(press, talk) }
         else if (known) leaves(press, leads.leads(visits!!.back), talk)
@@ -448,6 +448,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     private fun leaves(press: Press, way: Visit.Leads, talk: Talk) {
         talk.over(press)
         talk.away += press
+        rests(press)
         val no = { what: Notice.What?, outcome: Outcome -> talk.over(press); press.end(outcome); if (what != null) tell(what) }
         val visits = visits
         if (visits == null || way !is Visit.Leads.To) return no(Notice.What.Refused, unvisited)
@@ -466,6 +467,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     }
     private fun comes(press: Press, came: JsonElement, talk: Talk) {
         press.came = came; press.went = true; press.key = null
+        slows(press)
         talk.line += press
         works(talk)
     }
@@ -488,12 +490,40 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     }
     private suspend fun drawn(screen: Screen) = withTimeoutOrNull(2.seconds) { while (!screen.stays) delay(pace.together) } != null
 
+    /** What somebody waits for and was told so. */
+    private val late = mutableSetOf<Press>()
+    /**
+     * Whoever pressed it is told if it takes longer than a moment: from when they pressed it, or are back from outside, whatever it waits for.
+     * Where this device knows that it has no connection it says so, which is more. (Nobody waits for what is done aside.)
+     */
+    private fun slows(press: Press) {
+        if (press.action["aside"].isTrue) return
+        press.late = scope.launch {
+            pace.goesBy(pace.late)
+            if (now.value.away || press.outcome.isCompleted) return@launch
+            late += press
+            tell(Notice.What.Waiting)
+        }
+        press.outcome.invokeOnCompletion { rests(press) }
+    }
+    /** Nobody waits for it now. */
+    private fun rests(press: Press) {
+        press.late?.cancel()
+        if (late.remove(press) && late.isEmpty() && now.value.notice?.what == Notice.What.Waiting) told()
+    }
+    /** This device knows of no connection now, and says so: that takes the place of what was said to whoever waits, and stays the last of the two. */
+    private fun cutOff() {
+        talk?.let { it.line + it.aside + it.looking }.orEmpty().forEach { it.late?.cancel() }
+        late.clear()
+        if (now.value.notice?.what == Notice.What.Waiting) told()
+    }
+
     /** One that only looks changes nothing: it waits for nobody, nobody waits for it, and no screen is another for it. */
     private suspend fun look(press: Press, talk: Talk) {
         val action = press.action; val method = action["method"].text; val path = action["path"].text; val presented = press.screen.presented
         val request = if (method == "GET") talk.request(method, (press.body ?: JsonNull).asking(path), presented = presented)
             else talk.request(method, path, press.body ?: JsonObject(emptyMap()), presented = presented)
-        val heard = talk.ask(request, again = true) { if (talk.has(press)) tell(Notice.What.Waiting) }
+        val heard = talk.ask(request, again = true)
         if (!talk.has(press)) return
         if (heard !is Talk.Heard.Said) return unanswered(talk, press, (heard as Talk.Heard.Nobody).said, alone = true)
         talk.over(press)
@@ -540,7 +570,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         // (A component that did not say what to ask for: whoever pressed that hears so by itself.)
         if (asks.size < all.size) return all.forEach { it.alone = true }
         val request = talk.together(asks, on?.asks, on?.let { noted(it, read) }, first.screen.presented)
-        val heard = talk.ask(request, again = true) { if (talk.has(first)) tell(Notice.What.Waiting) }
+        val heard = talk.ask(request, again = true)
         if (!talk.has(first)) return
         if (heard !is Talk.Heard.Said) return unanswered(talk, first, (heard as Talk.Heard.Nobody).said, alone = false)
         val answers = heard.answer.answer["answers"] as? JsonArray
@@ -592,7 +622,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         val on = from?.takeIf { last && !asks && action["go"].text.isEmpty() }; val read = tick()
         val theirs = if (sessions) on?.asks(action["session"].text) else null
         val request = talk.request(method, path, body, on?.asks.takeIf { !sessions }, on?.takeIf { !sessions || theirs != null }?.let { noted(it, read) }, press.screen.presented, key, theirs)
-        val heard = talk.ask(request, again = true) { if (talk.has(press)) tell(Notice.What.Waiting) }
+        val heard = talk.ask(request, again = true)
         // It was ended meanwhile: somebody signed out, or another application was opened.
         if (!talk.has(press)) return
         if (heard !is Talk.Heard.Said) return unanswered(talk, press, (heard as Talk.Heard.Nobody).said, alone = aside)
@@ -748,8 +778,8 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     private fun tell(outcome: Outcome) = when (outcome) {
         is Outcome.Done ->
             if (outcome.said != null) tell(Notice.What.Done, outcome.said)
-            // It went well: what is still said of the wait, or of what went wrong before, is over.
-            else if (now.value.notice?.what in setOf(Notice.What.Waiting, Notice.What.Refused, Notice.What.Unreachable)) told() else Unit
+            // It went well: what is still said of what went wrong before is over.
+            else if (now.value.notice?.what in setOf(Notice.What.Refused, Notice.What.Unreachable)) told() else Unit
         is Outcome.Refused -> tell(Notice.What.Refused, outcome.said ?: "")
         is Outcome.Unreachable -> tell(Notice.What.Unreachable, outcome.said ?: "")
         is Outcome.Kept -> tell(Notice.What.Kept)
@@ -811,7 +841,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
     }
 
     /** Nobody answered when a screen was read. It is read again until somebody does. */
-    internal fun unreached() { if (!now.value.lost) now.update { it.copy(lost = true) } }
+    internal fun unreached() { if (!now.value.lost) { now.update { it.copy(lost = true) }; cutOff() } }
 
     /** Asks the node whether it can reach the origin and what is waiting to be sent. */
     private suspend fun check() {
@@ -822,6 +852,7 @@ class AppdApp internal constructor(private val wire: Wire, internal val pace: Pa
         val ready = !told["behind"].isTrue && told["components"].list.any { it.text.startsWith("${site.named} ") }
         val was = now.value.link; val link = Link(told["link"].text == "down", ready, count("pending"), count("refused") + count("held"))
         now.update { it.copy(link = link) }
+        if (link.down && !was.down) cutOff()
         // Back in reach: what is shown may have been this device's guess.
         if (was.down && !link.down) shown.toList().forEach { it.load() }
     }

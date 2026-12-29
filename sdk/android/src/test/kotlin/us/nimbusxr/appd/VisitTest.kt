@@ -15,6 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 // A press that takes somebody to an address outside, and what they come back with.
 class VisitTest {
@@ -73,6 +75,30 @@ class VisitTest {
         assertNotEquals(first.key, second.key)
         // The screen comes with the last answer.
         assertNull(first.then); assertNotNull(second.then)
+    }
+
+    @Test fun `whoever is outside waits for nothing here - three seconds count until they leave, and anew once they are back`() = onMain {
+        val answer = CompletableDeferred<String?>(); val (phone, home) = phone { answer.await() }
+        phone.host.fee = "https://pay.example/c/7"; phone.host.held = setOf("fees")
+        val pressed = home.action(fee).press()
+        until { phone.clock.asked == 1 }
+        phone.clock.passes(3100.milliseconds)
+        assertTrue("nobody says where to yet", phone.waits)
+        phone.host.held = emptySet()
+        until { went.isNotEmpty() }
+        assertFalse(phone.waits)
+        phone.clock.passes(60.seconds)
+        assertFalse(phone.waits)
+        phone.host.held = setOf("fees")
+        answer.complete("library:/back?paid=yes")
+        until { phone.clock.asked == 2 && phone.host.changes.size == 2 }
+        phone.clock.passes(2900.milliseconds)
+        assertFalse(phone.waits)
+        phone.clock.passes(200.milliseconds)
+        assertTrue(phone.waits)
+        phone.host.held = emptySet()
+        assertTrue(pressed.await().isDone)
+        assertEquals(Notice.What.Done, phone.app.view.value.notice?.what)
     }
 
     @Test fun `an answer without an address - there was nothing to do outside, and it is done`() = onMain {

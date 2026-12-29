@@ -200,6 +200,14 @@ import Testing
             for so in [true, false] { for it in one[so ? "holds" : "not"].list { #expect(condition.value.holds(it) == so, "\(one["name"].text): \(it)") } }
         }
     }
+    @Test func howFaintABlockIsWhileItIsSent() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../schemas/conditions.json"), all = JSON(data: try Data(contentsOf: file))["sending"].list
+        #expect(all.count > 5)
+        for one in all {
+            let it = Block.of(one["block"], id: "it", was: nil), says = [one["block"]["style"]] + it.states.filter { $0.holds.state == .sending }.map(\.style)
+            #expect(says.compactMap { $0["opacity"].number }.last == one["opacity"].number, "\(one["name"].text)")
+        }
+    }
     @Test func whoseValueANameWithAPanelsIs() async throws {
         let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../schemas/conditions.json"), cases = JSON(data: try Data(contentsOf: file))["across"].list
         #expect(cases.count > 10)

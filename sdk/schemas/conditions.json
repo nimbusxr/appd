@@ -1,5 +1,5 @@
 {
-  "says": "What a condition says of a value on the screen, `it`: it holds for each of `holds`, and for none of `not`. Where there is no value, that is `null`. `across` is whose value that is, where there are several panels on a screen, `loan` and `desk`: what each component says it `begins` with, what was `put` by which panel under which name, one after another, and what each of them `sees` there then, which is what a condition goes by, what a text says and what a request takes along. A panel that comes `late` is drawn only after that. The tests of every SDK that draws go through them.",
+  "says": "What a condition says of a value on the screen, `it`: it holds for each of `holds`, and for none of `not`. Where there is no value, that is `null`. `across` is whose value that is, where there are several panels on a screen, `loan` and `desk`: what each component says it `begins` with, what was `put` by which panel under which name, one after another, and what each of them `sees` there then, which is what a condition goes by, what a text says and what a request takes along. A panel that comes `late` is drawn only after that. `sending` is how faint a block is while what was pressed on it is on its way, `null` where it says nothing of that. The tests of every SDK that draws go through them.",
   "cases": [
     { "name": "a text", "condition": {"$value": "it", "equals": "middle"}, "holds": ["middle"], "not": ["lowest", "", null, true, 0] },
     { "name": "no text", "condition": {"$value": "it", "equals": ""}, "holds": [""], "not": ["middle", null, false, 0] },
@@ -31,5 +31,15 @@
     { "name": "something in the place of what its component said", "begins": { "loan": { "back": "" } }, "put": [["desk", "loan/back", "yes"]], "sees": [["loan", "back", "yes"], ["desk", "loan/back", "yes"]] },
     { "name": "whoever comes late sees what is there", "late": "desk", "put": [["loan", "back", "yes"]], "sees": [["desk", "loan/back", "yes"]] },
     { "name": "whoever comes late finds what was put there for them", "late": "loan", "begins": { "loan": { "back": "" } }, "put": [["desk", "loan/back", "yes"]], "sees": [["loan", "back", "yes"], ["desk", "loan/back", "yes"]] }
+  ],
+  "sending": [
+    { "name": "nothing is said of it", "block": { "text": {}, "press": { "method": "POST", "path": "/loans" } }, "opacity": 0.6 },
+    { "name": "something else is said", "block": { "text": {}, "press": { "method": "POST", "path": "/loans" }, "states": [{ "state": "pressed", "style": { "opacity": 0.9 } }] }, "opacity": 0.6 },
+    { "name": "its component says how", "block": { "text": {}, "press": { "method": "POST", "path": "/loans" }, "states": [{ "state": "sending", "style": { "opacity": 0.3 } }] }, "opacity": 0.3 },
+    { "name": "its component says it in another way", "block": { "text": {}, "press": { "method": "POST", "path": "/loans" }, "states": [{ "state": "sending", "style": { "color": "soft" } }] }, "opacity": null },
+    { "name": "it is faint as it is", "block": { "text": {}, "press": { "method": "POST", "path": "/loans" }, "style": { "opacity": 0.4 } }, "opacity": 0.4 },
+    { "name": "each press counts", "block": { "text": {}, "press": { "method": "POST", "path": "/keys", "each": true } }, "opacity": null },
+    { "name": "it only leads somewhere", "block": { "text": {}, "press": { "to": "loans" } }, "opacity": null },
+    { "name": "it is no button", "block": { "text": {} }, "opacity": null }
   ]
 }

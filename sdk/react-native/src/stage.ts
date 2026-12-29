@@ -2,7 +2,7 @@
 // again only where that makes a difference.
 import type { Action, Panel, Place } from "@nimbusxr/appd-web";
 import type { Theme } from "@nimbusxr/appd-web/blocks/look";
-import { about, agrees, type Block, ends, INPUTS, kindOf, list, meets, named, number, SCREEN, slips, tells, whys, within, written } from "@nimbusxr/appd-web/blocks/says";
+import { about, agrees, type Block, ends, INPUTS, kindOf, list, meets, named, number, SCREEN, slips, states, tells, whys, within, written } from "@nimbusxr/appd-web/blocks/says";
 import type { ComponentType, ReactNode } from "react";
 import { Animated, Easing } from "react-native";
 import { way } from "./entered.ts";
@@ -214,7 +214,7 @@ export class Stage {
     const body = it[kind], show = block.show ?? it.show, why = kind === "text" && whys(body), agreed = kind === "text" ? agrees(body) : undefined, told = kind === "piece" && this.told(body.says);
     if ((agreed !== undefined && !this.panel.handed(agreed).agrees) || (why && !this.refused.has(this.named(why))) || (show && !this.holds(show, it, actor))) return "";
     const says = kind === "text" ? [body, ...list(body.spans)].map((one) => this.text(one ?? {})) : INPUTS.has(kind) ? this.panel.given(body.name) ?? null : kind === "piece" ? [this.panel.given(body.says?.name ?? "") ?? null, told === body.says ? 0 : Object.values(told)] : 0;
-    return JSON.stringify([list(it.states).map((one) => (one && this.holds(one, it, actor) ? 1 : 0)), says]);
+    return JSON.stringify([states(it).map((one) => (one && this.holds(one, it, actor) ? 1 : 0)), says]);
   }
   /** Is it so, now? All that a condition says has to be, and what nobody here knows is not. */
   private holds(one: Block, it: Block, actor?: Actor): boolean {

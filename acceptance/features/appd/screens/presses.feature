@@ -99,6 +99,23 @@ Feature: What came of a press
     And the "B" button is clicked
     Then the page shows "ZAB"
 
+  Scenario: Whoever waits longer than three seconds is told that it takes a moment, until there is an answer
+    Given a PUT request to /_admin/apps/press-moment/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.desk.artifact       | shell@1.0.0      |
+      | scopes.main.components.desk.web            | guests-web@1.0.0 |
+      | scopes.main.components.guestbook.artifact  | guestbook@1.0.0  |
+      | scopes.main.components.guestbook.config.ms | 8000             |
+    And the request is executed
+    And the desk web app with the following properties:
+      | url | ${sys:host.url}/press-moment/main |
+    And the "/desk" page is opened
+    When the "Slowly" button is clicked
+    Then the page shows "One moment…"
+    And within 15s the page shows "Z"
+    And the page does not show "One moment…"
+
   Scenario: Nobody waits for what its component does aside
     Given a PUT request to /_admin/apps/press-aside/composition
     And a request payload using an application/json empty content template

@@ -508,7 +508,7 @@
           "$ref": "#/$defs/style"
         },
         "states": {
-          "description": "How it looks while something is so. Of two that say the same, the later one counts",
+          "description": "How it looks while something is so. Of two that say the same, the later one counts. What is sent is fainter until there is an answer, where nothing is said here of `sending`",
           "type": "array",
           "items": {
             "$ref": "#/$defs/state"

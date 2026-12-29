@@ -52,7 +52,14 @@ final class Block {
   /// What is drawn where the app has nothing for it.
   late final Block? fallback;
   late final Drawing? drawing;
-  late final states = [for (final one in json['states'].list.take(31)) (Condition(one), one['style'])];
+  /// How it looks while something is so. What is pressed looks pressed at once, also where its component says nothing of that: it is fainter until there is an
+  /// answer. (Not where each press counts: nobody waits for the last one there.)
+  late final states = () {
+    final all = [for (final one in json['states'].list.take(30)) (Condition(one), one['style'])], press = json['press'];
+    final sends = !press['path'].isNull && !press['each'].isTrue && json['style']['opacity'].number == null && !all.any((one) => one.$1.state == Doing.sending);
+    return sends ? [_sent, ...all] : all;
+  }();
+  static final _sent = (Condition(const Json({'state': 'sending'})), const Json({'opacity': 0.6}));
   late final Condition? show = json['show'].isNull ? null : Condition(json['show']);
   late final press = does(json['press']), hold = does(json['hold']);
   /// What of it goes by a number on the screen, and which numbers say how far somebody dragged it.

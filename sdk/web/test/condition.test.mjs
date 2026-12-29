@@ -2,13 +2,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { meets } from "../blocks/says.ts";
+import { meets, states } from "../blocks/says.ts";
 import { opened, screen, soon } from "./browser.mjs";
 
-const { across, cases } = JSON.parse(readFileSync(new URL("../../schemas/conditions.json", import.meta.url), "utf8"));
+const { across, cases, sending } = JSON.parse(readFileSync(new URL("../../schemas/conditions.json", import.meta.url), "utf8"));
 for (const { name, condition, holds, not } of cases) test(`a condition: ${name}`, () => {
   for (const value of [...holds, ...not]) assert.equal(meets(condition, value), holds.includes(value), JSON.stringify(value));
   assert.equal(meets(condition, undefined), false, "a value that nobody said");
+});
+for (const { name, block, opacity } of sending) test(`while it is being sent: ${name}`, () => {
+  assert.equal(Object.assign({}, block.style, ...states(block).filter(({ state }) => state === "sending").map(({ style }) => style)).opacity ?? null, opacity);
 });
 // (What a component says it begins with is put there by whoever draws it, in a browser.)
 for (const { name, put, sees } of across.filter((one) => !one.begins && !one.late)) test(`whose value that is: ${name}`, async () => {

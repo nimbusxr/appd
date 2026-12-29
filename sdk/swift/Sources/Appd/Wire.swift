@@ -39,6 +39,9 @@ struct Network: Wire {
 struct Pace: Sendable {
     /// For how long a change is asked for again while nobody answers.
     var patience = 60.0
+    /// After so many seconds without an answer, whoever pressed is told that it takes a moment longer; and how that time goes by.
+    var late = 3.0
+    var goesBy: @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     /// The first wait before asking again. The next are longer each time.
     var wait = 0.3
     /// How often a node is asked what became of what it keeps, and everything where there is nothing to listen to.
@@ -205,8 +208,8 @@ struct Answer {
 
     /// Asks, and asks again while whoever holds this is being taken over by another process, or another region: that
     /// takes seconds, or half a minute. A read is given up where nobody is there at all; a change (`again`) is not,
-    /// unless this device knows that it has no connection. `slow` is called when it takes longer than a moment.
-    func ask(_ request: URLRequest?, again: Bool = false, slow: () -> Void = {}) async -> Heard {
+    /// unless this device knows that it has no connection.
+    func ask(_ request: URLRequest?, again: Bool = false) async -> Heard {
         guard let request else { return .nobody(said: nil) }
         let until = Date.now.addingTimeInterval(pace.patience)
         var wait = pace.wait
@@ -230,7 +233,6 @@ struct Answer {
             }
             let pause = Pace.again(wait, said)
             guard Date.now.addingTimeInterval(pause) < until else { return .nobody(said: why) }
-            if pause > 0.7 { slow() }
             try? await Task.sleep(for: .seconds(pause))
             if Task.isCancelled { return .nobody(said: nil) }
             wait = min(wait * 1.6, 2.5)

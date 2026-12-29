@@ -68,7 +68,7 @@ public struct Link: Equatable, Sendable {
 public struct Notice: Equatable, Sendable {
     public enum What: Sendable {
         case done, refused, kept, unreachable, read, unread
-        /// It takes longer than a moment: whoever has to do it is not there yet.
+        /// Something was pressed three seconds ago, and has no answer yet. It goes with the answer: show it until then, however long that is.
         case waiting
         /// Not the address of a screen. This device has no lock; whoever holds it is not its owner.
         case notAnAddress, unlocked, notOwner
@@ -112,6 +112,8 @@ public struct Showing: Identifiable, Sendable {
     var came: JSON, went = false
     /// What is sent.
     var sends: JSON? { leads.map { it in (body ?? .null).filled(with: [it.came: came]) { .object(["$value": .string($0)]) } } ?? body }
+    /// What says after a while that it takes a moment longer, and what is done once it is over.
+    var late: Task<Void, Never>?, over: (() -> Void)?
 
     init(_ action: JSON, _ body: JSON?, _ doing: Doing, in panel: Panel, on screen: Screen, leads: Visit? = nil, back: String = "") {
         (self.action, self.body, self.doing, self.panel, self.screen, visit, self.leads, came) = (action, body, doing, panel, screen, screen.visit, leads, .object(["at": .string(back)]))
@@ -120,7 +122,10 @@ public struct Showing: Identifiable, Sendable {
     /// The person is still where they pressed it.
     var there: Bool { screen.shown && screen.visit == visit }
 
+    /// Nobody waits for it now.
+    func rests() { late?.cancel(); over?() }
     func end(_ what: Outcome, seen: Bool = false, at clock: Int = 0) {
+        rests()
         doing.came(of: number, what, seen: seen, at: clock, shown: there)
         outcome.keep(what)
     }
@@ -149,6 +154,8 @@ public final class AppdApp {
     /// There is no connection: what is asked reaches nobody but this device. Its node says so, or else that a screen could not be read.
     public var away: Bool { link.down || lost }
     private var lost = false
+    /// What somebody waits for and was told so.
+    @ObservationIgnored private var late: Set<ObjectIdentifier> = []
     /// The last thing to tell the person, for an app that has one place for that.
     public private(set) var notice: Notice?
     /// Whether there is a node to show and to read with: the app's own, or the one it was
@@ -409,8 +416,6 @@ public final class AppdApp {
         for press in talk?.looking ?? [] where press.screen === screen {
             talk?.over(press)
             press.giveUp()
-            // Whoever waits for something else says so again.
-            if notice?.what == .waiting { notice = nil }
         }
     }
     private func stopLiving() {
@@ -478,6 +483,8 @@ public final class AppdApp {
         let before = (looks ? talk.looking : talk.away + talk.aside + talk.line).last { $0.action["path"] == action["path"] }
         if !action["each"].isTrue, let before, before.doing === doing, before.body == body { return Task { await before.outcome.value } }
         let press = Press(action, body, doing, in: panel, on: screen, leads: leads, back: visits?.back ?? "")
+        // (What is signed is done here, once the person has agreed.)
+        if !signs { slows(press) }
         if looks {
             talk.looking.append(press)
             press.looks = Task { if signs { await sign(press, of: talk) } else { await look(press, of: talk) } }
@@ -498,6 +505,7 @@ public final class AppdApp {
     private func leaves(_ press: Press, to way: Visit.Leads, of talk: Talk) {
         talk.over(press)
         talk.away.append(press)
+        press.rests()
         let no = { [self] (what: Notice.What?, outcome: Outcome) in
             talk.over(press)
             press.end(outcome, seen: true)
@@ -512,15 +520,38 @@ public final class AppdApp {
             guard let came = at.flatMap({ Visit.brought(by: $0, back: visits.back) }) else { return no(nil, .refused(.init(why: "visit", status: 0))) }
             (press.came, press.went, press.key) = (came, true, nil)
             talk.over(press)
+            slows(press)
             waits(press, in: talk)
         }
+    }
+
+    /// Whoever pressed it is told if it takes longer than a moment: from when they pressed it, or are back from outside, whatever it waits for.
+    /// Where this device knows that it has no connection it says so, which is more. (Nobody waits for what is done aside.)
+    private func slows(_ press: Press) {
+        guard !press.action["aside"].isTrue else { return }
+        let it = ObjectIdentifier(press)
+        press.over = { [weak self] in
+            guard let self, late.remove(it) != nil, late.isEmpty, notice?.what == .waiting else { return }
+            notice = nil
+        }
+        press.late = Task { [weak self, pace] in
+            guard (try? await pace.goesBy(pace.late)) != nil, !Task.isCancelled, let self, !away else { return }
+            late.insert(it)
+            tell(.waiting)
+        }
+    }
+    /// This device knows of no connection now, and says so: that takes the place of what was said to whoever waits, and stays the last of the two.
+    private func cutOff() {
+        for press in talk.map({ $0.line + $0.aside + $0.looking }) ?? [] { press.late?.cancel() }
+        late = []
+        if notice?.what == .waiting { notice = nil }
     }
 
     /// One that only looks changes nothing: it waits for nobody, nobody waits for it, and no screen is another for it.
     private func look(_ press: Press, of talk: Talk) async {
         let action = press.action, method = action["method"].text, path = action["path"].text, presented = press.screen.presented
         let request = method == "GET" ? talk.request(method, (press.body ?? .null).asking(path), presented: presented) : talk.request(method, path, body: press.body ?? .object([:]), presented: presented)
-        let heard = await talk.ask(request, again: true) { if talk.has(press) { tell(.waiting) } }
+        let heard = await talk.ask(request, again: true)
         guard talk.has(press) else { return }
         switch heard {
         case .nobody(let said): alone(talk, press, said)
@@ -560,7 +591,7 @@ public final class AppdApp {
         // (A component that did not say what to ask for: whoever pressed that hears so by itself.)
         guard asks.count == all.count else { return all.forEach { $0.alone = true } }
         let request = talk.together(asks.map(\.1), then: on?.asks, watch: on.flatMap { noted($0, read) }, presented: first.screen.presented)
-        let heard = await talk.ask(request, again: true) { if talk.has(first) { tell(.waiting) } }
+        let heard = await talk.ask(request, again: true)
         guard talk.has(first) else { return }
         guard case .answer(let answer) = heard else {
             if case .nobody(let said) = heard { stop(talk, first, said) }
@@ -606,7 +637,7 @@ public final class AppdApp {
         let last = !aside && talk.line.count == 1, from = press.screen.shown ? press.screen : shown.last
         let on = last && !asks && action["go"].text.isEmpty ? from : nil, read = tick(), theirs = sessions ? on?.asks(as: action["session"].text) : nil
         let request = asking(press, of: talk, body, then: sessions ? nil : on?.asks, theirs: theirs, watch: sessions && theirs == nil ? nil : on.flatMap { noted($0, read) })
-        let heard = await talk.ask(request, again: true) { if talk.has(press) { tell(.waiting) } }
+        let heard = await talk.ask(request, again: true)
         guard talk.has(press) else { return }
         // The screens are asked for again when it is over, and once no other waits.
         defer { if aside { again() } }
@@ -764,8 +795,8 @@ public final class AppdApp {
         switch outcome {
         case .done(let done):
             if let said = done.said { tell(.done, said) }
-            // It went well: what is still said of the wait, or of what went wrong before, is over.
-            else if let what = notice?.what, [.waiting, .refused, .unreachable].contains(what) { told() }
+            // It went well: what is still said of what went wrong before is over.
+            else if let what = notice?.what, [.refused, .unreachable].contains(what) { told() }
         case .refused(let refused): tell(.refused, refused.said ?? "")
         case .unreachable(let said): tell(.unreachable, said ?? "")
         case .kept: tell(.kept)
@@ -832,7 +863,7 @@ public final class AppdApp {
     }
 
     /// Nobody answered when a screen was read. It is read again until somebody does.
-    func unreached() { if !lost { lost = true } }
+    func unreached() { if !lost { lost = true; cutOff() } }
 
     /// Asks the node whether it can reach the origin and what is waiting to be sent.
     private func check() async {
@@ -842,6 +873,7 @@ public final class AppdApp {
         let ready = !told["behind"].isTrue && told["components"].list.contains { $0.text.hasPrefix("\(site.named) ") }
         let now = Link(down: told["link"].text == "down", ready: ready, waiting: count("pending"), unapplied: count("refused") + count("held")), was = link
         if now != was { link = now }
+        if now.down, !was.down { cutOff() }
         // Back in reach: what is shown may have been this device's guess.
         if was.down && !now.down { for screen in shown { screen.load() } }
     }

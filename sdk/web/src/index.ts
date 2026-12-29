@@ -43,7 +43,8 @@ export interface Way {
 /** What came of asking a device for its owner. `none`: it has no way to ask, or not here. */
 export type Owned = "yes" | "no" | "none";
 /** The last thing to tell the person, for a page that has one place for that. `said` is the application's own wording,
- *  when it gave one. */
+ *  when it gave one. `waiting`: something was pressed three seconds ago, and has no answer yet. It goes with the answer: show it until
+ *  then, however long that is. */
 export interface Notice { what: "done" | "refused" | "kept" | "waiting" | "unreachable" | "read" | "unread" | "asks" | "denied" | "unasked"; said?: string; at: number }
 /** The connection. `down`: this device answers by itself, because the origin cannot be reached or has yet
  *  to hear what was done here without it. `ready`: it could, as things are now.
@@ -190,6 +191,17 @@ export class App {
   get visits(): Visits | undefined { return this.device.visits; }
   /** Where they come back to. @internal */
   get back(): string { return this.visits?.back ?? this.host + this.href(this.home); }
+  /** What somebody waits for and was told of, and when this device last had no connection. */
+  private slow = new Set<object>();
+  private cut = 0;
+  /** Somebody waits for `it`, `since` then, and nobody answers yet: they are told so, once. A device that knows of no connection said that, which is
+   *  more, and this is not said after it. @internal */
+  slows(it: object, since: number, who: number): void {
+    if (who !== this.view.who || this.view.link.down || since <= this.cut || this.slow.has(it)) return;
+    this.slow.add(it); this.tell("waiting");
+  }
+  /** Nobody waits for that any more. @internal */
+  over(it: object): void { if (this.slow.delete(it) && !this.slow.size) this.hush("waiting"); }
   /** It is not so any more, if that was the last there was to say. @internal */
   hush(...whats: Notice["what"][]): void { if (this.view.notice && whats.includes(this.view.notice.what)) this.say({ notice: null }); }
 
@@ -323,7 +335,7 @@ export class App {
     // (A key counts only for whoever sent it: asked again in another's name, a change would be done once more.)
     this.presses.forget(); this.hands.forget(); if (!elsewhere) this.keep("unanswered", "");
     if (was) {
-      this.keeps(0); for (const it of this.awake) it.forget();
+      this.keeps(0); this.slow.clear(); for (const it of this.awake) it.forget();
       // (The ways in stay, or the page would jump: without what they say of somebody. Which there are the next answer says.)
       this.nav = []; this.say({ who: this.view.who + 1, notice: null, ways: this.view.ways.map(({ badge: _, mode: __, ...way }) => way) });
       if (this.node && !elsewhere) await this.send(`/_edge/nodes/${encodeURIComponent(this.node)}/leave`, { method: "POST" }).catch(() => {});
@@ -373,17 +385,17 @@ export class App {
    *  to sign in to a network, a firewall, a proxy that says when everything is back) is nobody: only appd knows what became of a request.
    *  And an answer that breaks off in the middle is none. */
   private async persist(who: number, send: () => Promise<Response>, quiet?: boolean, over?: AbortSignal): Promise<{ r: Response; text: string }> {
-    const until = Date.now() + 60_000;
-    for (let wait = 300; ; wait = Math.min(wait * 1.6, 2500)) {
+    const since = Date.now(), until = since + 60_000;
+    try { for (let wait = 300; ; wait = Math.min(wait * 1.6, 2500)) {
       let r: Response | null = null, text = "", failure: unknown = null;
       try { const came = await send(); text = await came.text(); r = came; } catch (e) { failure = e; }
       if (over?.aborted) throw over.reason;
       if (r && !r.headers.has("x-appd")) { r = null; failure = new TypeError("this is no answer of appd's"); }
-      if (r && !r.headers.get("retry-after")) { if (who === this.view.who) this.hush("waiting"); return { r, text }; }
+      if (r && !r.headers.get("retry-after")) return { r, text };
       if (Date.now() > until || (failure && !this.device.online())) { if (r) return { r, text }; throw failure; }
-      if (wait > 700 && !quiet) this.tell("waiting", undefined, who);
+      if (wait > 700 && !quiet) this.slows(send, since, who);
       await new Promise((done) => setTimeout(done, again(wait, r?.headers.get("retry-after"))));
-    }
+    } } finally { this.over(send); }
   }
   /** Ask a route of the application, as whoever is at the page. To press a button is the way to do what an
    *  action says; this is for what a page has to know that no panel told it. Where somebody else is at the page before it is
@@ -408,7 +420,7 @@ export class App {
     const { session } = this, { who } = this.view, [, start, scope] = /^(.*\/)([^/]*)\/$/.exec(this.base)!, noted = this.keyed(sends);
     if (noted) await noted;
     const said = JSON.stringify({ scope, asks: sends.map(({ key, method, path, said }) => ({ key, method, path: `/${path.replace(/^\//, "")}`, body: said })) });
-    const { r, all } = await this.requests(who, session, `${start}_together`, { method: "POST", said }, on.says({ then }), { on });
+    const { r, all } = await this.requests(who, session, `${start}_together`, { method: "POST", said }, on.says({ then }), { on, quiet: true });
     if (who !== this.view.who) throw new Error("somebody else is here now");
     if (!Array.isArray(all?.answers)) {
       if (r.headers.has("retry-after")) throw new Error("nobody is there to answer");
@@ -530,6 +542,7 @@ export class App {
     const link: Link = { down: said.link === "down", ready: said.behind === false && said.components.some((c: string) => c.startsWith(`${this.component} `)), waiting: said.outbox?.pending ?? 0, unapplied: (said.outbox?.refused ?? 0) + (said.outbox?.held ?? 0) };
     if (link.waiting && !this.view.link.waiting && this.carried) this.device.carrier!.holds();
     const { down } = this.view.link;
+    if (link.down) { this.cut = Date.now(); this.slow.clear(); this.hush("waiting"); }
     if (!same(link, this.view.link)) { this.say({ link }); if (this.carried) this.tick(); }
     // (What is only there with no connection.)
     if (link.down !== down) for (const it of this.awake) it.draw();

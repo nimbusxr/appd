@@ -53,12 +53,13 @@ export function AppdScreens({ at: first, node, pieces, words, agree: asks, back 
   its.agree = asks ?? agree({ yes: says.agrees, no: says.notNow });
   // (The way back of an Android phone. On an iPhone nobody calls this: a page is pushed aside there.)
   useEffect(() => { const back = BackHandler.addEventListener("hardwareBackPress", () => { setPlaces((was) => was.slice(0, -1)); return places.length > 0; }); return () => back.remove(); }, [places]);
-  const [told, tells] = useState({ words: "" });
-  useEffect(() => tells({ words: notice ? notice.said || says[notice.what] : "" }), [notice, says]);
-  useEffect(() => { const over = told.words ? setTimeout(() => tells({ words: "" }), 4000) : undefined; return () => clearTimeout(over); }, [told]);
+  const [told, tells] = useState({ words: "", stays: false });
+  useEffect(() => tells({ words: notice ? notice.said || says[notice.what] : "", stays: notice?.what === "waiting" }), [notice, says]);
+  // (That it takes a moment longer is so until it is answered.)
+  useEffect(() => { const over = told.words && !told.stays ? setTimeout(() => tells({ words: "", stays: false }), 4000) : undefined; return () => clearTimeout(over); }, [told]);
   const follows = (link?: string | null): void => {
     const to = link ? led(link, at, development()) : undefined;
-    if (!to) { if (link) tells({ words: says.notAnAddress }); return; }
+    if (!to) { if (link) tells({ words: says.notAnAddress, stays: false }); return; }
     const next = app(to.at, node, back), place = next.place(next.href(to.place));
     if (next === its) return go(place);
     setAt(to.at); setPlaces(place === next.home ? [] : [place]);

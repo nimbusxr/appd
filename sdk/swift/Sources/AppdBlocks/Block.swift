@@ -99,7 +99,7 @@ import SwiftUI
         else { (kind, it) = (.unknown, .null) }
         children = Self.all(it[kind == .table ? "rows" : "children"].list, was: was?.children ?? [])
         fallback = json["fallback"].isNull ? nil : .of(json["fallback"], id: "fallback", was: was?.fallback)
-        states = json["states"].list.map { (Condition($0), $0["style"]) }
+        states = Self.states(json)
         show = json["show"].isNull ? nil : Condition(json["show"])
         (press, hold) = (Self.does(json["press"]), Self.does(json["hold"]))
         if case .piece = kind, case .object(let all) = json["on"] { on = all.compactMapValues { let press = Self.does($0); return press.isNull ? nil : press } } else { on = [:] }
@@ -147,6 +147,14 @@ import SwiftUI
     /// Whether that one is it, or in it, however deep.
     func has(_ mark: Mark) -> Bool { self.mark === mark || children.contains { $0.has(mark) } || fallback?.has(mark) == true }
 
+    /// How it looks while something is so. What is pressed looks pressed at once, also where its component says nothing of that: it is fainter until there is
+    /// an answer. (Not where each press counts: nobody waits for the last one there.)
+    private static func states(_ json: JSON) -> [(holds: Condition, style: JSON)] {
+        let all = json["states"].list.map { (holds: Condition($0), style: $0["style"]) }, press = json["press"]
+        let sends = !press["path"].isNull && !press["each"].isTrue && json["style"]["opacity"].number == nil && !all.contains { $0.holds.state == .sending }
+        return sends ? [sent] + all : all
+    }
+    private static let sent = (holds: Condition(JSON.object(["state": .string("sending")])), style: JSON.object(["opacity": .number(0.6)]))
     /// Its style while these of its states hold, one bit for each. Later ones win. `known`: those of all blocks, for many say the same.
     func style(_ holding: Int, _ known: inout [JSON: Style]) -> Style {
         if let mine = styles[holding] { return mine }

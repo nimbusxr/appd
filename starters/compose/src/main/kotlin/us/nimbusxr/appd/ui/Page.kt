@@ -424,7 +424,8 @@ private fun Toast(told: Notice?, modifier: Modifier) {
     val notice = told?.takeIf { words.of(it).isNotEmpty() }
     var last by remember { mutableStateOf(notice) }
     if (notice != null) last = notice
-    LaunchedEffect(notice) { if (notice != null) { delay(if (notice.refused) 5000 else 2600); app.told() } }
+    // (That it takes a moment longer is so until it is answered.)
+    LaunchedEffect(notice) { if (notice != null && notice.what != Notice.What.Waiting) { delay(if (notice.refused) 5000 else 2600); app.told() } }
     AnimatedVisibility(notice != null, modifier.padding(horizontal = 20.dp), slideInVertically { it } + fadeIn(), slideOutVertically { it } + fadeOut()) {
         last?.let { Text(words.of(it), Modifier.shadow(12.dp, RoundedCornerShape(24.dp)).background(if (it.refused) Look.signal else Look.ink, RoundedCornerShape(24.dp)).padding(18.dp, 11.dp).semantics { liveRegion = LiveRegionMode.Polite }, if (it.refused) Color.White else Look.paper, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, style = Look.sub) }
     }

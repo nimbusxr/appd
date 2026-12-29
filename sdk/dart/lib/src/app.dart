@@ -28,6 +28,8 @@ final class Way {
 }
 /// What came of asking a device for its owner. [noLock]: it has no way to tell. [none]: the app has no way to ask.
 enum Owned { yes, no, noLock, none }
+/// What there is to tell. [waiting]: something was pressed three seconds ago, and has no answer yet. It goes with the answer: show it until then,
+/// however long that is.
 enum Told { done, refused, kept, waiting, unreachable, denied, unlocked, unasked, read, unread, notAnAddress }
 /// The last thing to tell the person, for an app that has one place for that. [said] is the application's own wording, when it gave one.
 final class Notice { Notice(this.what, this.said) : at = DateTime.now(); final Told what; final String? said; final DateTime at; }
@@ -139,6 +141,17 @@ final class AppdApp {
   void _say(AppView next) { view = next; for (final changed in [..._listeners]) { changed(); } }
   /// `who` it is for, where that was asked for before: whoever is here instead of them by now is told nothing.
   void tell(Told what, [String? said, int? who]) { if (who == null || who == view.who) _say(view._with(notice: (Notice(what, said),))); }
+  /// What somebody waits for and was told so, and when this device last found that it has no connection.
+  final _slow = <Object>{};
+  DateTime? _cut;
+  /// Somebody waits for `it`, `since` then, and nobody answers yet: they are told so, once. A device that knows of no connection said that, which is
+  /// more, and this is not said after it.
+  void slows(Object it, DateTime since, int who) {
+    if (who != view.who || view.link.down || !(_cut?.isBefore(since) ?? true) || !_slow.add(it)) return;
+    tell(Told.waiting);
+  }
+  /// Nobody waits for that any more.
+  void over(Object it) { if (_slow.remove(it) && _slow.isEmpty) hush(const {Told.waiting}); }
   /// It is not so any more, if that was the last there was to say.
   void hush(Set<Told> whats) { if (whats.contains(view.notice?.what)) _say(view._with(notice: (null,))); }
   /// Asks for the device's owner. What is pressed while somebody is asked already does not count, nor a yes for somebody who is not here any more.
@@ -235,7 +248,7 @@ final class AppdApp {
   Future<void> _forgets(Screen? fresh) async {
     hands.forget();
     for (final it in [..._screens.values]) { if (!_awake.contains(it)) it.forget(); }
-    _keeps(0); for (final it in _awake) { it.forget(); }
+    _keeps(0); _slow.clear(); for (final it in _awake) { it.forget(); }
     // (The ways in stay, or the page would jump: without what they say of somebody. Which there are the next answer says.)
     _nav = const [];
     _say(view._with(who: view.who + 1, notice: (null,), ways: [for (final way in view.ways) Way(Json({...way._said.value as Map}..remove('badge')..remove('mode')), way.to)]));
@@ -281,20 +294,20 @@ final class AppdApp {
   /// That takes seconds, or half a minute. What else answers in appd's place (a page to sign in to a network, a firewall, a proxy that says when
   /// everything is back) is nobody: only appd knows what became of a request.
   Future<Heard> _persist(int who, Future<Heard> Function() send, bool quiet, Over? over) async {
-    final until = DateTime.now().add(const Duration(minutes: 1));
-    for (var wait = 300.0; ; wait = min(wait * 1.6, 2500)) {
+    final since = DateTime.now(), until = since.add(const Duration(minutes: 1));
+    try { for (var wait = 300.0; ; wait = min(wait * 1.6, 2500)) {
       Heard? r; Object failure = const FormatException('this is no answer of appd\'s');
       try { r = await send(); } catch (e) { failure = e; }
       if (over?.isOver ?? false) throw failure;
       if (r != null && !r.headers.containsKey('x-appd')) r = null;
       final later = r?.headers['retry-after'];
-      if (r != null && later == null) { if (who == view.who) hush(const {Told.waiting}); return r; }
+      if (r != null && later == null) return r;
       if (DateTime.now().isAfter(until)) { if (r != null) return r; throw failure; }
       if (_closed) throw failure;
-      if (wait > 700 && !quiet) tell(Told.waiting, null, who);
+      if (wait > 700 && !quiet) slows(send, since, who);
       await Future<void>.delayed(again(wait, later));
       if (_closed || (over?.isOver ?? false)) throw failure;
-    }
+    } } finally { this.over(send); }
   }
   /// Ask a route of the application, as whoever is here. To press a button is the way to do what an action says; this is for what an app has to
   /// know that no panel told it. Where somebody else is here before it is answered, it fails, as it does where nobody answers.
@@ -319,7 +332,7 @@ final class AppdApp {
     final session = this.session, who = view.who, noted = _keyed(sends), parts = base.split('/')..removeLast(), scope = parts.removeLast();
     if (noted != null) await noted;
     final said = jsonEncode({'scope': scope, 'asks': [for (final one in sends) {'key': one.key, 'method': one.method, 'path': '/${_bare(one.path)}', 'body': ?one.said}]});
-    final r = await _asked(who, session, 'POST', '${parts.join('/')}/_together', said, on.says(then: then)), all = Json.of(r.body), each = all['answers'];
+    final r = await _asked(who, session, 'POST', '${parts.join('/')}/_together', said, on.says(then: then), quiet: true), all = Json.of(r.body), each = all['answers'];
     if (who != view.who) throw StateError('somebody else is here now');
     if (each.value is! List) {
       if (r.headers.containsKey('retry-after')) throw StateError('nobody is there to answer');
@@ -393,6 +406,7 @@ final class AppdApp {
     if (said.isNull) return;
     int count(String name) => said['outbox'][name].whole ?? 0;
     final was = view.link, link = Link(down: said['link'].text == 'down', ready: said['behind'].value == false && said['components'].list.any((one) => one.text.startsWith('$_component ')), waiting: count('pending'), unapplied: count('refused') + count('held'));
+    if (link.down) { _cut = DateTime.now(); _slow.clear(); hush(const {Told.waiting}); }
     if ((link.down, link.ready, link.waiting, link.unapplied) != (was.down, was.ready, was.waiting, was.unapplied)) _say(view._with(link: link));
     // (What is only there with no connection.)
     if (link.down != was.down) { for (final it in _awake) { it.draw(); } }

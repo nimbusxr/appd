@@ -103,6 +103,88 @@ import Testing
         #expect(phone.app.notice == nil)
     }
 
+    @Test("what takes longer than three seconds says so, until it is answered; what does not, says nothing")
+    func slow() async {
+        let phone = Phone(), (home, _) = await phone.shows(), waits = { phone.app.notice?.what == .waiting }
+        phone.host.held = ["lines"]
+        let first = home.action(Host.sign).press(["name": "Ada"])
+        #expect(home.action(Host.sign).sending)
+        await until { phone.clock.asked == 1 }
+        await phone.clock.passes(2.9)
+        #expect(!waits() && home.action(Host.sign).sending)
+        phone.host.held = []
+        #expect(await first.value.isDone)
+        await phone.clock.passes(5)
+        #expect(!waits())
+        phone.host.held = ["lines"]
+        let second = home.action(Host.sign).press(["name": "Grace"])
+        await until { phone.clock.asked == 2 }
+        await phone.clock.passes(2.9)
+        #expect(!waits())
+        await phone.clock.passes(0.2)
+        #expect(waits())
+        phone.host.held = []
+        #expect(await second.value.isDone)
+        #expect(!waits(), "it goes with the answer")
+    }
+
+    @Test("the three seconds begin with the press, also where it waits for one before it; and where several take longer, it is said until the last is answered")
+    func lateBehind() async {
+        let phone = Phone(), (home, _) = await phone.shows(), waits = { phone.app.notice?.what == .waiting }
+        phone.host.held = ["lines", "letters"]
+        let first = home.action(Host.sign).press(["name": "Ada"])
+        await until { phone.host.changes.count == 1 && phone.clock.asked == 1 }
+        await phone.clock.passes(2)
+        let second = home.action(Host.letter("A"), in: "letters").press()
+        await until { phone.clock.asked == 2 }
+        await phone.clock.passes(1.1)
+        #expect(waits())
+        phone.host.held = ["letters"]
+        #expect(await first.value.isDone)
+        await phone.clock.passes(1.8)
+        #expect(!waits() && phone.host.changes.count == 2, "it was sent 1.8 seconds ago, and pressed 2.9 seconds ago")
+        await phone.clock.passes(0.2)
+        #expect(waits())
+        phone.host.held = []
+        #expect(await second.value.isDone)
+        #expect(!waits())
+    }
+
+    @Test("it is never said of what nobody waits for")
+    func lateAside() async {
+        let phone = Phone(), (home, _) = await phone.shows(), long = Host.button("Write to all", "POST", "letters", ["letter": "A"], ["aside": true])
+        phone.host.held = ["letters"]
+        let all = home.action(long).press()
+        await until { phone.host.changes.count == 1 }
+        await phone.clock.passes(4)
+        #expect(phone.clock.asked == 0 && phone.app.notice == nil)
+        phone.host.held = []
+        #expect(await all.value.isDone)
+    }
+
+    @Test("where the device knows that there is no connection it says that, and not that it takes a moment longer")
+    func lateAndCut() async {
+        let phone = Phone(node: true), (home, _) = await phone.shows(), waits = { phone.app.notice?.what == .waiting }
+        phone.host.held = ["lines", "letters"]
+        let first = home.action(Host.sign).press(["name": "Ada"])
+        await until { phone.host.changes.count == 1 && phone.clock.asked == 1 }
+        await phone.clock.passes(1)
+        let second = home.action(Host.letter("A"), in: "letters").press()
+        await until { phone.clock.asked == 2 }
+        await phone.clock.passes(2.1)
+        #expect(waits())
+        (phone.host.node, phone.host.alone) = (true, true)
+        home.load()
+        await until { phone.app.link.down }
+        #expect(phone.app.link.down && !waits())
+        await phone.clock.passes(5)
+        #expect(!waits(), "neither of the one nor of the other")
+        phone.host.held = []
+        guard case .kept = await first.value else { return #expect(Bool(false)) }
+        #expect(phone.app.notice?.what == .kept)
+        _ = await second.value
+    }
+
     @Test("whatever did it died over it, and nobody knows how far it got: that is said, and no refusal; it is not sent again by itself, and pressed again it is that change")
     func unknown() async throws {
         let phone = Phone(), (home, _) = await phone.shows(), said = "How far it got is not known"

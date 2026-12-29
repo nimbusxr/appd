@@ -308,6 +308,8 @@ struct ScreenView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityAddTraits(.isStaticText)
                 .task(id: notice.at) {
+                    // (That it takes a moment longer is so until it is answered.)
+                    guard notice.what != .waiting else { return }
                     try? await Task.sleep(for: .seconds(notice.refused ? 5 : 2.6))
                     if !Task.isCancelled { app.told() }
                 }

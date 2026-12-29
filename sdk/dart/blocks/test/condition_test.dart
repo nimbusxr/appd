@@ -21,6 +21,13 @@ class Made extends Device {
 }
 
 void main() {
+  test('how faint a block is while what was pressed on it is on its way', () {
+    final all = Json.of(File('../../schemas/conditions.json').readAsStringSync())['sending'].list; expect(all.length, greaterThan(5));
+    for (final one in all) {
+      final block = Block.all([one['block']], const []).single, says = [block.json['style'], for (final (condition, style) in block.states) if (condition.state == Doing.sending) style];
+      expect(says.map((it) => it['opacity'].number).nonNulls.lastOrNull, one['opacity'].number, reason: one['name'].text);
+    }
+  });
   for (final one in Json.of(File('../../schemas/conditions.json').readAsStringSync())['across'].list) {
     testWidgets('whose value that is: ${one['name'].text}', (tester) async {
       final app = AppdApp('https://library.example/app/main/desk', device: Made()), home = app.screen(app.home), sees = [for (final it in one['sees'].list) it.list], late = one['late'].text;

@@ -114,6 +114,8 @@ class _One {
   final _Known of; final int who; final Panel? panel; final Json action; Object? body; String written;
   late final Future<Outcome> outcome;
   Over? gives;
+  /// Says after a while that it takes a moment longer.
+  Timer? slow;
   /// The request it went out in; how it is sent, with the key that it keeps; and whether it goes in a request of its own.
   _Goes? goes; Sends? send; bool alone = false;
   _Visiting? visit;
@@ -181,6 +183,8 @@ class Presses {
     // (Small, large, and small again: that ends with small.)
     if (!action['each'].isTrue && before != null && before.of == known && (visit == null ? before.written == written : sent(before.visit?.open) == sent(open))) return before.outcome;
     final one = _One(known, who, panel, action, body, written)..visit = visit == null ? null : _Visiting(visit, open);
+    // (What is signed is done here, once the person has agreed.)
+    if (!signs) _slows(one);
     _going.add(one); known..last = one..outcome = null;
     one.outcome = signs ? _signs(one) : looksOnly(action['method'].text) ? _looks(one) : visit != null && !visit.asksFirst ? _leaves(one) : _waits(one);
     _shows(known);
@@ -191,12 +195,13 @@ class Presses {
   /// Whoever pressed it goes to an address outside first. It is sent when they are back.
   Future<Outcome> _leaves(_One one) async {
     final (came, outcome) = await _visits(one, one.visit!.it.leads(_app.visits!.back)!);
-    if (came == null) { _going.remove(one); return _hears(one, outcome); }
+    if (came == null) { _over(one); return _hears(one, outcome); }
     _brings(one, came); return _waits(one);
   }
   /// Out there and back: what they came back with, or why they did not go or did nothing there.
   Future<(Object?, Outcome)> _visits(_One one, String to) async {
     const no = Refused(0, why: 'visit'); final visits = _app.visits;
+    _rests(one);
     if (visits == null || to == Visit.no) { _app.tell(Told.refused); return (null, no); }
     // (From where there is no connection nobody is sent into nothing, away from what they have here.)
     if (_app.view.link.down) { _app.tell(Told.unreachable); return (null, const Unreachable()); }
@@ -206,7 +211,7 @@ class Presses {
     if (one.who != _app.view.who) return (null, const Unreachable());
     return (at == null ? null : Visit.brought(at, visits.back), no);
   }
-  void _brings(_One one, Object? came) { final visit = one.visit!..went = true; one..goes = null..send = null..body = _brought(visit.open, visit.it, came); one.written = sent(one.body); }
+  void _brings(_One one, Object? came) { final visit = one.visit!..went = true; one..goes = null..send = null..body = _brought(visit.open, visit.it, came); one.written = sent(one.body); _slows(one); }
   /// The end of what they are known by here, which tells two apart and opens nothing.
   String get _whose { final all = _app.session; return all.length > 8 ? all.substring(all.length - 8) : all; }
   /// The answer said where to. When they are back it is sent once more, with what they came back with.
@@ -215,10 +220,10 @@ class Presses {
     if (one.visit!.late) return _hears(one, const Unreachable());
     _going.add(one); _shows(one.of);
     final (came, outcome) = await _visits(one, to);
-    if (came == null) { _going.remove(one); return _hears(one, outcome); }
+    if (came == null) { _over(one); return _hears(one, outcome); }
     _brings(one, came);
     final by = _app.stamp(), r = await _send(one);
-    _going.remove(one);
+    _over(one);
     return r?.status == 202 && r!.answer['pending'].isTrue ? _keeps(one, r, by) : _came(one, r, by);
   }
   /// Somebody is back whose app was ended meanwhile: what they had pressed is sent now, on the screen where they had pressed it. (Nothing comes of it for
@@ -236,19 +241,26 @@ class Presses {
     _going.add(one); known..last = one..outcome = null;
     one.outcome = _waits(one); _shows(known);
   }
+  /// After so long without an answer whoever waits is told that it takes a moment longer: from when they pressed, or are back from outside. (Nobody waits
+  /// for what is done aside.)
+  static const _slow = Duration(seconds: 3);
+  void _slows(_One one) { if (one.action['aside'].isTrue) return; final since = DateTime.now(); one.slow = Timer(_slow, () => _app.slows(one, since, one.who)); }
+  /// Nobody waits for it now.
+  void _rests(_One one) { one.slow?.cancel(); _app.over(one); }
+  void _over(_One one) { _rests(one); _going.remove(one); }
   /// It changes nothing, so it waits for nobody, nobody waits for it, and no screen is another for it.
   Future<Outcome> _looks(_One one) async {
     final over = one.gives = Over(), method = one.action['method'].text, path = one.action['path'].text, by = _app.stamp();
     Answered? r;
-    try { r = await (method == 'GET' ? _app.ask(method, asking(path, one.body), on: one.of.on, over: over) : _app.ask(method, path, body: one.body ?? const {}, on: one.of.on, over: over)); } catch (_) { /* nobody answered */ }
-    _going.remove(one);
+    try { r = await (method == 'GET' ? _app.ask(method, asking(path, one.body), on: one.of.on, quiet: true, over: over) : _app.ask(method, path, body: one.body ?? const {}, on: one.of.on, quiet: true, over: over)); } catch (_) { /* nobody answered */ }
+    _over(one);
     return _came(one, r, by);
   }
   /// The person is asked, and with their yes this device signs what the button says, in their name. Nothing is sent, so nothing waits for it, and
   /// no screen is another for it but where the text will stand.
   Future<Outcome> _signs(_One one) async {
     final over = one.gives = Over(), action = one.action, sign = action['sign'], into = sign['into'].text;
-    Outcome ends(Outcome outcome) { _going.remove(one); return _hears(one, over.isOver ? const Unreachable() : outcome); }
+    Outcome ends(Outcome outcome) { _over(one); return _hears(one, over.isOver ? const Unreachable() : outcome); }
     if (!await _app.agrees(sign['agrees'].text)) return ends(const Refused(0, why: 'agrees'));
     if (!over.isOver && !action['owner'].isNull && !await _app.owns(action['owner'].text)) return ends(const Refused(0, why: 'owner'));
     if (over.isOver) return ends(const Unreachable());
@@ -287,7 +299,7 @@ class Presses {
       // The screen that came with the last of them shows this one too.
       if (!(had.lastOrNull?.then ?? const Json(null)).isNull) at = by;
     }
-    _going.remove(one); _late = true; _fresh = null;
+    _over(one); _late = true; _fresh = null;
     final outcome = !has ? _hears(one, const Unreachable()) : r?.status == 202 && r!.answer['pending'].isTrue ? _keeps(one, r, by) : await _came(one, r, by, at);
     if (!aside) line.waits.remove(one);
     _settles(outcome is Unreachable);
@@ -320,12 +332,12 @@ class Presses {
   /// Send it, and ask for the screen as it is afterwards in the same answer: not while others wait, the last of them does; nor for what is done
   /// aside, whose screen may be older than one that others brought; and not where it leads somewhere else. Where the answer says who somebody is from
   /// now on, the screen is theirs.
-  Future<Answered?> _send(_One one, {String? key, bool quiet = false}) async {
+  Future<Answered?> _send(_One one, {String? key}) async {
     final action = one.action, secret = action.has('session') && !action['session'].isNull;
     final then = (one.visit?.went ?? true) && action['go'].isNull && !action['aside'].isTrue && _line.waits.length <= 1;
     try {
       return await _app.ask(action['method'].text, action['path'].text, body: secret ? {...?(one.body as Map?), 'session': _app.session} : one.body, on: one.of.on, key: key,
-        then: then && !secret, as: then && secret ? action['session'].text : null, lasts: !secret && !action['each'].isTrue, quiet: quiet);
+        then: then && !secret, as: then && secret ? action['session'].text : null, lasts: !secret && !action['each'].isTrue, quiet: true);
     } catch (_) { return null; }
   }
 
@@ -337,7 +349,7 @@ class Presses {
         await Future<void>.delayed(Duration(milliseconds: wait.round()));
         if (line != _line) return const Unreachable();
         // Asked for again under its key, it is still that change, and the answer is what has become of it.
-        final by = _app.stamp(), now = await _send(one, key: r.key, quiet: true);
+        final by = _app.stamp(), now = await _send(one, key: r.key);
         if (now == null || now.away || now.status == 202) continue;
         of.kept--; _late = true; _fresh = null;
         final outcome = await _came(one, now, by);

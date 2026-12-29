@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { App, asked, at, hurried, kept, left, listens, opened, said, says, screen, soon } from "./browser.mjs";
+import { App, asked, at, clock, hurried, kept, left, listens, opened, said, says, screen, soon, waits } from "./browser.mjs";
 import { asksFirst, broughtBack, leads } from "../src/visit.ts";
 
 const cases = JSON.parse(readFileSync(new URL("../../schemas/visits.json", import.meta.url), "utf8")), BACK = "http://here/app/main/desk";
@@ -63,6 +63,21 @@ test("the answer breaks off when they are back: it is asked again, is still that
   assert.deepEqual([asked[1].body.came.said, went], [{ paper: "signed" }, []]);
   await asked[1].says({ loan: "l-7" });
   assert.deepEqual(went, ["loan/l-7"]);
+});
+
+test("whoever is outside waits for nothing here: three seconds count until they leave, and anew once they are back", async (t) => {
+  const { app: before, home } = await opened(desk()), after = clock(t);
+  void fee(home).press(); await soon(); await after(3100); assert.ok(waits(before), "nobody says where to yet");
+  await asked[0].says({ address: "https://pay.example/c/7" }); assert.equal(left.at(-1), "https://pay.example/c/7");
+  assert.ok(!waits(before)); await after(60_000); assert.ok(!waits(before));
+  const { app } = await back("?paid=yes"); await after(2900); assert.deepEqual([asked.length, waits(app)], [1, false]);
+  await after(200); assert.ok(waits(app));
+  await asked[0].with({ paid: true }, desk()); assert.equal(app.view.notice.what, "done");
+});
+
+test("whoever left at once is not told to wait for that", async (t) => {
+  const { app, home } = await opened(desk()), after = clock(t);
+  void paper(home).press({ as: "Ada" }); await soon(); await after(4000); assert.deepEqual([left.at(-1), waits(app)], [TO, false]);
 });
 
 test("the answer has no address: there was nothing to do outside, and it is done", async () => {

@@ -327,13 +327,23 @@ internal class Pocket(private val disk: MutableMap<String, String> = mutableMapO
     override fun still() { tell = null }
 }
 
+/** The time that whoever waits for an answer has, which goes by when a test says so. */
+internal class Clock {
+    private var now = Duration.ZERO
+    var asked = 0
+        private set
+    suspend fun goesBy(time: Duration) { val until = now + time; asked += 1; while (now < until) delay(1) }
+    /** And then whoever has something to say has said it. */
+    suspend fun passes(time: Duration) { now += time; delay(20) }
+}
+
 /**
  * A phone that has the guest book open. What its app keeps outlives the app: `again` is the app killed and opened again.
  * `patience`: for how long it is asked again while nobody answers. Long, unless a test is about giving up: a computer that has
  * much to do stands still for a moment now and then.
  */
 internal class Phone(private val main: CoroutineScope, private val node: Boolean = false, private val patience: Duration = 20.seconds, device: Pocket = Pocket()) {
-    val host = Host()
+    val host = Host(); val clock = Clock()
     var device = device
         private set
     var app = open()
@@ -345,7 +355,7 @@ internal class Phone(private val main: CoroutineScope, private val node: Boolean
         device = device.killed()
         app = open()
     }
-    private fun open() = AppdApp(host, Pace(patience = patience, wait = 10.milliseconds, look = 10.milliseconds, poll = 60.seconds, together = 5.milliseconds, stayed = 30.milliseconds), device, main).also { it.begin(site(node), keyed = node) }
+    private fun open() = AppdApp(host, Pace(patience = patience, goesBy = clock::goesBy, wait = 10.milliseconds, look = 10.milliseconds, poll = 60.seconds, together = 5.milliseconds, stayed = 30.milliseconds), device, main).also { it.begin(site(node), keyed = node) }
 
     /** Collects a screen's view, as a composable does while it is there. */
     fun draws(screen: Screen, each: (Screen.View) -> Unit = {}): Job = main.launch { screen.view.collect { each(it) } }.also { shows += it }
@@ -387,3 +397,5 @@ internal fun onMain(test: suspend CoroutineScope.() -> Unit) = runBlocking {
     broke?.let { throw it }
     Unit
 }
+
+internal val Phone.waits get() = app.view.value.notice?.what == Notice.What.Waiting

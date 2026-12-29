@@ -56,6 +56,41 @@ void main() {
     expect([outcome.said, outcome.why, outcome.status, outcome.fields], ['That does not work', 'held', 422, {'book': 'Nobody has it', 'reader': 'Who is that?', 'due': 'Not before today'}]);
     expect([drawn(home), app.view.notice?.what], ['Somebody was quicker', Told.refused]);
   });
+  test('what takes longer than three seconds says so, until it is answered; what does not, says nothing', () { final clock = Clock(); return clock.under(() async {
+    final (app, home, device) = await opened(); final first = button(home).press({'book': 'Emma', 'reader': 'Ada'}); await soon(); await clock.passes(2900);
+    expect([waits(app), button(home).sending], [false, true]);
+    await device.changes.last.answers(const {}, desk()); await first; await clock.passes(5000);
+    expect(waits(app), false);
+    final second = button(home, 2).press(); await soon(); await clock.passes(2900); expect(waits(app), false);
+    await clock.passes(200); expect(waits(app), true);
+    await device.changes.last.answers(const {}, desk()); await second;
+    expect(waits(app), false, reason: 'it goes with the answer');
+  }); });
+  test('the three seconds begin with the press, also where it waits for one before it', () { final clock = Clock(); return clock.under(() async {
+    final (app, home, device) = await opened(); final first = button(home).press({'book': 'Emma', 'reader': 'Ada'}); await soon(); await clock.passes(2000);
+    final second = button(home, 2).press(); await soon(); await clock.passes(900);
+    await device.changes.last.answers(const {}, desk()); await first; await clock.passes(2000);
+    expect([waits(app), device.changes.length], [false, 2], reason: 'it was sent two seconds ago, and pressed 2.9 seconds ago');
+    await clock.passes(200); expect(waits(app), true);
+    await device.changes.last.answers(const {}, desk()); await second; expect(waits(app), false);
+  }); });
+  test('where the device knows that there is no connection it says that, and not that it takes a moment longer', () { final clock = Clock(); return clock.under(() async {
+    final (app, home, device) = await opened();
+    Future<void> cut(bool down) async {
+      unawaited(app.ask('GET', 'loans')); await soon(); await device.all.last.says(const {}, headers: down ? {'x-appd-offline': 'true'} : const {});
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await device.all.lastWhere((it) => it.to.path.contains('/_edge/nodes/')).says({'link': down ? 'down' : 'up', 'behind': false, 'components': ['main/desk 1.0.0'], 'outbox': {'pending': 0}});
+    }
+    final first = button(home).press({'book': 'Emma', 'reader': 'Ada'}); await soon(); await clock.passes(3100); expect(waits(app), true);
+    final asked = device.changes.last;
+    await cut(true); expect([app.view.link.down, waits(app)], [true, false]);
+    final second = button(home, 2).press(); await soon(); await clock.passes(3100); expect(waits(app), false);
+    await cut(false); await clock.passes(3100);
+    expect([app.view.link.down, waits(app)], [false, false], reason: 'neither is said of what was pressed before');
+    await asked.answers({'pending': true, 'id': 'c1'}, desk(), 202, {'x-appd-pending': 'c1'});
+    expect([await first is Kept, app.view.notice?.what], [true, Told.kept]);
+    unawaited(second);
+  }); });
   test('whatever did it died over it, and nobody knows how far it got: that is said, and no refusal; it is not sent again by itself, and pressed again it is that change', () async {
     const said = 'How far it got is not known';
     final (app, home, device) = await opened(); final pressed = button(home).press({'book': 'Emma', 'reader': 'Ada'}); await soon();

@@ -65,6 +65,30 @@ import Testing
         #expect(sent[0].then == nil && sent[1].then != nil, "the screen comes with the last answer")
     }
 
+    @Test("whoever is outside waits for nothing here: three seconds count until they leave, and anew once they are back")
+    func patience() async {
+        let answer = Promise<String?>(), (phone, home, out) = await phone { await answer.value }, waits = { phone.app.notice?.what == .waiting }
+        (phone.host.fee, phone.host.held) = ("https://pay.example/c/7", ["fees"])
+        let pressed = home.action(Self.fee).press()
+        await until { phone.clock.asked == 1 }
+        await phone.clock.passes(3.1)
+        #expect(waits(), "nobody says where to yet")
+        phone.host.held = []
+        await until { !out.went.isEmpty }
+        #expect(!waits())
+        await phone.clock.passes(60)
+        #expect(!waits())
+        phone.host.held = ["fees"]
+        answer.keep("library:/back?paid=yes")
+        await until { phone.clock.asked == 2 && phone.host.changes.count == 2 }
+        await phone.clock.passes(2.9)
+        #expect(!waits())
+        await phone.clock.passes(0.2)
+        #expect(waits())
+        phone.host.held = []
+        #expect(await pressed.value.isDone && phone.app.notice?.what == .done)
+    }
+
     @Test("an answer without an address: there was nothing to do outside, and it is done")
     func nowhere() async {
         let (phone, home, out) = await phone()

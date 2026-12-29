@@ -24,6 +24,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 // What somebody hears of what they pressed, in each case there is.
 class PressTest {
@@ -107,6 +108,83 @@ class PressTest {
         assertNull("pressed again, what was said of the last time is gone", home.action(sign).outcome)
         until { "Ada" in home.lines }
         assertNotEquals(phone.host.changes[0].key, phone.host.changes[1].key)
+    }
+
+    @Test fun `what takes longer than three seconds says so, until it is answered, and what does not, says nothing`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows()
+        phone.host.held = setOf("lines")
+        val first = home.action(sign).press(ada)
+        until { phone.clock.asked == 1 }
+        phone.clock.passes(2900.milliseconds)
+        assertTrue(!phone.waits && home.action(sign).sending)
+        phone.host.held = emptySet()
+        assertTrue(first.await().isDone)
+        phone.clock.passes(5.seconds)
+        assertFalse(phone.waits)
+        phone.host.held = setOf("lines")
+        val second = home.action(sign).press(mapOf("name" to "Grace"))
+        until { phone.clock.asked == 2 }
+        phone.clock.passes(2900.milliseconds)
+        assertFalse(phone.waits)
+        phone.clock.passes(200.milliseconds)
+        assertTrue(phone.waits)
+        phone.host.held = emptySet()
+        assertTrue(second.await().isDone)
+        assertFalse("it goes with the answer", phone.waits)
+    }
+
+    @Test fun `the three seconds begin with the press, also where it waits for one before it, and it is said until the last is answered`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows()
+        phone.host.held = setOf("lines", "letters")
+        val first = home.action(sign).press(ada)
+        until { phone.host.changes.size == 1 && phone.clock.asked == 1 }
+        phone.clock.passes(2.seconds)
+        val second = home.action(letter("A"), "letters").press()
+        until { phone.clock.asked == 2 }
+        phone.clock.passes(1100.milliseconds)
+        assertTrue(phone.waits)
+        phone.host.held = setOf("letters")
+        assertTrue(first.await().isDone)
+        phone.clock.passes(1800.milliseconds)
+        assertTrue("it was sent 1.8 seconds ago, and pressed 2.9 seconds ago", !phone.waits && phone.host.changes.size == 2)
+        phone.clock.passes(200.milliseconds)
+        assertTrue(phone.waits)
+        phone.host.held = emptySet()
+        assertTrue(second.await().isDone)
+        assertFalse(phone.waits)
+    }
+
+    @Test fun `it is never said of what nobody waits for`() = onMain {
+        val phone = Phone(this); val (home) = phone.shows(); val long = button("Write to all", "POST", "letters", obj("letter" to "A"), "aside" to true)
+        phone.host.held = setOf("letters")
+        val all = home.action(long).press()
+        until { phone.host.changes.size == 1 }
+        phone.clock.passes(4.seconds)
+        assertTrue(phone.clock.asked == 0 && phone.app.view.value.notice == null)
+        phone.host.held = emptySet()
+        assertTrue(all.await().isDone)
+    }
+
+    @Test fun `where the device knows that there is no connection it says that, and not that it takes a moment longer`() = onMain {
+        val phone = Phone(this, node = true); val (home) = phone.shows()
+        phone.host.held = setOf("lines", "letters")
+        val first = home.action(sign).press(ada)
+        until { phone.host.changes.size == 1 && phone.clock.asked == 1 }
+        phone.clock.passes(1.seconds)
+        val second = home.action(letter("A"), "letters").press()
+        until { phone.clock.asked == 2 }
+        phone.clock.passes(2100.milliseconds)
+        assertTrue(phone.waits)
+        phone.host.node = true; phone.host.alone = true
+        home.refresh()
+        until { phone.app.view.value.link.down }
+        assertTrue(phone.app.view.value.link.down && !phone.waits)
+        phone.clock.passes(5.seconds)
+        assertFalse("neither of the one nor of the other", phone.waits)
+        phone.host.held = emptySet()
+        assertTrue(first.await() is Outcome.Kept)
+        assertEquals(Notice.What.Kept, phone.app.view.value.notice?.what)
+        second.await()
     }
 
     @Test fun `whatever did it died over it, and nobody knows how far it got, which is said, and no refusal, and it is not sent again by itself`() = onMain {

@@ -33,6 +33,13 @@ export function meets({ equals, atLeast, below }: Block, value: unknown): boolea
 /** What a press does. It does nothing where the shell has no such screen, or where nothing here knows what it says: then it is no button. */
 export const doing = (press: any): Block | undefined => (press && (typeof press.to === "string" || (press.put && typeof press.put === "object") || typeof press.press === "function") ? press : undefined);
 export const kindOf = (block: Block): string | undefined => { for (const name in block) if (KINDS.has(name) && block[name] && typeof block[name] === "object") return name; return; };
+/** How a block looks while something is so. What is pressed looks pressed at once, also where its component says nothing of that: it is fainter until there is an answer. (Not where each
+ *  press counts: nobody waits for the last one there.) */
+export const states = ({ states, press, style }: Block): Block[] => {
+  const all = list(states), sends = typeof press?.path === "string" && !press.each && !all.some((one) => one?.state === "sending") && !number(style?.opacity);
+  return sends ? [SENT, ...all] : all;
+};
+const SENT: Block = { state: "sending", style: { opacity: 0.6 } };
 /** What is in a block. */
 export const within = (block: Block): Block[] => { const body = block[kindOf(block) ?? ""]; return list(body?.children ?? body?.rows); };
 /** A day, with its year. `day` says that only where it is not this year, which is the year where the reader is (the cases: sdk/schemas/days.json). */

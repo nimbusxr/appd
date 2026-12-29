@@ -5,7 +5,7 @@
 // A block that is the same object as before is not drawn again, and one with a `key` is the one it was, wherever it stands now. A block that
 // nothing here knows, and a piece that the application has nothing for (`pieces`), is replaced by its `fallback`, or left out.
 import type { Style } from "@nimbusxr/appd-web/blocks/look";
-import { acts, doing, INPUTS, list, number, which, whys, within } from "@nimbusxr/appd-web/blocks/says";
+import { acts, doing, INPUTS, list, number, states, which, whys, within } from "@nimbusxr/appd-web/blocks/says";
 import { Component, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from "react";
 import { Animated, Image, Modal, PixelRatio, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View, type AccessibilityRole, type PressableProps, type ViewStyle } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -128,7 +128,7 @@ function Drawn({ block, up, at, kind, it }: Its & { kind: string; it: Block }): 
   const names = useMemo(() => stage.heeds(block, it, kind, press), [stage, block, it, kind, press]);
   const so = useSyncExternalStore(useMemo(() => stage.hears(names), [stage, String(names)]), () => stage.so(block, it, kind, actor));
   const holds: number[] = so ? JSON.parse(so)[0] : [];
-  const style: Style = useMemo(() => Object.assign({}, it.style, ...list(it.states).filter((_, i) => holds[i]).map((one) => one.style)), [it, String(holds)]);
+  const style: Style = useMemo(() => Object.assign({}, it.style, ...states(it).filter((_, i) => holds[i]).map((one) => one.style)), [it, String(holds)]);
   const letters = useMemo(() => lettered(around.letters, style, palette), [around.letters, style, palette]);
   const here = useMemo<Here>(() => (letters === around.letters && actor === around.actor && !around.column && around.sight === undefined && !around.columns && !around.tall && !around.rowed ? around : { ...around, letters, actor, column: undefined, sight: undefined, columns: undefined, tall: undefined, rowed: undefined }), [around, letters, actor]);
   // Which refusals are said here: the others are for the application to say.

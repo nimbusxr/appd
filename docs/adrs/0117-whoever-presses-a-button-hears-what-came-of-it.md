@@ -37,6 +37,8 @@ const { what, fields } = await lend.press({ book, reader });      // web; Swift 
   A button that was drawn for them does nothing any more, also where a finger is on it still or a page has not taken it away.
 - **A button is a value** of what the component said and of what is known of it (`sending`, `underway`, `outcome`): another one when something of it changes, and otherwise
   the same, so a UI library that compares draws only what is new.
+- **Whoever waits is told so.** A button is fainter from the press until there is an answer, also where its component says nothing of `sending`. Three seconds after the press the app is told `waiting`, once,
+  however many wait and however often it was tried in between, and shows its own words for that until there is an answer. A device that knows of no connection says that in its place, and nothing is said of what is done `aside`.
 
 ### One after another
 

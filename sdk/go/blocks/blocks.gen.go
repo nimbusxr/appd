@@ -158,7 +158,8 @@ type Block struct {
 	Scroll                                                                                      *Scroll                 `json:"scroll,omitempty"`
 	Show                                                                                        *Condition              `json:"show,omitempty"`
 	Slider                                                                                      *Slider                 `json:"slider,omitempty"`
-	// How it looks while something is so. Of two that say the same, the later one counts                               
+	// How it looks while something is so. Of two that say the same, the later one counts. What                         
+	// is sent is fainter until there is an answer, where nothing is said here of `sending`                             
 	States                                                                                      *[]State                `json:"states,omitempty"`
 	// It is scrolled with the others until it is at the upper edge, or `top` in its `style`                            
 	// away from it, and stays there while what it is in is in sight. For a direct child of what                        

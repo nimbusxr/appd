@@ -14,6 +14,7 @@ import us.nimbusxr.appd.isNull
 import us.nimbusxr.appd.json
 import us.nimbusxr.appd.get
 import us.nimbusxr.appd.list
+import us.nimbusxr.appd.number
 import us.nimbusxr.appd.text
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -39,6 +40,15 @@ class BlocksTest {
         val said = json(File("../../schemas/conditions.json").readText())["cases"].list
         assertTrue(said.size > 10)
         for (one in said) for (so in listOf(true, false)) for (it in one[if (so) "holds" else "not"].list) assertEquals("${one["name"].text}: $it", so, Condition(one["condition"]).value.holds(it))
+    }
+
+    @Test fun `how faint a block is while what was pressed on it is on its way`() {
+        val said = json(File("../../schemas/conditions.json").readText())["sending"].list
+        assertTrue(said.size > 5)
+        for (one in said) {
+            val says = listOf(one["block"]["style"]) + Block.all(listOf(one["block"]), emptyList()).single().states.filter { it.first.state == Condition.State.Sending }.map { it.second }
+            assertEquals(one["name"].text, one["opacity"].number, says.mapNotNull { it["opacity"].number }.lastOrNull())
+        }
     }
 
     /** Two panels on a screen, which keeps what was put there: what a real one does is `ScreenTest`'s. */

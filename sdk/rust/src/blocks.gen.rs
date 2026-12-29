@@ -212,7 +212,8 @@ pub struct Block {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slider: Option<Slider>,
 
-    /// How it looks while something is so. Of two that say the same, the later one counts
+    /// How it looks while something is so. Of two that say the same, the later one counts. What
+    /// is sent is fainter until there is an answer, where nothing is said here of `sending`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub states: Option<Vec<State>>,
 

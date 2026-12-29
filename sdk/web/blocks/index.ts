@@ -11,7 +11,7 @@ import type { Action, Panel, Place, ScreenView } from "../src/index.ts";
 // (Loaded with the rest, a quarter of it all: it also says where things rest, so a screen that needs it would wait for a file of its own before anything is drawn.)
 import { Follow, STOPS } from "./follow.ts";
 import { BASE, css, dress, wide, type Style, type Theme } from "./look.ts";
-import { about, acts, agrees, type Block, called, doing, INPUTS, kindOf, list, meets, named, number, offers, read, SCREEN, tells, which, whys, within, written } from "./says.ts";
+import { about, acts, agrees, type Block, called, doing, INPUTS, kindOf, list, meets, named, number, offers, read, SCREEN, states, tells, which, whys, within, written } from "./says.ts";
 
 export { colour, dress } from "./look.ts";
 export type { Block } from "./says.ts";
@@ -556,7 +556,7 @@ class Root {
   }
   /** How it looks now. What it goes by is said as words, and worked out once for all that say the same: of two hundred rows, each does. */
   private look(node: Node): void {
-    const { kind, it, up, face, press } = node, body = it[kind], { from = 0, to = 1 } = body ?? {}, held = list(it.states).filter((one) => one && this.holds(one, node)).map((one) => one.style);
+    const { kind, it, up, face, press } = node, body = it[kind], { from = 0, to = 1 } = body ?? {}, held = states(it).filter((one) => one && this.holds(one, node)).map((one) => one.style);
     // (In a table it goes by the others too.)
     const by = kind === "table" || up?.up?.kind === "table" ? "" : JSON.stringify([kind, it.style, held, it.transition, it.sticky, up?.kind, OF[kind]?.map((word) => body[word]), to <= from]);
     let all = this.looks.get(by);
@@ -657,7 +657,7 @@ class Root {
     return (!why || this.refused.has(this.named(why))) && (agreed === undefined || !!this.panel.handed(agreed).agrees) && (!show || this.holds(show, node));
   }
   /** This one, and whatever is in it, is looked at again. */
-  private touch(node: Node): void { if (node.up && node.it.states) this.look(node); let other = false; for (const kid of node.kids) { other = this.moved(kid) || other; this.touch(kid); } if (other) this.place(node); }
+  private touch(node: Node): void { if (node.up && states(node.it).length) this.look(node); let other = false; for (const kid of node.kids) { other = this.moved(kid) || other; this.touch(kid); } if (other) this.place(node); }
   /** Is it there now, and was not, or the other way round? */
   private moved(node: Node): boolean { const was = node.shown; return (node.shown = this.shows(node)) !== was; }
   private named(name: string): string { return name.includes("/") ? name : `${this.panel.id}/${name}`; }

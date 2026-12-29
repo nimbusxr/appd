@@ -161,6 +161,8 @@ internal class Press(val action: JsonElement, val body: JsonElement?, val doing:
     /** The key it was sent with, from the first time; and whether it goes in a request of its own. */
     var key: String? = null
     var alone = false
+    /** What says after a while that it takes a moment longer. */
+    var late: Job? = null
 
     /** What its component is told of the address outside, for which `body` has a place; and whether they were there. */
     var came: JsonElement = jsonOf(mapOf("at" to back))

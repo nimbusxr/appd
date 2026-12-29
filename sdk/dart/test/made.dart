@@ -44,3 +44,23 @@ Future<(AppdApp, Screen, Made)> opened([Made? on]) async {
 Action button(Screen on, [int which = 1]) => on.view.panels.first.action(on.view.panels.first.pieces[which]['action']);
 String drawn(Screen on) => on.view.panels.first.pieces.first['text'].text;
 Iterable<String> keys(Made it) => Json.of(it.kept.entries.where((one) => one.key.endsWith('unanswered')).firstOrNull?.value ?? '{}').entries.expand((one) => one.$2.list).map((one) => one['key'].text);
+
+/// A clock for whoever waits for three seconds, which goes by when a test says so. Whatever else waits goes by the real one.
+class Clock {
+  var _now = Duration.zero; final _all = <_Rung>[];
+  T under<T>(T Function() test) => runZoned(test, zoneSpecification: ZoneSpecification(createTimer: (_, parent, zone, after, rings) {
+    if (after != const Duration(seconds: 3)) return parent.createTimer(zone, after, rings);
+    final one = _Rung(_now + after, rings); _all.add(one); return one;
+  }));
+  Future<void> passes(int milliseconds) async {
+    _now += Duration(milliseconds: milliseconds);
+    for (final one in [..._all]) { if (one.isActive && one.at <= _now) { one.cancel(); one.rings(); } }
+    await soon();
+  }
+}
+class _Rung implements Timer {
+  _Rung(this.at, this.rings); final Duration at; final void Function() rings;
+  @override bool isActive = true; @override int get tick => 0;
+  @override void cancel() => isActive = false;
+}
+bool waits(AppdApp app) => app.view.notice?.what == Told.waiting;

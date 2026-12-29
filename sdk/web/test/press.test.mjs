@@ -1,7 +1,7 @@
 // What somebody hears of what they pressed, in each case there is: node sdk/web/test/press.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { App, asked, drawn, goes, hurried, kept, opened, said, says, screen, soon } from "./browser.mjs";
+import { App, asked, clock, drawn, goes, hurried, kept, opened, said, says, screen, soon, waits } from "./browser.mjs";
 
 /** A library's desk: a button that lends, one that only takes note, and one of which each press counts. */
 const LEND = { label: "Lend", method: "POST", path: "/loans", body: { book: { $value: "book" }, to: { name: { $value: "reader" } }, desk: "one" }, done: "{book} is lent" };
@@ -615,4 +615,52 @@ test("a press that wants the device's owner goes out with their yes, and else no
   app.owner = async () => "yes";
   void press(); await soon();
   assert.deepEqual(asked[had].body, { book: "Emma", to: { name: "Ada" }, desk: "one" });
+});
+
+test("what takes longer than three seconds says so, until it is answered; what does not, says nothing", async (t) => {
+  const { app, home } = await opened(desk()), after = clock(t);
+  const first = lend(home).press({ book: "Emma", reader: "Ada" }); await soon(); await after(2900);
+  assert.deepEqual([waits(app), lend(home).sending], [false, true]);
+  await asked[0].with({}, desk()); await first; await after(5000);
+  assert.ok(!waits(app));
+  const second = one(home).press(); await soon(); await after(2900); assert.ok(!waits(app));
+  await after(200); assert.ok(waits(app));
+  await asked.at(-1).with({}, desk()); await second;
+  assert.ok(!waits(app), "it goes with the answer");
+});
+
+test("the three seconds begin with the press, also where it waits for one before it", async (t) => {
+  const { app, home } = await opened(desk()), after = clock(t);
+  const first = lend(home).press({ book: "Emma", reader: "Ada" }); await soon(); await after(2000);
+  const second = one(home).press(); await soon(); await after(900);
+  await asked[0].with({}, desk()); await first; await after(2000);
+  assert.deepEqual([waits(app), asked.length], [false, 2], "it was sent two seconds ago, and pressed 2.9 seconds ago");
+  await after(200); assert.ok(waits(app));
+  await asked[1].with({}, desk()); await second; assert.ok(!waits(app));
+});
+
+test("where several take longer, it is said until the last is answered; and never of what nobody waits for", async (t) => {
+  const LONG = { label: "Count the shelf", method: "POST", path: "/counts", aside: true }, { app, home } = await opened(desk("home", { action: LONG })), after = clock(t);
+  void home.view.panels[0].pieces.at(-1).action.press(); await soon(); await after(4000);
+  assert.ok(!waits(app));
+  const first = one(home).press(); await soon(); const second = remove(home).press(); await soon(); await after(3100);
+  assert.ok(waits(app));
+  await asked[1].with({}, desk()); await first; assert.ok(waits(app));
+  await asked[2].with({}, desk()); await second; assert.ok(!waits(app));
+});
+
+test("where the device knows that there is no connection it says that, and not that it takes a moment longer", async (t) => {
+  const { app, home } = await opened(desk()), after = clock(t), link = async (link) => {
+    await asked.findLast((a) => a.path === "/_edge/nodes/default").says({ link, behind: false, components: ["main/desk 1.0.0"], outbox: { pending: 0, refused: 0, held: 0 } });
+  };
+  // (Whatever this device answers by itself, it says so: then the page asks how it is with the connection.)
+  void app.ask("GET", "loans"); await soon(); await asked.at(-1).says({}, 200, { "x-appd-offline": "true" }); await after(60); await link("up");
+  const first = lend(home).press({ book: "Emma", reader: "Ada" }); await soon(); await after(3100); assert.ok(waits(app));
+  void app.ask("GET", "loans"); await soon(); await asked.at(-1).says({}, 200, { "x-appd-offline": "true" }); await after(60); await link("down");
+  assert.deepEqual([app.view.link.down, waits(app)], [true, false]);
+  const second = one(home).press(); await soon(); await after(3100); assert.ok(!waits(app));
+  void app.ask("GET", "loans"); await soon(); await asked.at(-1).says({}); await after(60); await link("up"); await after(3100);
+  assert.deepEqual([app.view.link.down, waits(app)], [false, false], "neither is said of what was pressed before");
+  await asked.find((a) => a.path.endsWith("/loans") && a.method === "POST").with({ pending: true, id: "c1" }, desk(), 202); assert.equal((await first).what, "kept");
+  assert.equal(app.view.notice.what, "kept"); void second;
 });

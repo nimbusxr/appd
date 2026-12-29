@@ -6,8 +6,8 @@ import { createElement, useCallback, useEffect, useImperativeHandle, useLayoutEf
 
 /** The field that is on the screen, and all that it was told since something was typed. */
 export const typing = { field: undefined, told: [], urgent: (does) => does() };
-/** All texts on the screen, how large a view is that is asked for its size and how far down it is, what wants to hear when it is laid out anew, and which view that is; and where the page was scrolled to by the app. */
-export const screen = { texts: new Set(), size: () => [390, 50], down: () => 0, laid: new Map(), scrolled: [] };
+/** All texts on the screen, how large a view is that is asked for its size and how far down it is, what wants to hear when it is laid out anew, and which view that is; where the page was scrolled to by the app; and what can be pressed, as it was drawn last. */
+export const screen = { texts: new Set(), size: () => [390, 50], down: () => 0, laid: new Map(), scrolled: [], button: undefined };
 /** What each view of the phone's own was told last, by its name. */
 export const natives = {};
 const draws = ({ children }) => (typeof children === "string" ? null : children ?? null);
@@ -18,6 +18,7 @@ const View = ({ ref, style, onLayout, children }) => {
   useLayoutEffect(() => { if (!onLayout) return; screen.laid.set(onLayout, its.current); return () => void screen.laid.delete(onLayout); }, [onLayout]);
   return createElement("div", { ref: its, "data-lays": JSON.stringify(flat(style)) }, draws({ children }));
 };
+const Pressable = (told) => { useLayoutEffect(() => { screen.button = told; }); return createElement(View, told); };
 /** Two views, as React Native has them: what is in sight, and in it all that there is. */
 const ScrollView = ({ innerViewRef, horizontal, style, contentContainerStyle, onContentSizeChange, children, ...rest }) => {
   const way = { flexDirection: horizontal ? "row" : "column" }, long = useCallback(({ nativeEvent: { layout } }) => onContentSizeChange?.(layout.width, layout.height), [onContentSizeChange]);
@@ -34,7 +35,7 @@ export class Value {
   interpolate() { return this; }
 }
 globalThis.phone = {
-  TextInput, View, Text, Pressable: View, ScrollView, Modal: draws, GestureHandlerRootView: draws, Image: draws, Switch: draws,
+  TextInput, View, Text, Pressable, ScrollView, Modal: draws, GestureHandlerRootView: draws, Image: draws, Switch: draws,
   Animated: { Value, View, ScrollView, createAnimatedComponent: () => View, event: () => () => {} }, Easing: {}, Platform: { OS: "ios" }, PixelRatio: { get: () => 3 },
   StyleSheet: { create: (all) => all, absoluteFill: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 } }, codegenNativeComponent: (name) => (told) => { natives[name] = told; return createElement(View, told); }, codegenNativeCommands: () => ({}), processColor: (color) => color, useColorScheme: () => "light", useWindowDimensions: () => ({ width: 390, height: 844 }),
 };

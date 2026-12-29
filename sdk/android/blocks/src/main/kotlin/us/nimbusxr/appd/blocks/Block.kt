@@ -10,6 +10,7 @@ import us.nimbusxr.appd.text
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal enum class Kind(val word: String?) {
     Row("row"), Column("column"), Layers("layers"), Grid("grid"), Scroll("scroll"), Table("table"),
@@ -49,7 +50,14 @@ internal class Block private constructor(val json: JsonElement, val id: String, 
     val children: List<Block> get() = made ?: all(it[kind.holds].list, before).also { made = it; before = emptyList() }
     /** What is drawn where the app has nothing for it. */
     val fallback: Block? = json["fallback"].takeIf { !it.isNull }?.let { of(it, "fallback", was?.fallback) }
-    val states: List<Pair<Condition, JsonElement>> = json["states"].list.map { Condition(it) to it["style"] }
+    /**
+     * How it looks while something is so. What is pressed looks pressed at once, also where its component says nothing of that: it is fainter until there is an
+     * answer. (Not where each press counts: nobody waits for the last one there.)
+     */
+    val states: List<Pair<Condition, JsonElement>> = json["states"].list.map { Condition(it) to it["style"] }.let { all ->
+        val sends = !json["press"]["path"].isNull && !json["press"]["each"].isTrue && json["style"]["opacity"].number == null && all.none { it.first.state == Condition.State.Sending }
+        if (sends) listOf(Sent) + all else all
+    }
     val show: Condition? = json["show"].takeIf { !it.isNull }?.let(::Condition)
     val press = does(json["press"])
     val hold = does(json["hold"])
@@ -98,6 +106,8 @@ internal class Block private constructor(val json: JsonElement, val id: String, 
     companion object {
         /** One that leads to a screen that is not there says nothing: that is no press. */
         fun does(said: JsonElement) = if (said["path"].isNull && said["put"].isNull && said["to"].place == null) JsonNull else said
+
+        private val Sent = Condition(JsonObject(mapOf("state" to JsonPrimitive("sending")))) to JsonObject(mapOf("opacity" to JsonPrimitive(0.6)))
 
         /** `was`: what was in its place before. */
         fun of(json: JsonElement, id: String, was: Block?): Block = if (was != null && was.id == id && (was.json === json || was.json == json)) was else Block(json, id, was?.takeIf { it.id == id })

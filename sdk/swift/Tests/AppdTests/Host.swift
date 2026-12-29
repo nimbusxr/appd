@@ -266,8 +266,23 @@ extension JSON: ExpressibleByStringLiteral, ExpressibleByArrayLiteral, Expressib
 }
 
 /// A phone that has the guest book open. What its app keeps outlives the app: `again` is the app killed and opened again.
+/// The time that whoever waits for an answer has, which goes by when a test says so.
+@MainActor final class Clock {
+    private(set) var now = 0.0, asked = 0
+    func goesBy(_ seconds: Double) async throws {
+        let until = now + seconds
+        asked += 1
+        while now < until - 1e-6 { try await Task.sleep(for: .milliseconds(1)) }
+    }
+    /// And then whoever has something to say has said it.
+    func passes(_ seconds: Double) async {
+        now += seconds
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+}
+
 @MainActor final class Phone {
-    let host = Host()
+    let host = Host(), clock = Clock()
     private(set) var app: AppdApp
     /// `patience`: for how many seconds it is asked again while nobody answers. Long, unless a test is about giving up: a
     /// computer that has much to do stands still for a moment now and then.
@@ -281,18 +296,18 @@ extension JSON: ExpressibleByStringLiteral, ExpressibleByArrayLiteral, Expressib
         (self.node, self.patience, self.safe) = (node, patience, safe)
         defaults = UserDefaults(suiteName: name)!
         for (name, value) in had { defaults.set(value, forKey: name) }
-        app = Self.app(host, defaults, safe, node, patience)
+        app = Self.app(host, defaults, safe, node, patience, clock)
     }
     func again() {
         for task in shows { task.cancel() }
-        app = Self.app(host, defaults, safe, node, patience)
+        app = Self.app(host, defaults, safe, node, patience, clock)
     }
     /// What a backup of the app has of its settings.
     var settings: [String: Any] { defaults.persistentDomain(forName: name) ?? [:] }
     deinit { UserDefaults.standard.removePersistentDomain(forName: name) }
 
-    private static func app(_ host: Host, _ defaults: UserDefaults, _ safe: Pocket, _ node: Bool, _ patience: Double) -> AppdApp {
-        let app = AppdApp(by: host, pace: Pace(patience: patience, wait: 0.01, look: 0.01, poll: 60, together: 0.005, stayed: 0.03), defaults: defaults, safe: safe)
+    private static func app(_ host: Host, _ defaults: UserDefaults, _ safe: Pocket, _ node: Bool, _ patience: Double, _ clock: Clock) -> AppdApp {
+        let app = AppdApp(by: host, pace: Pace(patience: patience, goesBy: { try await clock.goesBy($0) }, wait: 0.01, look: 0.01, poll: 60, together: 0.005, stayed: 0.03), defaults: defaults, safe: safe)
         app.begin(site(node), keyed: node)
         return app
     }

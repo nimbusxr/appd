@@ -80,6 +80,8 @@ internal class Network : Wire {
 internal class Pace(
     /** For how long a change is asked for again while nobody answers. */
     val patience: Duration = 1.minutes,
+    /** After so long without an answer, whoever pressed is told that it takes a moment longer; and how that time goes by. */
+    val late: Duration = 3.seconds, val goesBy: suspend (Duration) -> Unit = { delay(it) },
     /** The first wait before asking again. The next are longer each time. */
     val wait: Duration = 300.milliseconds,
     /** How often a node is asked what became of what it keeps, and everything where there is nothing to listen to. */
@@ -231,9 +233,9 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
     /**
      * Asks, and asks again while whoever holds this is being taken over by another process, or another region: that takes
      * seconds, or half a minute. A read is given up where nobody is there at all; a change (`again`) is not, unless this
-     * device knows that it has no connection. `slow` is called when it takes longer than a moment.
+     * device knows that it has no connection.
      */
-    suspend fun ask(request: Request?, again: Boolean = false, slow: () -> Unit = {}): Heard {
+    suspend fun ask(request: Request?, again: Boolean = false): Heard {
         if (request == null) return Heard.Nobody()
         val began = TimeSource.Monotonic.markNow()
         var wait = pace.wait
@@ -257,7 +259,6 @@ internal class Talk(val site: Site, val session: String, private val wire: Wire,
             }
             val pause = Pace.again(wait, said)
             if (began.elapsedNow() + pause > pace.patience) return Heard.Nobody(why)
-            if (pause > 700.milliseconds) slow()
             delay(pause)
             wait = minOf(wait * 1.6, 2.5.seconds)
         }

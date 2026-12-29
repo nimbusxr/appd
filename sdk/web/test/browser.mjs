@@ -72,3 +72,6 @@ export async function opened(first = says("home")) {
 }
 /** Show a screen, in the place of another. */
 export function goes(app, from, to) { const it = app.screen(to); it.leave_ = it.subscribe(() => {}); from.leave_(); return it; }
+/** A clock that stands still between two of its steps. */
+export const clock = (t) => { t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() }); return async (ms) => { t.mock.timers.tick(ms); await soon(); }; };
+export const waits = (app) => app.view.notice?.what === "waiting";

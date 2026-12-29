@@ -775,7 +775,7 @@ No app had to know what a cover is. A component has said it in blocks, and the n
 
 ## With no connection
 
-Open a book that nobody has. Then stop appd with Ctrl+C, and go on using the page: every screen you opened before is still there. Type a name and press "Lend it". The page says "One moment…" and keeps trying. Start `appd dev` again, and the book is lent, without another click.
+Open a book that nobody has. Then stop appd with Ctrl+C, and go on using the page: every screen you opened before is still there. Type a name and press "Lend it". The button turns pale, after three seconds the page says "One moment…", and it keeps trying. Start `appd dev` again, and the book is lent, without another click.
 
 After a minute it gives up and says "Could not connect. Try again.", and what you typed stays in the field. It says so at once where the browser itself has no network. Components can also go on by themselves then: that is what [Working without a connection](/guides/offline/) is about.
 
