@@ -7,6 +7,11 @@ name: acceptance
 on:
   # From ci.yml, which knows whether a change needs it.
   workflow_call:
+    inputs:
+      server:
+        description: Whether the change can have to do with edge servers. Then what they are asked for is asked of one as well.
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -283,6 +288,25 @@ jobs:
       - uses: ./.github/actions/scenarios
         with:
           part: ${{ matrix.part }}
+
+  # What nodes and devices do, once more: with an edge server in the place of the edge host.
+  server:
+    if: inputs.server
+    needs: [appd, components, edge, axx]
+    name: server ${{ matrix.shard }}/4
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/scenarios
+        with:
+          part: server ${{ matrix.shard }}/4
 
   # And those that take a region, a zone, a server or a building's line away: each on a machine of its own, with a cloud on it (acceptance/cloud/).
   cloud:

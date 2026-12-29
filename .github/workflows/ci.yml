@@ -37,6 +37,7 @@ jobs:
       web: ${{ steps.needed.outputs.web }}
       apple: ${{ steps.needed.outputs.apple }}
       acceptance: ${{ steps.needed.outputs.acceptance }}
+      server: ${{ steps.needed.outputs.server }}
     steps:
       # A pull request is checked out as if it were merged: it differs from its first parent by what it changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -177,6 +178,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.acceptance == 'true'
     uses: ./.github/workflows/acceptance.yml
+    with:
+      server: ${{ needs.changes.outputs.server == 'true' }}
 
   # What a pull request has to have passed. A job that it did not need counts as passed.
   ci-ok:

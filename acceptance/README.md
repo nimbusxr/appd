@@ -34,7 +34,7 @@ scenarios tagged `@cloud` take regions and zones away, and run only with the pro
 
 GitHub runs all that need no phone, for every pull request and every push to main (`.github/workflows/acceptance.yml`). A few machines build what a run
 needs, side by side, and each of some sixty others takes that as it is and runs its share. So nothing is built on those (`axx.github.yaml`), and what is
-waited for longest decides how long all of it takes. For that the scenarios are in five kinds, by their tags:
+waited for longest decides how long all of it takes. For that the scenarios are in kinds, by their tags:
 
 | | Which | Why |
 |---|---|---|
@@ -43,6 +43,7 @@ waited for longest decides how long all of it takes. For that the scenarios are 
 | `alone` | `@isolated`: they kill the process that everybody shares | One after another, and nobody waits for them |
 | `cloud` | `@cloud`: they take a region, a zone, a server or a building's line away | Each has a machine and a cloud to itself, which stands after half a minute (`axx.github-cloud.yaml`, over `axx.cloud.yaml`) |
 | `others` | All the rest | |
+| `server` | What nodes and devices do (`features/appd/offline`, `embeds`, `follows`, `after` and `limits`, and of the examples what is done with no connection), once more | An edge server is in the place of the edge host there (`axx.github-server.yaml`). Only for a change that can have to do with it (`.github/ci/needed.sh`) |
 
 Within a kind axx gives every machine the same number of them (`axx run --shard 3/16`). Of a part that fails GitHub keeps for a week what axx reported, what
 the services logged and what the browsers did. Those that need a phone run on our own machines only.

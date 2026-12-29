@@ -55,16 +55,17 @@ runs:
       env:
         PART: ${{ inputs.part }}
       run: |
-        profile=github workers=4 tags="not @cloud and not @ios and not @android and not @flutter and not @react-native"
+        profile=github workers=4 paths=() tags="not @cloud and not @ios and not @android and not @flutter and not @react-native"
         case "$PART" in
           compilers*) tags+=" and @compilers" ;;
           alone*) tags+=" and not @compilers and @isolated" ;;
           waits*) tags+=" and not @compilers and not @isolated and @waits" workers=10 ;;
           others*) tags+=" and not @compilers and not @isolated and not @waits" ;;
+          server*) profile=github,github-server tags+=" and not @compilers and not @device" paths=(features/appd/{offline,embeds,follows,after,limits} features/examples/{omnichannel/offline,distribution}) ;;
           cloud*) profile=cloud,github-cloud tags=@cloud workers=1 ;;
           *) echo "no scenarios are called $PART" >&2; exit 1 ;;
         esac
-        axx run --profile "$profile" --tags "$tags" --shard "${PART#* }" --workers "$workers" --format progress --format junit:build/axx/junit.xml --format messages:build/axx/messages.ndjson
+        axx run --profile "$profile" --tags "$tags" "${paths[@]}" --shard "${PART#* }" --workers "$workers" --format progress --format junit:build/axx/junit.xml --format messages:build/axx/messages.ndjson
     - if: always()
       id: named
       shell: bash

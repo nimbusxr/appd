@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nimbusxr/axx/main/schemas/v0/axx.schema.json
+# On GitHub's machines (.github/workflows/acceptance.yml), over the profile `github`: an edge server in the place of the edge host, as
+# axx.server.yaml has it elsewhere. `appd-edge`, which the handhelds run here too, was built by another machine before.
+services:
+  edge:
+    command: exec mise exec -- node ../framework/cli/edge.mjs serve --port 8790 --built --authority keys/authority.pem
+    shell: true

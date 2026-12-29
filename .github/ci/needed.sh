@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Which jobs of ci.yml a change needs, by the files it changes, one on each line of stdin. It says rust, web, apple and acceptance,
-# each true or false, and download: whether release.yml has to build and try what somebody downloads, and the image. What is
+# Which jobs of ci.yml a change needs, by the files it changes, one on each line of stdin. It says rust, web, apple, acceptance and server
+# (the scenarios once more, against an edge server), each true or false, and download: whether release.yml has to build and try what somebody downloads, and the image. What is
 # always run is not said here. A file that no line below knows needs them all.
 #   git diff --name-only HEAD^1 HEAD | .github/ci/needed.sh
 #   .github/ci/needed.sh all | none
 set -euo pipefail
 
-rust=false web=false apple=false acceptance=false download=false
+rust=false web=false apple=false acceptance=false server=false download=false
 every() { rust=true web=true apple=true; }
 case "${1:-}" in
-  all) every; acceptance=true; download=true ;;
+  all) every; acceptance=true; server=true; download=true ;;
   none) ;;
   *)
     while IFS= read -r file; do
@@ -43,11 +43,24 @@ case "${1:-}" in
         "" | *.md | docs/* | LICENSE | NOTICE | lefthook.yml | .gitignore) ;;
         sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/* | starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/*) ;;
         acceptance/demos/* | acceptance/test-ios/* | acceptance/test-android/* | acceptance/test-flutter/* | */ios/* | */android/* | */flutter/* | examples/library/react-native/*) ;;
-        .github/actions/built/* | .github/actions/docker-hub-mirror/* | .github/workflows/acceptance.yml | .github/workflows/ci.yml) acceptance=true ;;
+        .github/actions/apple-signing/*) ;;
+        .github/actions/* | .github/workflows/acceptance.yml | .github/workflows/ci.yml) acceptance=true server=true ;;
         .github/* | release-please-config.json | .release-please-manifest.json) ;;
-        *) acceptance=true ;;
+        *)
+          acceptance=true
+          case "$file" in
+            # What an edge server and those who ask it have nothing to do with: the applications whose scenarios it is not in, what draws screens, the
+            # cloud with its followers, and the features that are not run against it (.github/actions/scenarios).
+            examples/calculator/* | examples/kafka/* | examples/kubernetes/* | examples/languages/* | examples/library/* | examples/mission/*) ;;
+            sdk/web/* | sdk/schemas/* | starters/* | */web/* | *.css | *.jpg | *.png | *.svg) ;;
+            framework/relay/* | framework/server/* | acceptance/cloud/* | acceptance/kafka/* | acceptance/test-web/* | acceptance/axx.cloud.yaml | acceptance/axx.github-cloud.yaml) ;;
+            acceptance/features/appd/offline/* | acceptance/features/appd/embeds/* | acceptance/features/appd/follows/* | acceptance/features/appd/after/* | acceptance/features/appd/limits/*) server=true ;;
+            acceptance/features/examples/omnichannel/offline/* | acceptance/features/examples/distribution/*) server=true ;;
+            acceptance/features/*) ;;
+            *) server=true ;;
+          esac ;;
       esac
     done
     ;;
 esac
-printf 'rust=%s\nweb=%s\napple=%s\nacceptance=%s\ndownload=%s\n' $rust $web $apple $acceptance $download
+printf 'rust=%s\nweb=%s\napple=%s\nacceptance=%s\nserver=%s\ndownload=%s\n' $rust $web $apple $acceptance $server $download

@@ -34,7 +34,7 @@ What each folder is, and how to run it, is in [docs/inside.md](docs/inside.md). 
    `feat(sdk-go): …` or `fix(edge): …`. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
    `chore`, `revert`; add `!` for breaking changes.
 7. **GitHub runs the checks.** For each pull request it runs what the change can have to do with: most parts of `mise run test`,
-   and every scenario that needs no phone. The scenarios on phones run on our own machines, and so do `mise run dart:test`,
+   and every scenario that needs no phone; what nodes and devices do runs against an edge server as well. The scenarios on phones run on our own machines, and so do `mise run dart:test`,
    `mise run react-native:test` and the tests in Kotlin of the Android SDK: say in the pull request if you could not run them.
 
 [AGENTS.md](AGENTS.md) has the rest of the rules, by what you touch, with the test to run after each.
