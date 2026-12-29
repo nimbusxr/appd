@@ -219,8 +219,13 @@ impl Node {
     #[allow(clippy::too_many_arguments)]
     fn ask_that(&self, one: &First, method: &str, path: &str, headers: &[(String, String)], body: &[u8], within: Within, again: bool) -> Result<Answered, Lost> {
         one.asked.store(now_ms(), Ordering::SeqCst);
+        let began = Instant::now();
         // (Changing hands, it is there.)
         let not = |why: String, sent: bool, moves: bool| {
+            // It has answered somebody else since this was asked: it is there, and only this one got no answer.
+            if sent && !moves && one.heard.lock().unwrap().is_some_and(|at| at > began) {
+                return Lost::new(why, sent);
+            }
             *one.problem.lock().unwrap() = Some(why.clone());
             let link = self.link();
             let now = self.asks.fetch_add(1, Ordering::SeqCst) + 1;
@@ -246,7 +251,8 @@ impl Node {
         let who = match self.meet(one) {
             Ok(Some(who)) => who,
             Ok(None) => return Err(not(format!("{} changes hands", one.url), false, true)),
-            Err(why) => return Err(lost(why, false)),
+            // (Who it is, is all that it was asked so far.)
+            Err(e) => return Err(Lost { sent: false, ..lost(e.why, e.sent) }),
         };
         let hops = headers.iter().find(|(name, _)| name == HOPPED).and_then(|(_, n)| n.parse::<u64>().ok()).unwrap_or(0) + 1;
         let said_with: Vec<(&str, &str)> = headers.iter().filter(|(name, _)| name != HOPPED).map(|(name, value)| (name.as_str(), value.as_str())).collect();
@@ -299,16 +305,16 @@ impl Node {
     /// Who is there? It says its key, and what to seal with, signed; and the origin said, signed,
     /// which nodes the operator enrolled for a scope this one holds.
     /// (`None`: it changes hands.)
-    fn meet(&self, one: &First) -> Result<Option<Who>, String> {
+    fn meet(&self, one: &First) -> Result<Option<Who>, Lost> {
         if let Some(who) = one.who.lock().unwrap().clone() {
             return Ok(Some(who));
         }
-        let there = self.say_to(&one.url, &Value::Null, Duration::from_secs(3).into()).map_err(|e| e.why)?.json();
+        let there = self.say_to(&one.url, &Value::Null, Duration::from_secs(3).into())?.json();
         if moves(&there) {
             return Ok(None);
         }
-        let (key, said) = Self::heard(&there["word"]).ok_or_else(|| format!("{} does not say who it is", one.url))?;
-        let node = self.enrolled().into_iter().find(|node| node.key == key && said["app"] == json!(self.config.app)).ok_or_else(|| format!("{} is not a node the operator enrolled for a scope this one holds, as far as the origin has said", one.url))?;
+        let (key, said) = Self::heard(&there["word"]).ok_or_else(|| Lost::new(format!("{} does not say who it is", one.url), false))?;
+        let node = self.enrolled().into_iter().find(|node| node.key == key && said["app"] == json!(self.config.app)).ok_or_else(|| Lost::new(format!("{} is not a node the operator enrolled for a scope this one holds, as far as the origin has said", one.url), false))?;
         let who = Who { name: node.name, key, seal: said["seal"].as_str().unwrap_or_default().into(), since: said["since"].as_str().unwrap_or_default().into() };
         *one.is.lock().unwrap() = Some(who.key.clone());
         *one.who.lock().unwrap() = Some(who.clone());
@@ -795,16 +801,12 @@ mod tests {
         )).unwrap()
     }
 
-    /// A device asks a machine first, and then another, which is never there. For whoever uses the device it is offline where it decides by
-    /// itself, and nowhere else: an app shows what it says of its link, of what waits and with each answer.
-    #[test]
-    fn whoever_uses_a_device_is_told_that_it_is_offline_where_it_decides_by_itself_and_not_where_a_machine_does() {
-        let there = Arc::new(AtomicBool::new(true));
-        let (machine, origin) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+    /// A machine "box" and a device "a" that asks it first, and then another, which is never there. The origin gave both a component, that
+    /// they are enrolled, and that they know each other.
+    fn a_machine_and_a_device(machine: &std::net::TcpListener, origin: &std::net::TcpListener) -> (Arc<Node>, Arc<Node>) {
         let at = |of: &std::net::TcpListener| format!("http://{}", of.local_addr().unwrap());
-        let open = |name: &str, first: Vec<String>| Node::open(name, Config { origin: at(&origin), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first, authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false }, None).unwrap();
-        let (decides, device) = (open("box", Vec::new()), open("a", vec![format!("{}/_mesh/box", at(&machine)), "http://127.0.0.1:9/_mesh/spare".into()]));
-        // What the origin gave both: a component, that they are enrolled, and that they know each other.
+        let open = |name: &str, first: Vec<String>| Node::open(name, Config { origin: at(origin), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first, authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false }, None).unwrap();
+        let (decides, device) = (open("box", Vec::new()), open("a", vec![format!("{}/_mesh/box", at(machine)), "http://127.0.0.1:9/_mesh/spare".into()]));
         let signs = sign::Key::from_seed([2; 32]);
         let mut bundle: Value = serde_json::from_str(bundle_of(&signs, 1, &[("keys", &writes())])["payload"].as_str().unwrap()).unwrap();
         (bundle["scopes"], bundle["snapshot"]["episodes"]["keys"]["entities"]) = (json!(["main"]), json!({ "list": { "schema": 1, "reads": [1], "copy": true, "begin": true } }));
@@ -815,12 +817,55 @@ mod tests {
             let word = appd_core::present::enrolment("app", &is(node), now_ms(), 60_000);
             node.db.lock().set_meta("enrolment", &json!({ "payload": word.payload, "key": signs.public(), "signature": signs.sign(&word.message) }).to_string());
         }
+        (decides, device)
+    }
+    /// What a machine says to whoever asked it that.
+    fn says(machine: &Arc<Node>, (head, body): (String, Vec<u8>), mut to: &std::net::TcpStream) {
+        let said = front::mesh(machine, head.split(' ').next().unwrap(), &body).body;
+        let _ = std::io::Write::write_all(&mut to, &[format!("HTTP/1.1 200 So\r\nx-appd: 1\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", said.len()).into_bytes(), said].concat());
+    }
+
+    /// One question gets no answer from the machine, and another that was asked at the same time does. So it is there, and whoever asks next
+    /// is answered by it. Where nobody is answered, it is gone.
+    #[test]
+    fn a_question_without_an_answer_says_nothing_of_a_machine_that_answers_others_meanwhile() {
+        for others in [true, false] {
+            let (machine, origin) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+            let (decides, device) = a_machine_and_a_device(&machine, &origin);
+            decides.force(false, false);
+            device.force(false, false);
+            let (busy, (holds, held)) = (Arc::new(AtomicBool::new(false)), std::sync::mpsc::channel());
+            let (asked, is_busy) = (decides.clone(), busy.clone());
+            std::thread::spawn(move || for to in machine.incoming().flatten() {
+                let heard = question(&to);
+                if is_busy.swap(false, Ordering::SeqCst) { holds.send(to).unwrap() } else { says(&asked, heard, &to) }
+            });
+            let asks = || device.ask_first("GET", "/_mark", &[], b"", Duration::from_secs(60).into());
+            assert!(asks().is_ok());
+            busy.store(true, Ordering::SeqCst);
+            std::thread::scope(|all| {
+                let lost = all.spawn(|| asks().err().is_some_and(|none| none.sent));
+                let to = held.recv().unwrap();
+                assert!(!others || asks().is_ok());
+                drop(to);
+                assert!(lost.join().unwrap());
+            });
+            assert_eq!((device.leans().is_some(), device.link()), (others, if others { "up" } else { "down" }));
+        }
+    }
+
+    /// A device asks a machine first, and then another, which is never there. For whoever uses the device it is offline where it decides by
+    /// itself, and nowhere else: an app shows what it says of its link, of what waits and with each answer.
+    #[test]
+    fn whoever_uses_a_device_is_told_that_it_is_offline_where_it_decides_by_itself_and_not_where_a_machine_does() {
+        let there = Arc::new(AtomicBool::new(true));
+        let (machine, origin) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+        let (decides, device) = a_machine_and_a_device(&machine, &origin);
         let (asked, up) = (decides.clone(), there.clone());
-        std::thread::spawn(move || for mut to in machine.incoming().flatten() {
-            let (head, body) = question(&to);
+        std::thread::spawn(move || for to in machine.incoming().flatten() {
+            let heard = question(&to);
             if up.load(Ordering::SeqCst) {
-                let said = front::mesh(&asked, head.split(' ').next().unwrap(), &body).body;
-                let _ = std::io::Write::write_all(&mut to, &[format!("HTTP/1.1 200 So\r\nx-appd: 1\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", said.len()).into_bytes(), said].concat());
+                says(&asked, heard, &to);
             }
         });
         std::thread::spawn(move || for mut to in origin.incoming().flatten() {

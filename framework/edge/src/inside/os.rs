@@ -78,7 +78,7 @@ pub fn now_ms() -> u64 {
     unsafe { now() as u64 }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub struct Instant(f64);
 impl Instant {
     pub fn now() -> Instant {

@@ -305,6 +305,8 @@ pub struct Node {
     last_mesh: AtomicU64,
     /// When it last asked whether anybody is at the origin at all, while it thought nobody was.
     pub(crate) last_probe: AtomicU64,
+    /// When the origin last answered, in time for somebody who waits here.
+    spoke: Mutex<Option<Instant>>,
     /// How many times it began to ask that because somebody was about to hear that something cannot be done here (`is_there_again`).
     looked: AtomicU64,
     /// What was run here every so often, and which time was the last (`wake`).
@@ -430,7 +432,7 @@ impl Node {
         }
         let node = Arc::new(Node {
             name: name.to_string(), config, db: Arc::new(Held::new(db)), key, kept, exec: RwLock::new(None), forced_down: AtomicBool::new(false), reachable: AtomicBool::new(reachable), instead: Mutex::new(None),
-            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
+            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), spoke: Mutex::new(None), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
         });
         if !removed {
             node.load();
@@ -559,7 +561,22 @@ impl Node {
         self.is_there(THERE.into())
     }
     pub(crate) fn is_there(&self, within: Within) -> bool {
-        self.its(self.wire.request("GET", &format!("{}/{}/_health", self.config.origin, self.config.app), &[], &[], within)).is_ok()
+        let began = Instant::now();
+        let is = self.its(self.wire.request("GET", &format!("{}/{}/_health", self.config.origin, self.config.app), &[], &[], within)).is_ok();
+        is && { self.spoke_in_time(within, began); true }
+    }
+    /// The origin answered what it was asked then. Was that in time? (One that came later than anybody here waits for it says that the
+    /// origin can be told, and not that it can be asked.)
+    fn spoke_in_time(&self, within: Within, asked: Instant) -> bool {
+        let in_time = !within.by_itself || asked.elapsed() < THERE;
+        if in_time {
+            *self.spoke.lock().unwrap() = Some(Instant::now());
+        }
+        in_time
+    }
+    /// Has it answered anything since then? Then it is there, whatever became of one question.
+    fn spoke_since(&self, then: Instant) -> bool {
+        self.spoke.lock().unwrap().is_some_and(|at| at > then)
     }
     /// From here on the node answers by itself.
     pub(crate) fn is_gone(&self) {
@@ -602,7 +619,8 @@ impl Node {
         let now = now_ms();
         if self.reaches() && now.saturating_sub(self.last_probe.load(Ordering::SeqCst)) >= 1_000 {
             self.last_probe.store(now, Ordering::SeqCst);
-            if !self.there() {
+            let began = Instant::now();
+            if !self.there() && !self.spoke_since(began) {
                 self.is_gone();
             }
         }
@@ -655,14 +673,16 @@ impl Node {
             return Err(Lost::new("whoever asked this node waits no longer", false));
         }
         let (_awaits, began) = (self.awaits("the origin", path, headers), Instant::now());
-        let answer = self.its(self.wire.request(method, &format!("{}{}", self.config.origin, path), headers, body, within));
+        let answer = self.wire.request(method, &format!("{}{}", self.config.origin, path), headers, body, within);
+        // (Nobody said no, neither the origin nor this machine.)
+        let silent = answer.as_ref().is_err_and(|lost| lost.sent);
+        let answer = self.its(answer);
         if within.by_itself && !self.leaves() {
             self.how.took(within, began.elapsed(), answer.is_ok());
         }
         match answer {
             Ok(answer) => {
-                // (One that came later than anybody here waits for it says that the origin can be told, and not that it can be asked.)
-                if !within.by_itself || began.elapsed() < THERE {
+                if self.spoke_in_time(within, began) {
                     self.reachable.store(true, Ordering::SeqCst);
                 }
                 self.answers.fetch_add(1, Ordering::SeqCst);
@@ -677,7 +697,8 @@ impl Node {
                 // Something else answered: is that so for all that is asked, or did it only not let this one through?
                 // (Whoever has time to wait for an answer has it for this one.)
                 let there = lost.elsewhere && self.is_there(if within.by_itself { self.by_itself(THERE) } else { THERE.into() });
-                if !there {
+                // (Others that were asked at the same time may have been answered: then it is there, and only this one got no answer.)
+                if !there && !(silent && self.spoke_since(began)) {
                     self.is_gone();
                 }
                 Err(Lost { there, ..lost })
@@ -3008,6 +3029,34 @@ mod tests {
             asked
         });
         assert_eq!((alone, node.reaches()), (vec![true; 20], true));
+    }
+
+    /// A question that the origin hears and does not answer: one record there may be busy, say. Others that are asked at the same time are
+    /// answered, so it is there. Where nobody is, it is gone.
+    #[test]
+    fn a_question_without_an_answer_says_nothing_of_an_origin_that_answers_others_meanwhile() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (at, (holds, held)) = (format!("http://{}", listener.local_addr().unwrap()), std::sync::mpsc::channel());
+        std::thread::spawn(move || for mut to in listener.incoming().flatten() {
+            if question(&to).0.contains("/busy ") {
+                holds.send(to).unwrap();
+            } else {
+                let _ = write!(to, "HTTP/1.1 200 So\r\n{ITS}content-length: 2\r\nconnection: close\r\n\r\n{{}}");
+            }
+        });
+        for others in [true, false] {
+            let node = node(&at, None);
+            let asks = |path: &str| node.ask_origin("POST", path, &[], b"{}", Duration::from_secs(60).into());
+            assert!(asks("/lent").is_ok());
+            std::thread::scope(|all| {
+                let lost = all.spawn(|| asks("/busy").err().is_some_and(|lost| lost.sent));
+                let to = held.recv().unwrap();
+                assert!(!others || asks("/lent").is_ok());
+                drop(to);
+                assert!(lost.join().unwrap());
+            });
+            assert_eq!(node.reaches(), others);
+        }
     }
 
     /// Of what was only kept here nobody knows what it will touch. So what came before it is with the origin first, and what

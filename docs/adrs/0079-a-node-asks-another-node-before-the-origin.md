@@ -95,6 +95,8 @@ decide (it runs what is embedded): the only new thing is whom it asks.
   does not reach the origin stands in its status, as `problem`, for whoever looks after it.
 - **What was done where nothing answered** is handed to the machine when it is in reach again, done
   there too, and kept as it came for the origin to decide.
+- **A question without an answer** says that a machine is gone only if it answered nothing since that was asked. The same goes for the
+  origin: one record there may be busy while it answers everybody else.
 - An edge server listens for other nodes at a port of its own, and answers nothing else there (ADR 87).
 - **One node may have several machines** that confirm nothing before a second one has it (ADR 87). Each
   has an address of its own in the list. While another machine takes the node over they say that it
