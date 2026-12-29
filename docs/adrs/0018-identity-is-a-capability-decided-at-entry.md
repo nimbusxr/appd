@@ -47,7 +47,9 @@ that needs to know who is asking is told an id.
   a shell for people who have signed in would show them the form: where the component that says who
   people are does not run, nobody can sign in. Where it runs on the node, that helps, and they are
   told so. In a scope open to anybody they look around as nobody until the connection is back, and
-  are then who they were: an app that has a session takes no other from a device that is cut off. A node does not take the origin for gone
+  are then who they were: an app that has a session takes no other from a device that is cut off. A component there that
+  refuses them with 401, since it was handed nobody, does not send them to sign in either: `OFFLINE` goes out in its place, and
+  what it did for nobody before that is taken back (`unplaced`). A node does not take the origin for gone
   because of it, or one session its component stumbles over would cut a whole building off. (The
   rule is `untold` in `framework/core/src/data.rs`. Until it was there such a person was taken for
   nobody: with more asked at once than one process can take, people who were signed in were told

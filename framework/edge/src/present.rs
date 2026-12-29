@@ -249,7 +249,7 @@ impl Node {
         };
         // Who someone is, is for whoever signed in here: not for whoever picked the machine up.
         let who = self.signed_in(&exec, scope, session, None, false)?;
-        if who.untold {
+        if who.alone {
             return Err(refuse(data::untold(&who).into()));
         }
         if who.subject.is_none() {
@@ -273,7 +273,7 @@ impl Node {
     fn was_shown(&self, scope: &str, session: &Value, id: &str) -> Result<Response, Box<Response>> {
         let exec = self.exec.read().unwrap().clone();
         let who = exec.map(|exec| self.signed_in(&exec, scope, session, None, false)).transpose()?;
-        if let Some(who) = who.as_ref().filter(|who| who.untold) {
+        if let Some(who) = who.as_ref().filter(|who| who.alone) {
             return Err(Box::new(data::untold(who).into()));
         }
         if who.is_none_or(|who| who.subject.is_none()) {

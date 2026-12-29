@@ -135,8 +135,9 @@ pub struct Asking {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub untold: bool,
-    /// With `untold`, at a node that is cut off: nobody there can say, and only the origin could. To ask again in a moment is
-    /// of no use then, and to sign in neither.
+    /// They carry a session at a node that is cut off, and nobody there can say whose it is, or sign them in: only the origin
+    /// could. In a scope that is closed it cannot be told who they are then (`untold`). In one that is open to anybody they
+    /// look around as nobody, but where a component wants somebody they are not told to sign in ([`unplaced`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub alone: bool,
@@ -337,6 +338,12 @@ pub const UNTOLD: &str = "x-appd-untold";
 /// The same, wherever they ask: at a node that is cut off it takes a connection to tell, and nothing is said of signing in.
 pub fn untold(asking: &Asking) -> Answer {
     if asking.alone { Answer::error(503, "OFFLINE", "this needs a connection: this device was not told yet who is signed in") } else { ask_again() }
+}
+
+/// What goes out in the place of what a component answered, where it refused somebody because it was handed nobody (401), and
+/// nobody was all that this node could make of them. Nothing else that a component says is exchanged for anything.
+pub fn unplaced(asking: &Asking, status: u16) -> Option<Answer> {
+    (asking.alone && status == 401).then(|| untold(asking))
 }
 
 /// Who a request is from in a scope with no identity component: whoever it says, in
@@ -1050,6 +1057,27 @@ mod tests {
             assert!(answer.body.contains("ASK_AGAIN") && answer.headers.contains_key(UNTOLD), "{method} {path}");
         }
         assert!(matches!(asked("GET", "/_web/abc/app.js"), Routed::File { name, .. } if name == "app.js"));
+    }
+
+    /// Somebody a component was not told of is not sent to sign in where they cannot. Whoever sent no session is, and what a
+    /// component says otherwise is its own.
+    #[test]
+    fn only_a_401_to_somebody_who_cannot_be_placed_is_exchanged() {
+        let alone = Asking { alone: true, ..Asking::default() };
+        let said = unplaced(&alone, 401).unwrap();
+        assert_eq!((said.status, said.body.contains("OFFLINE")), (503, true));
+        for status in [200, 201, 202, 204, 304, 400, 402, 403, 404, 409, 422, 500, 502, 503] {
+            assert_eq!(unplaced(&alone, status), None, "{status}");
+        }
+        for known in [Asking::default(), Asking { closed: true, ..Asking::default() }, Asking { subject: Some("ada".into()), ..Asking::default() }] {
+            assert_eq!(unplaced(&known, 401), None, "{known:?}");
+        }
+        // In a scope open to anybody they are let look around meanwhile.
+        let p = realms();
+        let asked = Asked { method: "GET".into(), scope: "store".into(), path: "/returns".into(), ..Asked::default() };
+        let answered = |asking: &Asking| route(&p, "app", &asked, asking, Entered::default(), 0);
+        assert!(matches!(answered(&alone), Routed::Invoke { who, .. } if who.subject.is_none()));
+        assert!(matches!(answered(&Asking { closed: true, untold: true, ..alone.clone() }), Routed::Respond { answer } if answer.status == 503 && answer.body.contains("OFFLINE")));
     }
 
     #[test]

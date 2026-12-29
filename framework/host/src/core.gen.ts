@@ -170,8 +170,9 @@ refused?: string,
  */
 untold?: boolean, 
 /**
- * With `untold`, at a node that is cut off: nobody there can say, and only the origin could. To ask again in a moment is
- * of no use then, and to sign in neither.
+ * They carry a session at a node that is cut off, and nobody there can say whose it is, or sign them in: only the origin
+ * could. In a scope that is closed it cannot be told who they are then (`untold`). In one that is open to anybody they
+ * look around as nobody, but where a component wants somebody they are not told to sign in ([`unplaced`]).
  */
 alone?: boolean, 
 /**

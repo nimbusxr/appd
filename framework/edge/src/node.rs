@@ -900,8 +900,8 @@ impl Node {
     /// `on`: it is asked at another node, which was given the origin's word itself. `unheard`: the origin was just asked with
     /// this, and did not answer. It may know whose session it is, where nobody here does.
     /// An error: it cannot be told right now, which is not that it is nobody. It is what whoever asked is answered.
-    /// Nor is it nobody (`alone`) where this node was never told whose session it is and nobody can sign in here: in a closed scope
-    /// they would be told to, and could not.
+    /// Nor is it nobody (`alone`) where this node was never told whose session it is and nobody can sign in here: they would be told
+    /// to, and could not.
     pub(crate) fn signed_in(&self, exec: &Arc<Exec>, scope: &str, headers: &Value, on: Option<&Asker>, unheard: bool) -> Result<Asking, Box<Response>> {
         if exec.identity(scope).is_none() {
             return Ok(data::stated(headers["x-subject"].as_str()));
@@ -918,8 +918,8 @@ impl Node {
         if who.as_ref().map_or(unheard && !token.is_empty(), |who| who.untold) {
             return Err(Box::new(data::ask_again().into()));
         }
-        let alone = closed && !token.is_empty() && !exec.tells(scope);
-        Ok(who.unwrap_or(Asking { closed, untold: alone, alone, ..Asking::default() }))
+        let alone = !token.is_empty() && !exec.tells(scope);
+        Ok(who.unwrap_or(Asking { closed, untold: alone && closed, alone, ..Asking::default() }))
     }
 
     /// The same, and which of the application's conditions hold for them, asked anew: of
@@ -1382,7 +1382,7 @@ impl Node {
         let asked = Asked { method: method.to_string(), scope: scope.to_string(), path: path.to_string(), query: query.to_string(), body: body.to_string(), accept: forms.takes.map(str::to_string), content_type: forms.sent.map(str::to_string), follows: forms.told.map(str::to_string) };
         let chosen = match exec.route(&asked, &asking, shows.map(|s| s.shown.presenter()), run.clone()) {
             Ok(chosen) => chosen,
-            Err(response) => return if response.status == 401 || asking.alone { response.with("x-appd-offline", "true") } else { response },
+            Err(response) => return if response.status == 401 || asking.untold && asking.alone { response.with("x-appd-offline", "true") } else { response },
         };
         match (chosen.here, chosen.offline.as_deref()) {
             (_, Some("queue")) if changes && keep => return wait(&chosen.entry),
@@ -1405,6 +1405,10 @@ impl Node {
                 Err(e) => return offline(format!("nothing can be stored here: {e}")),
             };
             let (mut response, mut wrote, made) = exec.serve(&chosen, changes, given, promised);
+            // (What it did for nobody before it refused them is taken back with it: they are somebody.)
+            if let Some(unplaced) = data::unplaced(&asking, response.status) {
+                response = unplaced.into();
+            }
             // What is to be run after what was changed is noted with it, and that this run is over with what it did.
             if keep && (self.config.enrolled() || self.config.on_its_own()) {
                 let (now, followed) = (self.time(), on.map(|on| on.followed.as_slice()).unwrap_or_default());
