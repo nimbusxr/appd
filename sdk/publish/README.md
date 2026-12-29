@@ -1,8 +1,8 @@
 # What is published
 
-**None of this is published yet.** The first release comes after appd 0.1.0. Until then all of it is taken from a checkout of this repository.
+What is out, and since when, is in [the releases](https://github.com/nimbusxr/appd/releases): `sdk-v…` for what is in `sdk/`, `starters-v…` for the starters.
 
-From then on, what somebody writes a component or an app with comes from where their tools look for such things, and nobody needs this repository for it:
+What somebody writes a component or an app with comes from where their tools look for such things, and nobody needs this repository for it:
 
 | For | From | Named |
 |---|---|---|
@@ -12,7 +12,7 @@ From then on, what somebody writes a component or an app with comes from where t
 | The web | npm | `@nimbusxr/appd-web`, `@nimbusxr/appd-react`, `@nimbusxr/appd-pieces` |
 | React Native | npm | `@nimbusxr/appd-react-native`, with `-node`, `-camera`, `-map` and `-scene`, and `-ui` for a whole app |
 | Android | Maven Central | `us.nimbusxr.appd:android`, with `android-blocks`, `-node`, `-camera` and `-scene`, and `compose` for a whole app |
-| iPhone and iPad | `github.com/nimbusxr/appd-swift`, a repository that is still to be made | `Appd`, `AppdNode`, `AppdBlocks`, `AppdCamera`, `AppdMap` and `AppdScene`, and `AppdUI` for a whole app |
+| iPhone and iPad | `github.com/nimbusxr/appd-swift`, which only a release writes to | `Appd`, `AppdNode`, `AppdBlocks`, `AppdCamera`, `AppdMap` and `AppdScene`, and `AppdUI` for a whole app |
 | Flutter | pub.dev | `appd`, `appd_blocks`, `appd_phone`, `appd_node`, `appd_camera`, `appd_map` and `appd_scene`, and `appd_ui` for a whole app |
 
 `appd build` needs none of it for a web app: it brings `@nimbusxr/appd-web`, `-react` and `-pieces` along.
