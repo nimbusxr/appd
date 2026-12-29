@@ -38,6 +38,7 @@ What Compose has no word for is a program:
 | `publish.mjs` | What a new cloud has from the start: the examples and the test components, as they were built last, and the operator's secrets. `compose.yaml` runs it |
 | `holds.mjs` | Where a word is still written: in either region's bucket, with a follower, or on a server's disk |
 | `edge-servers.mjs` | The other end: a building with three servers or one (`framework/server/edge/`), handhelds and a screen that depend on them, and ways to break those |
+| `building.yaml`, `building.three.yaml` | What is different about a building that is broken: what its stores keep is in memory, so that the disk of the machine this runs on has no part in it |
 
 What it is not: it has no name servers (the entry asks each region whether it is at home, as a DNS service's health
 checks would), and one cell, not several. More than one stands side by side with a number and a name of its own

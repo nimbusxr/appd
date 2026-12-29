@@ -1,0 +1,9 @@
+# The same for the stores of the other two (framework/server/edge/compose.three.yaml).
+x-memory: &memory { driver_opts: { type: tmpfs, device: tmpfs, o: "size=1g,mode=1777" } }
+
+services:
+  holds: { volumes: ["disk-2:/2", "disk-3:/3"] }
+  store-2: { depends_on: { holds: { condition: service_started } } }
+  store-3: { depends_on: { holds: { condition: service_started } } }
+
+volumes: { disk-2: *memory, disk-3: *memory }

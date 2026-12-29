@@ -5,7 +5,8 @@ Feature: Three edge servers of one building are one node that outlives any of th
   the cloud when it is back. In each of these six people take turns on handhelds that know all three
   servers, the way out goes and comes back, and something is done to the servers meanwhile.
   Afterwards what people were told is compared with what the cloud has: each turn is there, once,
-  and it is the turn they were told.
+  and it is the turn that a server gave them. A handheld that nobody answers in time gives one alone,
+  and that may be another in the end; but it asks the servers again for the next.
 
   Background:
     Given the appd service with the following properties:

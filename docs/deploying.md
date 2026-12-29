@@ -199,7 +199,8 @@ processor time, and one that changes something three times as much. `node framew
 
 `node acceptance/cloud/edge-servers.mjs try` starts such places under a cloud, lets six people take turns on
 handhelds, cuts the way out for two thirds of the time, breaks the servers meanwhile, and compares what
-people were told with what the cloud has in the end (23 December 2026, RustFS 1.1.0, 50 seconds each):
+people were told with what the cloud has in the end (23 December 2026, RustFS 1.1.0, 50 seconds each. The stores were on a disk then; they
+are in memory now, and the turns that a handheld gave alone, because nobody answered it, are counted by themselves):
 
 | What happened, with the way out gone | Turns told | Gone or twice | Another turn | Longest wait |
 |---|---|---|---|---|
