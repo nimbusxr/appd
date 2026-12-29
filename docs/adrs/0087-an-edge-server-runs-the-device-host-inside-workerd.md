@@ -65,10 +65,17 @@ can take over, and no answer that leaves before what it says is written.
   kept (`sync`): both wait at the one gate that the object has, and the four seconds begin when `sync` ends.
   (To wait for `sync` first and to ask then left a moment in between: what was written in it held the
   question, and its time ran out before it had left. In a trial somebody was told another turn than the cloud had.)
-- **Leaving is not dying.** On SIGTERM a server hands the object over once nothing is under way in it.
-  Two things always were: the loop that keeps the node up to date, and time limits of requests that had
-  long been answered. The loop now ends when its server is leaving, and a limit with what it limits.
-  A handover that took four seconds takes a tenth of one.
+- **Leaving is not dying.** On SIGTERM a server hands the object over once nothing is under way in it. It
+  waits up to four seconds for that, and nobody is answered meanwhile. Two things always were under way: the
+  loop that keeps the node up to date, and time limits of requests that had long been answered. And a cloud
+  that is late has questions of somebody's or of the node's own under way for as long as it is: just after the
+  way out is back that is the likely moment, as the node tells of what it decided alone. So a node looks every
+  100 ms whether its server is leaving, and then lets go of all of that. Who waited for the cloud is told
+  `MOVING` and asks whichever server has the node next, under the same name. A handheld does so after 100 ms,
+  and each time after twice as long, up to 700. From the signal until the object was handed over it took 100 to
+  1,800 ms in 13 handovers before, with a cloud that answers at once, after 1.5 and after 3 seconds, and 60 to
+  180 ms in 14 of 15 since. (In the other one it took 1.5 seconds: the object was let go of after 0.1, and the rest was the
+  store's, a machine of which was just back.)
 - **The store is not in the way.** Half of the changes took 14 to 27 ms from the handheld and back, with
   three buildings at work on one machine. No followers were needed (ADR 80).
 - **Whose certificate is believed.** Each server believes the public authorities, or the one

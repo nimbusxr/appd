@@ -40,7 +40,7 @@
 //!
 //! And two nodes that share nothing, somebody's own phone and a device the operator enrolled, can
 //! deal with each other with no network at all: present.rs.
-use crate::first::{counted_by, Asker, First, CHANGES_HANDS, MEANWHILE};
+use crate::first::{counted_by, moving, Asker, First, CHANGES_HANDS, MEANWHILE, SOON};
 use crate::present::{self, Done, Shows};
 use crate::runtime::{now_ms, Exec, Inputs, Response};
 use crate::sign::{self, Key};
@@ -594,6 +594,8 @@ impl Node {
                 }
                 Ok(answer)
             }
+            // Nobody waited for it any longer: that says nothing of the origin.
+            Err(lost) if self.leaves() => Err(lost),
             Err(lost) => {
                 // Something else answered: is that so for all that is asked, or did it only not let this one through?
                 let there = self.instead.lock().unwrap().is_some() && self.there();
@@ -1134,6 +1136,10 @@ impl Node {
                 done(&shows, &response, if incoming.header("x-then").is_some() { &said["answer"] } else { &said }, waits.as_deref().unwrap_or(""), waits.is_none());
                 return response;
             }
+            // Whoever has this node next asks the origin, under the same name.
+            if self.leaves() {
+                return moving();
+            }
             unheard.set(true);
         }
         let left = self.left.load(Ordering::SeqCst);
@@ -1254,7 +1260,7 @@ impl Node {
         }
         let named = key.and_then(|key| once::once(scope, &token_of(session), key, "", "", "")).map(|once| once.id);
         let before = named.as_ref().map(|id| self.db.lock().passing(id, true));
-        let (began, mut heard) = (Instant::now(), false);
+        let (began, mut heard, mut rests) = (Instant::now(), false, SOON);
         let answer = loop {
             let moves = match self.ask(&incoming.method, &path, &headers, &incoming.body, waits.into()) {
                 Ok(answer) => break answer,
@@ -1266,7 +1272,8 @@ impl Node {
             // Whoever decides here is there, and changes hands: a change waits for that (first.rs). It goes
             // by what was answered to this one. The node may be there again since, and somebody else may have
             // heard so: then this is asked again all the more.
-            if key.is_some() && on.is_none() && moves && began.elapsed() < CHANGES_HANDS && os::rest(MEANWHILE).is_ok() {
+            if key.is_some() && on.is_none() && moves && began.elapsed() < CHANGES_HANDS && os::rest(rests).is_ok() {
+                rests = (rests * 2).min(MEANWHILE);
                 continue;
             }
             if let Some(id) = named.filter(|_| !heard && before == Some(false)) {
@@ -2247,11 +2254,15 @@ impl Node {
     /// then nobody is answered. So the round under way (`tick`) ends with the request that is under way. To tell the origin
     /// of a day's work takes many, and whoever has the node next begins with the first it has not heard of. Another round
     /// is only begun where the server stays after all.
+    /// And who waits for the origin's answer to something of theirs is told that this node changes hands (`moving`).
     pub fn stops(&self) {
         self.stopping.store(true, Ordering::SeqCst);
     }
+    pub(crate) fn leaves(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
     fn goes_on(&self) -> Result<(), String> {
-        if self.stopping.load(Ordering::SeqCst) { Err("the server this runs on was told to stop: the next one goes on with it".into()) } else { Ok(()) }
+        if self.leaves() { Err("the server this runs on was told to stop: the next one goes on with it".into()) } else { Ok(()) }
     }
 
     /// What the background thread does, a few times a second: nothing while cut off on
@@ -2645,6 +2656,26 @@ mod tests {
         node.tick();
         node.drain().unwrap();
         assert_eq!(became(&node, "lent-again").0, "applied");
+    }
+
+    /// Somebody waits for the origin's answer when the server is told to stop, and nobody hears it any more. It may have been
+    /// done: whoever has the node next asks for it under the same name. That says nothing of the origin, and nothing is done here.
+    #[test]
+    fn whoever_waits_for_the_origin_when_its_server_is_told_to_stop_is_told_that_the_node_changes_hands() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let node = node(&format!("http://{}", listener.local_addr().unwrap()), Some(vec!["main".into()]));
+        node.reachable.store(true, Ordering::SeqCst);
+        let stops = node.clone();
+        std::thread::spawn(move || {
+            for mut from in listener.incoming().flatten() {
+                let _ = from.read(&mut [0; 1024]);
+                stops.stops();
+            }
+        });
+        let pressed = Incoming { method: "POST".into(), path: "/app/main/loans".into(), query: String::new(), headers: vec![("idempotency-key".into(), "emma".into())], body: b"{}".to_vec() };
+        let said = node.answer(&pressed, None);
+        assert_eq!((said.status, serde_json::from_slice::<Value>(&said.body).unwrap()["error"]["code"].clone()), (503, json!("MOVING")));
+        assert!(node.reaches() && !node.owes());
     }
 
     /// A firewall does not like one request. The origin is there all the same, and hears the others: but for

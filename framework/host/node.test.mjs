@@ -120,8 +120,8 @@ test("how long an answer may take counts from when workerd lets the question go,
   const writes = () => { let kept; gate = Promise.all([gate, new Promise((on) => { kept = on; })]); return () => { kept(); return calm(); }; };
   const storage = { ...stored().storage, sync: () => gate.then(() => {}), transactionSync: (does) => does() };
   const OUTSIDE = { fetch: async (url, { signal, body = none } = {}) => {
-    // (A server that is leaving does nothing by itself: what this one asks is what is asked for here.)
-    if (url === "ready") return new Response(null, { status: 503 });
+    // (Until it hears whether its server stays, a node does nothing by itself: what this one asks is what is asked for here.)
+    if (url === "ready") return new Promise(() => {});
     await gate; signal.throwIfAborted();
     left.push(new URL(url).pathname.split("/").at(-1));
     const { status, headers, body: said } = await Promise.race([at.fetch({ url }, body), new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)))]);
@@ -147,4 +147,39 @@ test("how long an answer may take counts from when workerd lets the question go,
   assert.equal((await status()).link, "up");
   t.mock.timers.tick(1_000); await done(again);
   assert.deepEqual(await status(), { link: "down", problem: "the origin could not be reached: nothing came for 15 s", generation: 1 });
+});
+
+test("a server that is told to leave has nothing of its node's under way a moment later, however late the origin is, and who waits is told to ask again", async (t) => {
+  const { EdgeNode } = await load("server.ts"), at = origin(), within = (ms, it) => Promise.race([it, new Promise((_, no) => setTimeout(no, ms, new Error(`not within ${ms} ms`)))]);
+  let stays = true, looked = 0, open = 0;
+  t.after(() => { stays = false; });
+  const OUTSIDE = { fetch: async (url, { signal, body = none } = {}) => {
+    if (url === "ready") { looked++; return new Response(null, { status: stays ? 200 : 503 }); }
+    open++;
+    try {
+      const { status, headers, body: said } = await Promise.race([at.fetch({ url }, body), new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)))]);
+      return new Response(said, { status, headers });
+    } finally { open--; }
+  } };
+  const node = new EdgeNode({ storage: { ...stored().storage, sync: async () => {}, transactionSync: (does) => does() }, id: { name: "default" }, waitUntil: () => {} },
+    { ORIGIN: "https://library.example", APP: "library", SCOPES: "main", READY: "ready", OUTSIDE });
+  const asks = (method, path, body) => node.fetch(new Request(`http://127.0.0.1:8790${path}`, { method, body })), status = async () => (await asks("GET", "/_edge/nodes/default")).json();
+  await asks("POST", "/_edge/nodes/default/sync");
+  assert.equal((await status()).link, "up");
+
+  // Somebody presses something, and the origin says nothing to it. Nor to what the node asks by itself.
+  at.held = "holds"; const pressed = asks("POST", "/library/main/holds", JSON.stringify({ book: "emma" }));
+  while (!at.lets) await idle();
+  stays = false;
+  const said = await within(1_000, pressed);
+  assert.deepEqual([said.status, said.headers.get("retry-after"), (await said.json()).error.code, open], [503, "1", "MOVING", 0]);
+  await new Promise((on) => setTimeout(on, 300)); const last = looked;
+  await new Promise((on) => setTimeout(on, 300));
+  assert.equal(looked, last, "it goes on looking, and that is under way for as long as it does");
+
+  // It stays after all: with whoever asks next the node goes on as before.
+  stays = true; at.asked.length = 0;
+  assert.equal((await status()).link, "up");
+  await new Promise((on) => setTimeout(on, 1_000));
+  assert.deepEqual([(await asks("POST", "/_edge/nodes/default/sync")).status, at.asked.some(({ what }) => what === "bundle")], [200, true]);
 });

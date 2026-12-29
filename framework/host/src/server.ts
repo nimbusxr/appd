@@ -34,8 +34,10 @@ interface Env {
 
 const COMPATIBILITY_DATE = "2026-12-01";
 const DEFAULT = "default";
-/** How often a node looks whether there is something to do, and how often it is seen to that it does. */
-const TICK_MS = 400, SEEN_TO_MS = 10_000;
+const LEAVES = "this server was told to leave";
+/** How often a node looks whether there is something to do, how often whether its server is to leave, and how often it is seen to
+ *  that it does. */
+const TICK_MS = 400, LEAVES_MS = 100, SEEN_TO_MS = 10_000;
 /** How much is taken in of an answer. A node is given the code of all that it runs in one (framework/edge/src/wire.rs). */
 const ANSWERS = 256 << 20;
 const refused = (status: number, code: string, message: string): Response => json({ error: { code, message } }, status);
@@ -167,6 +169,10 @@ export class EdgeNode extends DurableObject<Env> {
   #about: Record<string, unknown> | null = null;
   #watching = new Set<Watching>();
   #beating = false;
+  /** Its server was told to leave, and nobody else is asked anything from here on. */
+  #leaves = false;
+  /** What somebody else is asked just now. */
+  #asking = new Set<ReturnType<typeof limit>>();
   /** It runs, and is not only about to. */
   #up = false;
 
@@ -230,24 +236,33 @@ export class EdgeNode extends DurableObject<Env> {
   /** What a machine's background thread does, for as long as there is a node. */
   #beat(): void {
     if (this.#beating) return;
-    this.#beating = true;
+    this.#beating = true; this.#leaves = false;
+    let round: Promise<void> | null = null, last = Date.now();
     void (async () => {
-      // A server that is told to leave lets what is under way end before it hands the node over, and this
-      // never does: so it ends when the server is leaving. Whoever has the node next begins it again.
       while (await this.#stays()) {
-        await rest(TICK_MS);
+        await rest(LEAVES_MS);
         if (this.#host === null) break;
-        try { const host = await this.#host; await this.#round(host); await this.#keep(host); await this.#tell(host); }
-        catch (e) { if (this.#host !== null) says("warn", wrong(e), { node: this.ctx.id.name }); }
+        if (!round && Date.now() - last >= TICK_MS) round = this.#round(this.#host).finally(() => { round = null; last = Date.now(); });
       }
+      await this.#ends();
+      await round;
     })().finally(() => { this.#beating = false; for (const { over } of this.#watching) over(); });
   }
+  async #round(starts: Promise<Host>): Promise<void> {
+    try { const host = await starts; await host.tick(); await this.#keep(host); await this.#tell(host); }
+    catch (e) { if (this.#host !== null) says("warn", wrong(e), { node: this.ctx.id.name }); }
+  }
 
-  /** To tell the cloud of all that was done while it was out of reach can take minutes. workerd waits four seconds for it before
-   *  it hands the node over, and nobody is answered then: so a server that is told to leave begins nothing more of it. */
-  async #round(host: Host): Promise<void> {
-    const looks = setInterval(async () => { if (!(await this.#stays()) && this.#host) host.stops(); }, TICK_MS);
-    try { await host.tick(); } finally { clearInterval(looks); }
+  /** A server that is told to leave lets what is under way end before it hands the node over, for four seconds, and nobody is
+   *  answered meanwhile. What a node does by itself never ends, and an answer of the cloud may take as long as that. So it ends
+   *  here, and whoever has the node next begins it again. Who waits for what the cloud says to something of theirs is told to ask
+   *  again, and does so there: under the name it has it is one change (framework/edge/src/node.rs, `stops`). */
+  async #ends(): Promise<void> {
+    const host = await this.#host?.catch(() => null);
+    if (!host) return;
+    this.#leaves = true;
+    host.stops();
+    for (const over of this.#asking) over.end(LEAVES);
   }
 
   async #stays(): Promise<boolean> {
@@ -293,7 +308,9 @@ export class EdgeNode extends DurableObject<Env> {
   /** One request to somebody else. */
   async #fetch({ method, url, headers }: { method: string; url: string; headers: [string, string][] }, body: Uint8Array, whole: number, silent: number): Promise<Answer | { lost: string; sent: boolean }> {
     // (To wait for it first and to send then is not the same: what is written in between holds the request, and its time runs out in here.)
+    if (this.#leaves) return { lost: LEAVES, sent: false };
     const over = limit(whole, silent, this.#kept());
+    this.#asking.add(over);
     try {
       const r: Response = await this.env.OUTSIDE.fetch(url, { method, headers, redirect: "manual", signal: over.signal, ...(body.length && { body }) });
       const all = await taken(over.hears(r.body), ANSWERS);
@@ -301,7 +318,7 @@ export class EdgeNode extends DurableObject<Env> {
     } catch (e) {
       const lost = (e as Error)?.message ?? String(e);
       return { lost, sent: !NOBODY.test(lost) };
-    } finally { over.clear(); }
+    } finally { over.clear(); this.#asking.delete(over); }
   }
 
   // ---- whoever asks
@@ -391,6 +408,7 @@ export class EdgeNode extends DurableObject<Env> {
   async #hear(one: Watching): Promise<void> {
     one.opening = true;
     const over = limit(10_000, 10_000, this.#kept());
+    this.#asking.add(over);
     try {
       const r: Response = await this.env.OUTSIDE.fetch(this.#about!.origin + one.path, { headers: { upgrade: "websocket" }, signal: over.signal }), socket = (r as any).webSocket as WebSocket | null;
       if (!socket) throw new Error(`the origin answered ${r.status}`);
@@ -403,7 +421,7 @@ export class EdgeNode extends DurableObject<Env> {
       socket.addEventListener("error", ended);
     } catch {
       if (!one.told) { one.told = true; one.tell(JSON.stringify({ watch: `node-${crypto.randomUUID()}` })); }
-    } finally { over.clear(); one.opening = false; }
+    } finally { over.clear(); this.#asking.delete(over); one.opening = false; }
   }
 }
 

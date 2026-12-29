@@ -59,7 +59,10 @@ const ASKS_AGAIN_MS: u64 = 1_500;
 const HOPS: u64 = 3;
 /// For how long a change waits for a node that changes hands, and how often it is asked meanwhile.
 pub(crate) const CHANGES_HANDS: Duration = Duration::from_millis(nodes::CHANGES_HANDS_MS);
+/// (At first sooner, and each time twice as long as before: a server that leaves hands over in a moment, and one that died is
+/// missed for ten seconds.)
 pub(crate) const MEANWHILE: Duration = Duration::from_millis(700);
+pub(crate) const SOON: Duration = Duration::from_millis(100);
 const HOPPED: &str = "x-appd-hops";
 /// What goes between the two of them, and is nobody else's: with what a change ran.
 const MADE: [&str; 5] = ["x-appd-inputs", "x-appd-touched", "x-appd-as", "x-appd-docs", "x-appd-by"];
@@ -123,6 +126,10 @@ pub(crate) struct NoneSaid {
 /// It is there, and between two of its machines: what one of the others answers then (framework/host/src/server.ts).
 fn moves(there: &Value) -> bool {
     there["error"]["code"] == json!("MOVING")
+}
+/// The same, where it is this node whose server leaves.
+pub(crate) fn moving() -> Response {
+    Response::error(503, "MOVING", "this node does not answer just now: ask again in a moment").with("retry-after", "1")
 }
 
 fn away(why: &str) -> Response {
@@ -412,6 +419,9 @@ impl Node {
             }
         }
         let answer = self.answer_node(&said);
+        if answer.status == 503 && self.leaves() {
+            return moving();
+        }
         let mut headers = answer.headers;
         headers.push(("content-type".into(), answer.content_type));
         let text = json!({ "status": answer.status, "headers": headers, "body": sign::b64(&answer.body), "alone": !self.online() || self.db.lock().ahead(false), "mark": self.told.load(Ordering::SeqCst) }).to_string();
@@ -493,6 +503,9 @@ impl Node {
         if self.online() && !(copies && self.db.lock().ahead(false)) {
             if let Ok(answer) = self.ask(&incoming.method, whole, &incoming.headers, &incoming.body, within) {
                 return answer.into();
+            }
+            if self.leaves() {
+                return moving();
             }
         }
         if !copies || self.shut().is_some() {
