@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Which jobs of ci.yml a change needs, by the files it changes, one on each line of stdin. It says rust, web, apple, acceptance and server
-# (the scenarios once more, against an edge server), each true or false, and download: whether release.yml has to build and try what somebody downloads, and the image. What is
-# always run is not said here. A file that no line below knows needs them all.
+# (the scenarios once more, against an edge server), each true or false, and download: whether release.yml has to build and try what somebody
+# downloads, and the image; and ios: whether the project's Mac tries the apps on iPhones (mac-mini.yml). What is always run is not said here.
+# A file that no line below knows needs them all.
 #   git diff --name-only HEAD^1 HEAD | .github/ci/needed.sh
 #   .github/ci/needed.sh all | none
 set -euo pipefail
 
-rust=false web=false apple=false acceptance=false server=false download=false
+rust=false web=false apple=false acceptance=false server=false download=false ios=false
 every() { rust=true web=true apple=true; }
 case "${1:-}" in
-  all) every; acceptance=true; server=true; download=true ;;
+  all) every; acceptance=true; server=true; download=true; ios=true ;;
   none) ;;
   *)
     while IFS= read -r file; do
@@ -60,7 +61,16 @@ case "${1:-}" in
             *) server=true ;;
           esac ;;
       esac
+      case "$file" in
+        # What the apps on iPhones are made of, and their scenarios. (Here a file that no line knows needs nothing: there is one Mac for all of them.)
+        *.md | */android/* | */test/* | */Tests/*) ;;
+        framework/engine/* | framework/core/* | framework/edge/* | Cargo.lock | Cargo.toml | mise.toml) ios=true ;;
+        sdk/swift/* | sdk/react-native/* | sdk/web/src/* | starters/swiftui/* | starters/react-native/*) ios=true ;;
+        examples/omnichannel/ios/* | examples/library/react-native/* | acceptance/test-ios/*) ios=true ;;
+        acceptance/axx.yaml | acceptance/prepare.sh | acceptance/helper.mjs | acceptance/as-a-node.mjs | .github/workflows/mac-mini.yml) ios=true ;;
+        acceptance/features/*) ! grep -qs "@ios" "$file" || ios=true ;;
+      esac
     done
     ;;
 esac
-printf 'rust=%s\nweb=%s\napple=%s\nacceptance=%s\nserver=%s\ndownload=%s\n' $rust $web $apple $acceptance $server $download
+printf 'rust=%s\nweb=%s\napple=%s\nacceptance=%s\nserver=%s\ndownload=%s\nios=%s\n' $rust $web $apple $acceptance $server $download $ios

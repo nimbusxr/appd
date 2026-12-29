@@ -38,6 +38,7 @@ jobs:
       apple: ${{ steps.needed.outputs.apple }}
       acceptance: ${{ steps.needed.outputs.acceptance }}
       server: ${{ steps.needed.outputs.server }}
+      ios: ${{ steps.needed.outputs.ios }}
     steps:
       # A pull request is checked out as if it were merged: it differs from its first parent by what it changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -180,6 +181,32 @@ jobs:
     uses: ./.github/workflows/acceptance.yml
     with:
       server: ${{ needs.changes.outputs.server == 'true' }}
+
+  # The scenarios on iPhones run on the project's own Mac, and mac-mini.yml says what it lets in. It is told of what went into main, and of a pull request
+  # from a branch of this repository. There is one such machine, so nothing here waits for it: the status mac-mini on the commit says how it went.
+  iphones:
+    needs: changes
+    if: >-
+      needs.changes.outputs.ios == 'true' && (github.event_name == 'push' || (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts mac-mini.yml, as it is on main
+      statuses: read
+    steps:
+      - env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # (What went into main may have been handed over before, as a branch: it is the same commit.)
+          if [ -z "$PR" ]; then
+            before=$(gh api "repos/$REPO/commits/$SHA/status" --jq '.statuses[] | select(.context == "mac-mini") | .state')
+            case "$before" in success | pending) echo "It has this commit already: $before"; exit 0 ;; esac
+          fi
+          gh workflow run mac-mini.yml --repo "$REPO" --ref main ${PR:+-f pr="$PR"}
 
   # What a pull request has to have passed. A job that it did not need counts as passed.
   ci-ok:
