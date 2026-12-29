@@ -221,7 +221,7 @@ jobs:
     if: needs.versions.outputs.which != ''
     runs-on: ubuntu-26.04
     environment: release
-    timeout-minutes: 45
+    timeout-minutes: 120
     permissions:
       contents: read
       id-token: write
@@ -341,12 +341,15 @@ jobs:
             || { echo "::error::The release app may tag no commit whose workflows are others than those on main now. Whoever may push tags does it, and runs this job again: git push origin $GITHUB_SHA:refs/tags/sdk/go/v$VERSION"; exit 1; }
           # (Whoever asks the proxy first has it fetch the tag.)
           curl -fsS --retry 5 --retry-all-errors "https://proxy.golang.org/github.com/nimbusxr/appd/sdk/go/@v/v$VERSION.info"
-      # npm looks at what it was given before it shows it, which takes minutes. The starters lean on the SDKs, and whoever runs this again would send them twice.
-      - name: npm shows them
+      # npm and Maven Central show what they were given after minutes, or many. The starters lean on the SDKs, and whoever runs this again would send them twice.
+      - name: npm and Maven Central show them
         run: |
           for one in "out/$WHICH/npm"/*.tgz; do
             name=$(tar -xzOf "$one" package/package.json | jq -r .name)
             until npm view "$name@$VERSION" version --prefer-online > /dev/null 2>&1; do sleep 15; done; echo "$name $VERSION"
+          done
+          (cd "out/$WHICH/maven" && find . -name '*.pom') | while read -r one; do
+            until curl -fsS -o /dev/null "https://repo1.maven.org/maven2/${one#./}" 2> /dev/null; do sleep 15; done; echo "$(basename "$one" .pom)"
           done
       - name: Maven Central keeps nothing that is not published
         if: failure() && steps.central.outputs.id && steps.publishes.outcome == 'skipped'
