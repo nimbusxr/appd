@@ -46,8 +46,21 @@ impl Thread {
     }
     #[cfg(not(target_vendor = "apple"))]
     fn nice(&self, to: i32) {
-        // SAFETY: a number that is no thread any more is refused. (So is, on some machines, to be less nice again: then it keeps coming last.)
+        // SAFETY: a number that is no thread any more is refused.
         unsafe { libc::setpriority(libc::PRIO_PROCESS, self.0 as _, to) };
+    }
+    /// Does a thread that comes last come sooner again when somebody waits for it? Linux lets a program only be less in the way, never
+    /// more, unless it was allowed to; on Android every app is.
+    pub fn may_hurry() -> bool {
+        #[cfg(target_vendor = "apple")]
+        return true;
+        #[cfg(not(target_vendor = "apple"))]
+        std::thread::spawn(|| {
+            let me = Thread::comes_last();
+            me.nice(0);
+            // SAFETY: it asks for a number.
+            unsafe { libc::getpriority(libc::PRIO_PROCESS, me.0 as _) == 0 }
+        }).join().unwrap_or(false)
     }
     /// Somebody waits for what it does, for as long as this is kept: it comes when their own would.
     #[cfg(target_vendor = "apple")]

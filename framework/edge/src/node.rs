@@ -3097,12 +3097,17 @@ mod tests {
         // And what nobody asked for is not in theirs, though it has not come to its end yet.
         held["keys"].goes_on.send(()).unwrap();
         assert_eq!(waits.recv_timeout(SOON), Ok(201));
-        // Whoever needs just that one waits for the rest of it, and it is in a hurry.
+        // Whoever needs just that one waits for the rest of it, and it is in a hurry. Where it cannot be, they do not wait for it.
         node.force(false, false);
         let waits = press("loans");
-        machine::until_there_is_a_hurry();
-        held["loans"].goes_on.send(()).unwrap();
-        assert_eq!(waits.recv_timeout(SOON), Ok(201));
+        if os::Thread::may_hurry() {
+            machine::until_there_is_a_hurry();
+            held["loans"].goes_on.send(()).unwrap();
+            assert_eq!(waits.recv_timeout(SOON), Ok(201));
+        } else {
+            assert_eq!(waits.recv_timeout(SOON), Ok(201), "whoever needs it waits for what comes last on this machine");
+            held["loans"].goes_on.send(()).unwrap();
+        }
         held["rooms"].begins.recv_timeout(SOON).expect("the rest comes one after the other");
         held["rooms"].goes_on.send(()).unwrap();
     }
