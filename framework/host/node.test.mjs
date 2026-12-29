@@ -36,7 +36,8 @@ function origin(names = [], scopes = ["main"]) {
     const what = new URL(url).pathname.split("/").at(-1);
     it.asked.push({ what, whole, silent });
     if (it.held === what) { it.held = null; return new Promise((on) => { it.lets = on; }); }
-    await idle();
+    // (What somebody presses is answered at once: how many turns the rest takes meanwhile is not what is asked here.)
+    if (what !== "holds") await idle();
     const answer = says[what]?.(JSON.parse(new TextDecoder().decode(body) || "{}"));
     return { status: answer ? 200 : 404, headers: [["x-appd", "1"], ["content-type", "application/json"]], body: encode(answer ?? {}) };
   };
