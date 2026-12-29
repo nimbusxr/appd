@@ -1,0 +1,17 @@
+{
+  "says": "By how much a page is scrolled when one of its panels came, went or has another height, so that what somebody looks at stays where it is on the glass: `was` and `now` are where each panel begins and ends, in points from the beginning of the page, `top` is how far somebody had scrolled, `room` how much is in view, and `gone` by how much lists in it have been scrolled for themselves meanwhile, each with where its panel, or the list itself, began. The tests of React Native and of Flutter go through them; the starters for SwiftUI and Compose have the same rule.",
+  "cases": [
+    {"name": "one comes above all of them", "was": {"a": [0, 200], "b": [216, 400], "c": [416, 900]}, "now": {"new": [0, 100], "a": [116, 316], "b": [332, 516], "c": [532, 1016]}, "top": 250, "room": 600, "gone": [], "by": 116},
+    {"name": "one goes that was above all of them", "was": {"old": [0, 100], "a": [116, 316], "b": [332, 900]}, "now": {"a": [0, 200], "b": [216, 784]}, "top": 150, "room": 600, "gone": [], "by": -116},
+    {"name": "one comes between two that are in view: what is under it stays, and what is above it makes room", "was": {"a": [0, 300], "b": [316, 400], "c": [416, 900]}, "now": {"a": [0, 300], "new": [316, 436], "b": [452, 536], "c": [552, 1036]}, "top": 250, "room": 600, "gone": [], "by": 136},
+    {"name": "one goes that was between two in view", "was": {"a": [0, 300], "old": [316, 436], "b": [452, 900]}, "now": {"a": [0, 300], "b": [316, 764]}, "top": 250, "room": 600, "gone": [], "by": -136},
+    {"name": "one comes above, and one between two in view", "was": {"a": [0, 300], "b": [316, 400]}, "now": {"n1": [0, 50], "a": [66, 366], "n2": [382, 432], "b": [448, 532]}, "top": 200, "room": 600, "gone": [], "by": 132},
+    {"name": "one comes under all that is in view", "was": {"a": [0, 500], "b": [516, 900], "c": [916, 1200]}, "now": {"a": [0, 500], "b": [516, 900], "new": [916, 1000], "c": [1016, 1300]}, "top": 300, "room": 500, "gone": [], "by": 0},
+    {"name": "one in view grows by itself: what is under it makes room, as when somebody opened it", "was": {"a": [0, 300], "b": [316, 400]}, "now": {"a": [0, 350], "b": [366, 450]}, "top": 100, "room": 600, "gone": [], "by": 0},
+    {"name": "somebody is at the top, and sees what is new", "was": {"a": [0, 200], "b": [216, 400]}, "now": {"new": [0, 100], "a": [116, 316], "b": [332, 516]}, "top": 0, "room": 600, "gone": [], "by": 0},
+    {"name": "a list above went on by itself for what it turned out to be longer", "was": {"list": [0, 1000], "b": [1016, 1400]}, "now": {"list": [0, 1040], "b": [1056, 1440]}, "top": 1040, "room": 600, "gone": [[0, 40]], "by": 0},
+    {"name": "a list in view did, for what is above it", "was": {"a": [0, 100], "list": [116, 2000], "b": [2016, 2100]}, "now": {"a": [0, 100], "list": [116, 2040], "b": [2056, 2140]}, "top": 900, "room": 600, "gone": [[116, 40]], "by": 0},
+    {"name": "nothing is left of what was in view", "was": {"a": [0, 200], "b": [216, 900]}, "now": {"a": [0, 200], "c": [216, 300]}, "top": 250, "room": 600, "gone": [], "by": 0},
+    {"name": "nothing was there before", "was": {}, "now": {"a": [0, 200]}, "top": 250, "room": 600, "gone": [], "by": 0}
+  ]
+}

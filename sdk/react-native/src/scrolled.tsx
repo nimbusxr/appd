@@ -13,8 +13,8 @@ export class Scrolled {
   /** How far, as the app knows it: a moment later than the device. */
   far = 0;
   readonly content: RefObject<Views | null> = { current: null };
-  /** Goes on or back by so much, unseen: what is before it is longer now, or shorter. */
-  by?: (more: number) => void;
+  /** Goes on or back by so much, unseen: what is before it is longer now, or shorter. `at`: where the list begins that found that out. */
+  by?: (more: number, at?: number) => void;
   private moved = new Set<() => void>();
   private grown = new Set<() => void>();
   constructor(readonly raw: Animated.Value, readonly across: boolean) {}
@@ -59,7 +59,7 @@ export function Many({ names, gap, across = false, align, stays = [], sees, draw
     const first = rows.at(by ? by.far - start.current : 0), was = rows.begin(first);
     rows.is(name, long);
     if (drawing.current) return;
-    const more = rows.begin(first) - was; if (more && by && by.far > start.current) by.by?.(more);
+    const more = rows.begin(first) - was; if (more && by && by.far > start.current) by.by?.(more, start.current);
     checks();
   };
 

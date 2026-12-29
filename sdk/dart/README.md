@@ -71,6 +71,6 @@ has run on a real phone yet, only in the iPhone Simulator and on an Android emul
 
 `mise run dart:test` runs all the tests, as `mise run test` does where there is a Flutter: `dart test` here those of a press, a screen and a node, `flutter test` in
 `blocks/` where blocks are (the cases in `../schemas/widths.json`, as for both phones), what somebody hears of a screen who does not see it, the headings that stay while one scrolls, long lists, and what an input begins
-with, which values meet a condition, what it has after somebody typed, and when a day has its year (`../schemas/conditions.json`, `../schemas/typed.json`, `../schemas/days.json`); `flutter test` in `starters/flutter` where a link leads, in an app that is closed and in one that is open, and the way back.
+with, which values meet a condition, what it has after somebody typed, when a day has its year, and what stays where it is when a panel comes late (`../schemas/conditions.json`, `../schemas/typed.json`, `../schemas/days.json`, `../schemas/stays.json`); `flutter test` in `starters/flutter` where a link leads, in an app that is closed and in one that is open, and the way back.
 
 The scenarios in [`acceptance/features/appd/screens/flutter.feature`](../../acceptance/features/appd/screens/flutter.feature) run an app that is nothing but the starter, on Android and on the iPhone.

@@ -51,7 +51,8 @@ h1, h2, h3, p { margin: 0; }
 #main, #side, #wide { display: grid; gap: 40px; align-content: start; min-width: 0; }
 #wide { margin-top: 48px; }
 .nothing { color: var(--soft); text-align: center; padding: 80px 0; }
-.panel { position: relative; min-width: 0; animation: arrive .28s ease both; display: flex; flex-direction: column; gap: 18px; }
+/* (`backwards`, not `both`: as long as an animation of a panel holds on to its end, Chrome does not keep in place what somebody looks at when more comes above it.) */
+.panel { position: relative; min-width: 0; animation: arrive .28s ease backwards; display: flex; flex-direction: column; gap: 18px; }
 .panel > h2 { font: 700 24px/1.2 var(--display); letter-spacing: -.02em; }
 .panel > .eyebrow + .title { margin-top: -10px; }
 .panel > table + .title { margin-top: 22px; }

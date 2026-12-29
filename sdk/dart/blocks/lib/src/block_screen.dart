@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'blocks.dart';
 import 'piece.dart';
+import 'stays.dart';
 import 'style.dart';
 
 /// Draws a whole screen whose panels are made of blocks, with as much room between them and around them as whoever owns the screen says. A
@@ -27,7 +28,7 @@ class _BlockScreenState extends State<BlockScreen> {
 class BlockPanels extends StatelessWidget {
   const BlockPanels(this.view, this.app, {super.key, this.pieces = const {}, this.theme});
   final ScreenView view; final AppdApp app; final Map<String, PieceBuilder> pieces; final Theme? theme;
-  @override Widget build(BuildContext context) => _Panels(gap: view.gap ?? 16, padding: view.padding ?? 16, children: [
+  @override Widget build(BuildContext context) => _Panels(gap: view.gap ?? 16, padding: view.padding ?? 16, page: Scrollable.maybeOf(context, axis: Axis.vertical)?.position, children: [
     for (final panel in view.panels) _AtEdge(key: ValueKey(panel.key), edge: panel.edge, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final piece in panel.pieces) if (!piece['blocks'].isNull) Blocks(piece['blocks'], panel: panel, app: app, pieces: pieces, theme: theme)])),
   ]);
 }
@@ -41,24 +42,36 @@ class _AtEdge extends ParentDataWidget<_At> {
   @override Type get debugTypicalAncestorWidgetClass => _Panels;
 }
 class _Panels extends MultiChildRenderObjectWidget {
-  const _Panels({required this.gap, required this.padding, super.children});
-  final double gap, padding;
-  @override _RenderPanels createRenderObject(BuildContext context) => _RenderPanels(gap, padding);
-  @override void updateRenderObject(BuildContext context, _RenderPanels render) => render.says(gap, padding);
+  const _Panels({required this.gap, required this.padding, this.page, super.children});
+  final double gap, padding; final ScrollPosition? page;
+  @override _RenderPanels createRenderObject(BuildContext context) => _RenderPanels(gap, padding)..page = page;
+  @override void updateRenderObject(BuildContext context, _RenderPanels render) => render..says(gap, padding)..page = page;
 }
 class _RenderPanels extends RenderBox with ContainerRenderObjectMixin<RenderBox, _At>, RenderBoxContainerDefaultsMixin<RenderBox, _At> {
   _RenderPanels(this._gap, this._padding);
   double _gap, _padding;
   void says(double gap, double padding) { if (gap != _gap || padding != _padding) { _gap = gap; _padding = padding; markNeedsLayout(); } }
+  /// What scrolls the page that they are on, and where they were on it.
+  ScrollPosition? page; Map<RenderBox, Stand> _stood = const {};
   @override void setupParentData(RenderBox child) { if (child.parentData is! _At) child.parentData = _At(); }
   @override void performLayout() {
     final all = getChildrenAsList(), wide = constraints.maxWidth; _At at(RenderBox one) => one.parentData! as _At;
-    for (final one in all) { one.layout(BoxConstraints.tightFor(width: max(0, wide - (at(one).edge ? 0 : 2 * _padding))), parentUsesSize: true); }
+    final page = this.page, view = RenderAbstractViewport.maybeOf(this), keeps = page != null && page.hasPixels && page.hasViewportDimension && view != null && _stood.isNotEmpty;
+    // (Where they begin on the page, and what lists among them scroll it by while they are laid out.)
+    final top = keeps ? page.pixels : 0.0, begin = keeps ? top + localToGlobal(Offset.zero, ancestor: view).dy : 0.0, gone = <(double, double)>[];
+    for (final one in all) {
+      final far = keeps ? page.pixels : 0.0;
+      one.layout(BoxConstraints.tightFor(width: max(0, wide - (at(one).edge ? 0 : 2 * _padding))), parentUsesSize: true);
+      if (keeps && page.pixels != far) { if (_stood[one] case final was?) gone.add((begin + was.$1, page.pixels - far)); }
+    }
     // What has nothing to show has no height.
     final shown = all.where((it) => it.size.height > 0).toList(); var y = 0.0;
     for (final (which, one) in shown.indexed) { y += which > 0 ? _gap : at(one).edge ? 0 : _padding; at(one).offset = Offset(at(one).edge ? 0 : _padding, y); y += one.size.height; }
     if (shown.isNotEmpty && !at(shown.last).edge) y += _padding;
     size = constraints.constrain(Size(wide, y));
+    final was = _stood; _stood = {for (final one in shown) one: (at(one).offset.dy, at(one).offset.dy + one.size.height)};
+    // What somebody looks at stays where it is, in the same frame.
+    if (keeps) { Map<RenderBox, Stand> on(Map<RenderBox, Stand> all) => {for (final MapEntry(:key, value: (from, to)) in all.entries) key: (begin + from, begin + to)}; final by = stays(on(was), on(_stood), top, page.viewportDimension, gone); if (by.abs() >= 1) page.correctBy(by); }
   }
   @override void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
   @override bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => defaultHitTestChildren(result, position: position);

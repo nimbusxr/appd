@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Blocks } from "./blocks.tsx";
 import type { Phone } from "./device.ts";
 import { Scrolled } from "./scrolled.tsx";
+import { stays, type Stands } from "./stays.ts";
 import { Moving, type Around } from "./stage.ts";
 
 /** What there is at a place, as it is now. */
@@ -32,12 +33,30 @@ export function BlockScreen({ app, place, pieces, go, theme, top = 0, bottom = 0
   const { media } = shell, around = useMemo<Around>(() => ({ pieces, go: go ?? app.onGo, media, theme: themed(shell, theme), host: /^[a-z]+:\/\/[^/]*/i.exec(app.device.address())?.[0], says: (app.device as Phone).says, tell: (why) => app.tell("refused", why), top: moving, page }), [app, pieces, go, media, shell, theme, moving, page]);
   const moves = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: moving.raw } } }], { useNativeDriver: true }), [moving]);
   useEffect(() => page.begins(), [page]);
-  useLayoutEffect(() => { page.by = (more) => ref.current?.scrollTo({ y: page.far + more, animated: false }); });
+  const views = useRef(new Map<string, ComponentRef<typeof View>>()), was = useRef<Stands>(new Map()), gone = useRef<[number, number][]>([]);
+  // How long the page is, as the device said last, and how far down it is to be, until it is.
+  const long = useRef(0), wants = useRef<number>(undefined), far = (): number => wants.current ?? page.far;
+  useLayoutEffect(() => { page.by = (more, at) => {
+    if (at !== undefined) gone.current.push([at, more]);
+    const to = page.far = Math.max(0, far() + more), waits = wants.current !== undefined; ref.current?.scrollTo({ y: to, animated: false });
+    // (Android scrolls before it lays out what is new, and only as far as the page went until then. For what lies past that it is asked once more when
+    // that is done: the first frame that is asked for may still come before it, the second does not.)
+    if (waits || to + page.room > long.current) wants.current = to;
+    if (!waits && wants.current !== undefined) requestAnimationFrame(() => requestAnimationFrame(() => { ref.current?.scrollTo({ y: page.far = far(), animated: false }); wants.current = undefined; }));
+  }; });
+  // Where each panel is now, before anybody sees it: what somebody looks at stays where it is.
+  const stand = (): void => {
+    const content = page.content.current, now = new Map<string, readonly [number, number]>(); if (!content) return;
+    for (const [name, view] of views.current) view.measureLayout(content, (_x, y, _width, height) => now.set(name, [y, y + height]));
+    const by = stays(was.current, now, far(), page.room, gone.current); was.current = now; gone.current = [];
+    if (Math.abs(by) >= 1) page.by!(by);
+  };
+  useLayoutEffect(stand);
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}><Animated.ScrollView ref={ref} innerViewRef={page.content} onLayout={({ nativeEvent: { layout } }) => { page.room = layout.height; page.grows(); }} onContentSizeChange={() => page.grows()} onScroll={moves} scrollEventThrottle={1} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ gap, padding, paddingTop: padding + top, paddingBottom: padding + bottom }}>
+    <GestureHandlerRootView style={{ flex: 1 }}><Animated.ScrollView ref={ref} innerViewRef={page.content} onLayout={({ nativeEvent: { layout } }) => { page.room = layout.height; page.grows(); }} onContentSizeChange={(_, height) => { page.grows(); stand(); long.current = height; }} onScroll={moves} scrollEventThrottle={1} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ gap, padding, paddingTop: padding + top, paddingBottom: padding + bottom }}>
       {panels.length ? panels.map((panel, i) => (
         // One that goes to the edge of the screen has none of the room that the others have around them.
-        <View key={panel.key} style={panel.edge && number(padding) ? { marginHorizontal: -padding, marginTop: i ? 0 : -padding, marginBottom: i === panels.length - 1 ? -padding : 0 } : undefined}>
+        <View key={panel.key} ref={(it) => { if (it) views.current.set(panel.key, it); else views.current.delete(panel.key); }} style={panel.edge && number(padding) ? { marginHorizontal: -padding, marginTop: i ? 0 : -padding, marginBottom: i === panels.length - 1 ? -padding : 0 } : undefined}>
           <Blocks blocks={panel.pieces.flatMap((piece) => piece.blocks ?? [])} panel={panel} around={around} />
         </View>
       )) : empty?.(state)}

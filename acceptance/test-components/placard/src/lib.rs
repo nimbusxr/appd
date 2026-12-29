@@ -8,7 +8,7 @@
 //!
 //! In what a panel says, {name} is the screen's parameter of that name. One with "alike" is the same on every screen. One with "placard": "lift" says what somebody
 //! last wrote on that placard, with a PUT of /placards/lift. One with "forever" says nothing: it never stops computing.
-//! One with "breaks" breaks down, and one with "pauses" waits for so many milliseconds first. What "head" has in it the
+//! One with "drawn" says it in a building block 48 high, for the apps that draw nothing else. One with "breaks" breaks down, and one with "pauses" waits for so many milliseconds first. What "head" has in it the
 //! panel says of the screen's page, word for word.
 //! Published under five manifests: "placard" claims the screens "home", "tickets", "ticket" and "ticket/reply", in 1.0.0 and
 //! in 1.1.0, which differ in nothing but the number; "rival" claims
@@ -83,6 +83,9 @@ fn handle(r: &Request) -> Result {
             let mut says = if written.is_empty() { text(&mine["says"]) } else { text(&entity("placard", &written, "read", json!([]))?) };
             for (name, value) in asked.params.as_object().into_iter().flatten() {
                 says = says.replace(&format!("{{{name}}}"), &text(value));
+            }
+            if mine["drawn"] == true {
+                return screens::show(blocks::text(says).style(style! { height: 48 }));
             }
             // "links": [{ "label": "Reply", "screen": "ticket/reply", "with": { "id": "T-7", "n": "1" } }]
             let mut blocks = vec![pieces::text(says)];

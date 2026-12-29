@@ -2,19 +2,19 @@
 import { transformSync } from "esbuild";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { createElement, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { createElement, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 
 /** The field that is on the screen, and all that it was told since something was typed. */
 export const typing = { field: undefined, told: [], urgent: (does) => does() };
-/** All texts on the screen, how large a view is that is asked for its size, what wants to hear when it is laid out anew, and which view that is. */
-export const screen = { texts: new Set(), size: () => [390, 50], laid: new Map() };
+/** All texts on the screen, how large a view is that is asked for its size and how far down it is, what wants to hear when it is laid out anew, and which view that is; and where the page was scrolled to by the app. */
+export const screen = { texts: new Set(), size: () => [390, 50], down: () => 0, laid: new Map(), scrolled: [] };
 /** What each view of the phone's own was told last, by its name. */
 export const natives = {};
 const draws = ({ children }) => (typeof children === "string" ? null : children ?? null);
 const flat = (style) => (Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : style || {});
 const View = ({ ref, style, onLayout, children }) => {
   const its = useRef(null);
-  useLayoutEffect(() => { if (ref) ref.current = { measureLayout: (_in, heard) => heard(0, 0, ...screen.size(its.current)) }; });
+  useImperativeHandle(ref, () => ({ measureLayout: (_in, heard) => heard(0, screen.down(its.current), ...screen.size(its.current)), scrollTo: ({ y }) => screen.scrolled.push(y) }));
   useLayoutEffect(() => { if (!onLayout) return; screen.laid.set(onLayout, its.current); return () => void screen.laid.delete(onLayout); }, [onLayout]);
   return createElement("div", { ref: its, "data-lays": JSON.stringify(flat(style)) }, draws({ children }));
 };
@@ -49,7 +49,7 @@ const element = () => {
   const its = { nodeType: 1, nodeName: "DIV", tagName: "DIV", style: {}, namespaceURI: "http://www.w3.org/1999/xhtml", children, says: {}, addEventListener() {}, removeEventListener() {}, setAttribute(name, value) { this.says[name] = value; }, appendChild: into, insertBefore: into, removeChild: out, ownerDocument: globalThis.document };
   return its;
 };
-globalThis.window = globalThis; globalThis.HTMLIFrameElement = class {}; globalThis.document = { nodeType: 9, addEventListener() {}, createElement: element, createTextNode: element, activeElement: null };
+globalThis.window = globalThis; globalThis.requestAnimationFrame = (does) => setTimeout(does, 1); globalThis.HTMLIFrameElement = class {}; globalThis.document = { nodeType: 9, addEventListener() {}, createElement: element, createTextNode: element, activeElement: null };
 const { createRoot } = await import("react-dom/client"), { Blocks } = await import("../src/blocks.tsx");
 export const { flushSync } = await import("react-dom"), { Scrolled } = await import("../src/scrolled.tsx");
 
