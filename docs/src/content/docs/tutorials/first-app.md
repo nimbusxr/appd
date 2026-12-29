@@ -15,7 +15,7 @@ In this tutorial we'll build the beginning of a library's application: it knows 
 
 There are no screens in it yet. We'll talk to the library with `curl`, and [the next tutorial](/tutorials/screens/) adds them.
 
-You'll need a Mac or a Linux machine with Git and [mise](https://mise.jdx.dev), which fetches the tools. The components are written in Rust. You can follow along without knowing it.
+You'll need a Mac or a Linux machine with Git and [mise](https://mise.jdx.dev), which fetches the tools. On Linux you also need Clang, a compiler for C, because a small part of appd is written in that. The components are written in Rust. You can follow along without knowing it.
 
 :::note[Nothing to install yet]
 appd is in beta, and there is no package of it. We work in a copy of its repository, and put our application beside it.
@@ -32,7 +32,7 @@ mise install
 npm install
 ```
 
-`mise install` takes a while. It brings the tools for every language and device appd knows, a few gigabytes of them. We'll use two: Node and Rust.
+`mise install` takes a while. It brings the tools for every language and device appd knows, a few gigabytes of them. We'll use three: Rust for our components, and Node and Zig as well to build appd itself.
 
 Then give this terminal the command `appd`:
 

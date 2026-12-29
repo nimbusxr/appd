@@ -286,7 +286,7 @@ Whatever you choose, tell people what they are looking at. An answer that a devi
 
 ## In an app
 
-Here a program of its own was the device. An app that people open can carry the same inside it, and nothing about your components or their screens is different then:
+Here a program of its own was the device. An app that people open can carry the same inside it, and nothing about your components or their screens is different then. None of your components is in the app when you build it: it fetches them the first time it has a connection, and what you release later as well.
 
 - **A web app** says `"offline": true` in its `web.json`. The browser gets what it needs with the page.
 - **An app for iPhone** names the product `AppdNode` of the SDK, and hands over `node: .linked`: `AppdScreens(at: "…", node: .linked)`. It is linked with `libappd_edge.a`, which is built from `appd/framework/edge` for the iPhone's processor. The app in `appd/examples/calculator/ios` is linked that way, and its `build.sh` has the commands.

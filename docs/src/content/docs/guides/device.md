@@ -238,7 +238,7 @@ Some things should not happen just because a phone lies on a table. A button can
 [appd] library has the new loans (… s)
 ```
 
-How a device asks is again something that an app brings. Our web app does not yet, so there "Lend it" now says "This device cannot ask for its owner here", and nothing is lent. In a browser, a passkey does it:
+How a device asks is again something that an app brings. Our web app does not yet, so there "Lend it" now says "This page has no way to ask for that, so nothing was done", and nothing is lent. In a browser, a passkey does it:
 
 ```ts title="library/web/app.ts"
 import { scanner } from "@nimbusxr/appd-pieces/scanner";
@@ -270,7 +270,7 @@ Without the sentence it asks nobody and lends nothing, and tells you what is mis
 
 The app for Android stays as it is, in Flutter and React Native too. It asks for a finger, a face, or how you unlock the phone. An emulator without a lock says yes by itself, as long as the app is a debug build like ours. To be asked there as well, set a PIN in its settings, under Security. A phone without a lock lends nothing, and says that one has to be set first.
 
-Whoever is turned down reads "Only this device's owner can do that", and the book is not lent. These words are the app's: `AppdScreens` takes others as `words`.
+Whoever is turned down reads that only the owner of the device can do that, and the book is not lent. These words are the app's: `AppdScreens` takes others as `words`.
 
 This protects somebody whose device lies there unlocked, and it does nothing else. Your component hears nothing about it, and a request that comes from elsewhere is not asked. Who may do what, a component still has to [decide by itself](/explanations/security/).
 

@@ -32,7 +32,7 @@ These times were measured with what this guide builds, on one laptop. appd itsel
 Every server runs the same container image. It has workerd and appd in it, and none of your components:
 
 ```sh
-node ../appd/framework/cli/image.mjs --tag appd:1 --version 1
+mise -C ../appd exec -- node framework/cli/image.mjs --tag appd:1 --version 1
 ```
 
 ```console
@@ -50,7 +50,7 @@ mkdir servers
 cd servers
 appd keygen operator.json
 echo "IMAGE=appd:1" > .env
-echo "OPERATORS=me=$(node -p 'require("./operator.json").key')" >> .env
+echo "OPERATORS=me=$(sed -n 's/.*"key": *"\([^"]*\)".*/\1/p' operator.json)" >> .env
 echo "STORE_SECRET=$(openssl rand -hex 16)" >> .env
 echo "SERVERS_KEY=$(openssl rand -hex 32)" >> .env
 ```
@@ -323,7 +323,7 @@ docker compose up --wait
 Your components and appd are released apart from each other. A component is released with `appd publish` and `appd apply`, and no server is started again. A new appd is a new image:
 
 ```sh
-node ../../appd/framework/cli/image.mjs --tag appd:2 --version 2
+mise -C ../../appd exec -- node framework/cli/image.mjs --tag appd:2 --version 2
 echo "IMAGE=appd:2" >> .env
 ```
 

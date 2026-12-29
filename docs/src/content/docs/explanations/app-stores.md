@@ -18,7 +18,7 @@ Two different things do, and the rules treat them differently.
 
 On an iPhone that code is interpreted. iOS does not let such an app make machine code while it runs, and appd does not try. On Android the app compiles it on the phone, for the same sandbox.
 
-An app that is not made to go on without a connection downloads no code at all, whatever the manifests say. The apps in [the tutorial](/tutorials/screens/#on-a-phone) are of that kind.
+An app that is not made to go on without a connection downloads no code at all, whatever the manifests say. The apps in [the tutorial](/tutorials/screens/#on-a-phone) are of that kind, except the one in React Native, which is made to go on.
 
 ## Apple
 
