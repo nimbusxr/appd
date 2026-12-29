@@ -21,6 +21,9 @@ use tungstenite::client::IntoClientRequest;
 use tungstenite::WebSocket;
 
 const CONNECTS: Duration = Duration::from_secs(2);
+/// How long a connection is kept that nobody uses. workerd closes one after 15 seconds: whoever kept it as long would now and then send
+/// something on one that is being closed, and take the origin for gone.
+const KEEPS: Duration = Duration::from_secs(10);
 
 pub use crate::front::may;
 
@@ -53,7 +56,7 @@ impl Wire {
             }
         };
         let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::Rustls).root_certs(roots).unversioned_rustls_crypto_provider(provider).build();
-        let agent = ureq::Agent::config_builder().tls_config(tls).timeout_connect(Some(CONNECTS)).http_status_as_error(false).max_redirects(0).allow_non_standard_methods(true).build().into();
+        let agent = ureq::Agent::config_builder().tls_config(tls).timeout_connect(Some(CONNECTS)).max_idle_age(KEEPS).http_status_as_error(false).max_redirects(0).allow_non_standard_methods(true).build().into();
         Ok(Wire { agent, tls: Arc::new(config) })
     }
 
