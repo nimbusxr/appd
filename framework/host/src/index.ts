@@ -21,12 +21,13 @@ import type { Answer, Asking, Closed, Opened, Presenter, Ran, SteerAsked } from 
 import { away, nap, why } from "./again.ts";
 import type { Why } from "./again.ts";
 import { says } from "./logs.ts";
-import { allChanges, changesOf, COLLECTING, goesBy, ledgerOf, looks, moved, newFollow, newWatch, note, originKey, published, reading, ready, registry, remembered, running, stopped, supervisor, watchOf, within } from "./runtime.ts";
+import { allChanges, ALONG, changesOf, COLLECTING, gathers, goesBy, ledgerOf, looks, moved, newFollow, newWatch, note, originKey, published, reading, ready, registry, remembered, running, stopped, supervisor, watchOf, within } from "./runtime.ts";
 import type { Env, Handing } from "./runtime.ts";
 import { answer, became, json, misdirected, moving, notAStep, pack, packing, parted, sentBefore, shown, unfinished, UNTOLD, written } from "./answers.ts";
 import { beginsAfter, piece, shared } from "./builds.ts";
 import { DEVICE, deviceIn, deviceOf, fleetOf, holdsOf, onDevice } from "./conditions.ts";
-import { edge, VOUCH, vouched } from "./edge.ts";
+import { COPIES, edge, forNode, goesAlong, VOUCH } from "./edge.ts";
+import type { Along } from "./edge.ts";
 import { added, halfKnown, stays, TIMED, TRIED_MS, UNNAMED } from "./changes.ts";
 import type { Brought, Replayed, Said, Sent, Tally } from "./changes.ts";
 import type { Contacts } from "./ledger.ts";
@@ -110,17 +111,18 @@ async function answered(sent: Request, env: Env, ctx: ExecutionContext): Promise
     if (parts.length === 2 && !parts[0].startsWith("_") && parts[1] === TOGETHER && request.method === "POST") {
       const made = await madeOn(request, env, parts[0], url);
       if (made instanceof Response) return made;
+      const along = goesAlong(made, from);
       return await together(made, url, parts[0], {
-        send, does: (one, at, scope) => business(one, env, ctx, at, parts[0], scope, within(at)).catch(failed),
-        vouched: (answer, scope) => vouched(answer, made, env, ctx, parts[0], scope, url, { subjectOf, tokenOf }),
+        send, does: (one, at, scope) => business(one, env, ctx, at, parts[0], scope, within(at), undefined, along).catch(failed),
+        whole: (answer, scope) => forNode(answer, along, made, env, ctx, parts[0], scope, url, { signedIn, subjectOf, tokenOf, send }),
       });
     }
     if (parts.length >= 2 && !parts[0].startsWith("_")) {
       // On which device it was made, if one signed it: a node passes on what people ask through it.
       const made = await madeOn(request, env, parts[0], url);
       if (made instanceof Response) return made;
-      const answer = await business(made, env, ctx, url, parts[0], parts[1], within(url), from);
-      return await vouched(answer, made, env, ctx, parts[0], parts[1], url, { subjectOf, tokenOf });
+      const along = goesAlong(made, from), answer = await business(made, env, ctx, url, parts[0], parts[1], within(url), from, along);
+      return await forNode(answer, along, made, env, ctx, parts[0], parts[1], url, { signedIn, subjectOf, tokenOf, send });
     }
     return json({ error: { code: "NOT_FOUND", message: "use /{app}/{scope}/..." } }, 404);
   } catch (e) { return failed(e); }
@@ -223,8 +225,8 @@ const tokenOf = (request: Request): string => ask({ op: "token", authorization: 
  *  or a node that answers by itself, would make the screen of whoever asked: from them the answer comes alone, and the client asks for the screen.
  *
  *  How long whoever asks waits for it is measured (times.ts), of what a component answered:
- *  since `from`, when this host had the request. */
-async function business(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, from = Date.now()): Promise<Response> {
+ *  since `from`, when this host had the request. `along`: which records it touched is noted there, for the node that asked. */
+async function business(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, from = Date.now(), along: Along | null = null): Promise<Response> {
   // Hear when what was read has changed: see watch.ts.
   if (path === "/_watch") {
     const watch = newWatch(), headers = new Headers(request.headers);
@@ -247,7 +249,7 @@ async function business(request: Request, env: Env, ctx: ExecutionContext, url: 
   if (replay && !means(request).looks) return replayed(request, env, ctx, url, app, scope, path, replay);
   // What a component has run every so often is the clock's to ask for, and what is run after a record was changed that record's.
   if (path.startsWith(EVERY) || path.startsWith(AFTER)) return nobodys();
-  const first = means(request).looks ? await look(request, env, ctx, url, app, scope, path, from) : await once(request, env, ctx, url, app, scope, path, request.headers.get("idempotency-key"), from);
+  const first = means(request).looks ? await look(request, env, ctx, url, app, scope, path, from) : await once(request, env, ctx, url, app, scope, path, request.headers.get("idempotency-key"), from, along);
   // (To a node goes what there is, and where that leaves off: it asks for the rest itself.)
   if (request.method === "GET" && first.headers.has(FOLLOWS) && !request.headers.has("x-appd-node")) return onward(request, first, env, ctx, url, app, scope, path);
   if (means(request).looks) return first;
@@ -258,7 +260,8 @@ async function business(request: Request, env: Env, ctx: ExecutionContext, url: 
   for (const name of ["x-then", "x-then-as", "content-length"]) headers.delete(name);
   // (Nor does a node's word on who asked go along with it, or its wish to hear who that is.)
   if (theirs) { headers.set("authorization", `Bearer ${theirs.token}`); for (const name of ["x-appd-grant", VOUCH]) headers.delete(name); }
-  const second = await look(new Request(next, { method: "GET", headers }), env, ctx, next, app, scope, within(next), Date.now());
+  // (Of what whoever just signed in sees, their device takes no copies yet: it has no word on who they are.)
+  const second = await look(new Request(next, { method: "GET", headers }), env, ctx, next, app, scope, within(next), Date.now(), theirs ? null : along);
   const kept: Record<string, string> = {};
   for (const name of ["x-served-by", "x-generation", "x-variant", "idempotency-replayed", "retry-after", "x-appd-took"]) if (first.headers.get(name)) kept[name] = first.headers.get(name)!;
   return json({ status: first.status, answer: await first.json().catch(() => null), then: second.ok ? await second.json().catch(() => null) : null }, first.status, kept);
@@ -274,8 +277,8 @@ async function sessionIn(answer: Response, request: Request): Promise<{ token: s
 }
 
 /** A request that only looks, made by somebody who waits for the answer. */
-async function look(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, from: number): Promise<Response> {
-  const served: Served = {}, response = await serve(request, env, ctx, url, app, scope, path, null, served);
+async function look(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, from: number, along: Along | null = null): Promise<Response> {
+  const served: Served = {}, response = await serve(request, env, ctx, url, app, scope, path, null, served, along?.read);
   // (Of an answer that goes on, how long the beginning took: nobody waits for the rest.)
   if (!request.headers.has(FOLLOWS)) measured(env, ctx, app, served, response.status, from);
   return response;
@@ -312,8 +315,8 @@ async function madeOn(request: Request, env: Env, app: string, url: URL): Promis
   await published(env, app, looks);
   const body = carries ? await request.text() : "";
   // It matters which device it is where something depends on a condition, and where the device wants
-  // this host's word on who asks.
-  const matters = request.headers.has(VOUCH) || always({ op: "conditional", app, now: Date.now() }).length > 0;
+  // this host's word on who asks, or copies.
+  const matters = request.headers.has(VOUCH) || request.headers.has(COPIES) || always({ op: "conditional", app, now: Date.now() }).length > 0;
   const signed = matters && ask({ op: "nodeSigned", asked: { key, time: Number(request.headers.get("x-appd-time") ?? 0), method: request.method, path: url.pathname + url.search, body, signature }, now: Date.now() });
   return new Request(request.url, { method: request.method, headers: onDevice(request.headers, signed ? deviceOf(key, nodes.get(key) ?? null) : null), body: body || undefined });
 }
@@ -325,7 +328,7 @@ async function madeOn(request: Request, env: Env, app: string, url: URL): Promis
  *
  *  One without a key is kept and finished just the same: nothing is begun that nobody would
  *  finish. Only, its sender cannot ask what became of it. */
-async function once(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, key: string | null, from: number): Promise<Response> {
+async function once(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, key: string | null, from: number, along: Along | null): Promise<Response> {
   const body = await request.text();
   const named = key === null ? { id: UNNAMED + crypto.randomUUID(), print: "" } : ask({ op: "once", scope, token: tokenOf(request), key, method: request.method, path: path + url.search, body });
   if (!named) return json({ error: { code: "BAD_KEY", message: "an idempotency key has 1 to 200 characters" } }, 400);
@@ -346,7 +349,7 @@ async function once(request: Request, env: Env, ctx: ExecutionContext, url: URL,
   const began = Date.now();
   let response: Response | null = null, run = "", touched = false;
   for (let wait = 200; ; wait *= 2) {
-    if (known?.state === "run") response = await runOnce(new Request(request.url, { method: request.method, headers: request.headers, body: body || undefined }), env, ctx, url, app, scope, path, named.id, known, began, !!promised, Math.min(from, known.first ?? from), null, sent !== null)
+    if (known?.state === "run") response = await runOnce(new Request(request.url, { method: request.method, headers: request.headers, body: body || undefined }), env, ctx, url, app, scope, path, named.id, known, began, !!promised, Math.min(from, known.first ?? from), null, sent !== null, along?.wrote)
       // (It has begun: to say "ask again" to who gave no key would have it done twice.)
       .catch((e: unknown) => { if (key === null && sent && away(e)) return moving(why(e)); throw e; });
     if (known?.state === "done") return new Response(known.answer, { status: known.status, headers: known.headers });
@@ -373,8 +376,8 @@ const HELD_MS = 1_500;
 const EVERY = "/_every/", AFTER = "/_after/";
 /** One run of such a request. `at`: when it was made. `promised`: an enrolled node waits to hear
  *  which of the numbers it promised were used. `since`: when somebody began to wait for it, which
- *  is before this run where another died; none: nobody waits. `kept`: should nobody ask again, it is finished from here. */
-async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, id: string, { run, base, given, first, carried, within }: { run: string; first: number | null } & Handing, at: number, promised: boolean, since: number | null, made: Opened | null = null, kept = true): Promise<Response> {
+ *  is before this run where another died; none: nobody waits. `kept`: should nobody ask again, it is finished from here. `wrote`: as `along` in `serve`. */
+async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, id: string, { run, base, given, first, carried, within }: { run: string; first: number | null } & Handing, at: number, promised: boolean, since: number | null, made: Opened | null = null, kept = true, wrote?: Set<string>): Promise<Response> {
   const changes = changesOf(env, app, id), from = Date.now();
   running.set(run, { handing: { base, given }, heard: from, counts: new Map(), arms: made?.arms });
   note({ run, place: env.PLACE });
@@ -382,7 +385,7 @@ async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: U
   try {
     const presented = await presentedOf(request, env, app, at, id);
     if (presented.refused) { closed = true; await changes.over(run); return new Response(notPresented(presented.refused), { status: 403, headers: { "content-type": "application/json" } }); }
-    const response = await serve(request, env, ctx, url, app, scope, path, { replay: run, within, carried: carried ?? [], followed: made?.followed, presented: presented.presenter, away: !!made });
+    const response = await serve(request, env, ctx, url, app, scope, path, { replay: run, within, carried: carried ?? [], followed: made?.followed, presented: presented.presenter, away: !!made }, {}, wrote);
     if (unfinished(response)) return response;
     const answer = await response.text(), headers = Object.fromEntries(response.headers), again = running.get(run)?.again;
     if (again !== undefined) headers[AGAIN] = String(again);
@@ -658,8 +661,9 @@ const incomplete = new Map<string, number>();
 const WHOLE_MS = 45_000;
 
 /** One request through the composition: the core says what serves it, this runs that, and
- *  the core says what the answer looks like. `served`: is told which component served it. */
-async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, entered: { replay: string | null; within?: number | null; carried: string[]; followed?: string[]; presented: Presenter | null; away: boolean; as?: As } | null = null, served: Served = {}): Promise<Response> {
+ *  the core says what the answer looks like. `served`: is told which component served it. `along`: which records it touched, for
+ *  a node that takes copies of them with the answer (runtime.ts, `gathers`). */
+async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, entered: { replay: string | null; within?: number | null; carried: string[]; followed?: string[]; presented: Presenter | null; away: boolean; as?: As } | null = null, served: Served = {}, along?: Set<string>): Promise<Response> {
   const now = await published(env, app, !entered?.replay), old = entered?.replay ? await goesBy(env, app, entered.within, now) : null, { generation } = old ?? now;
   // Made here, now, for someone whose device showed who they are: checked the same way.
   if (!entered) {
@@ -677,7 +681,7 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL
   const body = means(request).carries ? await request.text() : "";
   // (A slash at its end changes nothing but where a page finds its files.)
   const address = path !== "/" && url.pathname.endsWith("/") ? `${path}/` : path;
-  const routed = ask({ op: "route", app, asked: { method: request.method, scope, path: address, query: url.search.slice(1), body, accept: request.headers.get("accept") ?? undefined, contentType: request.headers.get("content-type") ?? undefined, follows: request.headers.get(FOLLOWS) ?? undefined }, asking, from: { watch, replay, look: look ?? undefined, carried, followed, presented: entered.presented ?? undefined, away: entered.away }, now: Date.now(), within: old?.generation });
+  const routed = ask({ op: "route", app, asked: { method: request.method, scope, path: address, query: url.search.slice(1), body, accept: request.headers.get("accept") ?? undefined, contentType: request.headers.get("content-type") ?? undefined, follows: request.headers.get(FOLLOWS) ?? undefined }, asking, from: { watch: watch ?? (along ? ALONG : null), replay, look: look ?? undefined, carried, followed, presented: entered.presented ?? undefined, away: entered.away }, now: Date.now(), within: old?.generation });
   if (routed.do === "respond") return send(routed.answer);
   if (routed.do === "page") {
     const head = request.method === "GET" ? headOf(env, ctx, request, url, app, scope, path) : Promise.resolve(null);
@@ -702,7 +706,8 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (replay && entered.within != null && entered.within !== generation) moved(replay);
   if (replay) begins(env, (p) => ctx.waitUntil(p), replay, `${app}|${routed.episode}|${routed.entrypoint}`, routed.who);
   try {
-    const said = await called(env, ctx, app, episodeOf(app, routed.episode, old ?? undefined), routed.entrypoint, "fetch", routed.args, routed.who);
+    const does = () => called(env, ctx, app, episodeOf(app, routed.episode, old ?? undefined), routed.entrypoint, "fetch", routed.args, routed.who);
+    const said = await (along ? gathers(replay ?? look!, along, does) : does());
     const was = cut();
     if (was) return moving(was);
     return sends(env, said, routed.served, !!replay);

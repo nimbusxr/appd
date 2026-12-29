@@ -17,7 +17,7 @@ import { ask, episodeOf, once } from "./core.ts";
 import type { EpisodeView, Step } from "./core.gen.ts";
 import { away, why, WORD } from "./again.ts";
 import { says } from "./logs.ts";
-import { changesOf, componentOf, goesBy, ledgerOf, looks, moved, note, nth, published, reading, remembered, running, stopped, supervisor, sweeps, traced, watchOf } from "./runtime.ts";
+import { ALONG, changesOf, componentOf, gathered, goesBy, ledgerOf, looks, moved, note, nth, published, reading, remembered, running, stopped, supervisor, sweeps, traced, watchOf } from "./runtime.ts";
 import { Lines } from "./lines.ts";
 import { outside, promise, silent, stillCounts, varies } from "./outside.ts";
 import { gave, reached } from "./ahead.ts";
@@ -187,10 +187,15 @@ async function done(env: Env, ctx: Later, app: string, episode: string, asked: K
       const stub = env.ENTITY.get(env.ENTITY.idFromName(step.name)), { watch, look } = step.who;
       const by = { app, episode: episodeOf(app, step.episode, old ?? undefined), kind: step.kind, live: step.live, merge: step.merge ?? null, carried: step.carried };
       if (!watch) return ok(await stub.invoke(by, step.id, step.method, step.args, step.who));
+      const { seen, wrote, asked = [], value, failed } = await stub.watched(by, step.id, step.method, step.args, step.who), mine = reading.get(look ?? "");
+      // Whoever asked for it takes copies with the answer: of what a change wrote, and of what the screen behind it read. (An older
+      // appd does not say whether it wrote.)
+      const along = gathered(run ?? look ?? "");
+      for (const name of along ? asked.concat(!run || wrote !== false ? step.name : []) : []) along!.add(name);
       // A request that reads for a watch leaves a note of every entity it touches, and how much of it it has seen: with
       // whoever began it, who tells of all of them at the end, or, where that is another process, there.
-      const { seen, value, failed } = await stub.watched(by, step.id, step.method, step.args, step.who), mine = reading.get(look ?? "");
-      if (!mine) await watchOf(env, app, watch).noted(watch, [[step.name, seen]]);
+      if (watch === ALONG) { /* it is for no watch */ }
+      else if (!mine) await watchOf(env, app, watch).noted(watch, [[step.name, seen]]);
       else if (!mine.has(step.name)) mine.set(step.name, seen);
       if (failed !== undefined) throw new Error(failed);
       return ok(value);

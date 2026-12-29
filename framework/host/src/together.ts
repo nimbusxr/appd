@@ -9,13 +9,13 @@ interface Deps {
   send(answer: Answer): Response;
   /** One request to an address of the scope, as it is answered when it comes by itself. It never throws. */
   does(request: Request, url: URL, scope: string): Promise<Response>;
-  /** With this host's word on who asked, where a node wants that. */
-  vouched(answer: Response, scope: string): Promise<Response>;
+  /** With what a node wants besides (edge.ts, `forNode`). */
+  whole(answer: Response, scope: string): Promise<Response>;
 }
 /** What is said with the list and is of the list alone, or is said for each. */
 const ITS_OWN = ["x-then", "x-then-as", "content-length", "content-type", "idempotency-key", "x-appd-replay", "x-appd-promise", "x-appd-signature", FOLLOWS];
 
-export async function together(request: Request, url: URL, app: string, { send, does, vouched }: Deps): Promise<Response> {
+export async function together(request: Request, url: URL, app: string, { send, does, whole }: Deps): Promise<Response> {
   const { list, refused } = ask({ op: "together", body: await request.text() });
   if (!list) return send(refused!);
   let then = request.headers.get("x-then");
@@ -35,5 +35,5 @@ export async function together(request: Request, url: URL, app: string, { send, 
     if (!goesOn) break;
   }
   const next = then === null ? null : at(`/${then.replace(/^\/+/, "")}`), screen = next && await does(new Request(next, { headers: all }), next, scope);
-  return vouched(json({ answers, then: screen?.ok ? await screen.json().catch(() => null) : null }), scope);
+  return whole(json({ answers, then: screen?.ok ? await screen.json().catch(() => null) : null }), scope);
 }

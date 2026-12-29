@@ -11,7 +11,7 @@
 //   POST /{app}/_edge/grant/{scope}    who a session is and which conditions hold for it, signed, for a
 //                                      node that will not be able to ask; and a pass: who they are, for
 //                                      whoever that node's person shows it to. The first time somebody
-//                                      asks for anything there, it comes with their answer (`vouched`)
+//                                      asks for anything there, it comes with their answer (`vouches`)
 //   POST /{app}/_edge/replica          the stored state some reads touch, where its kind may be copied;
 //                                      what is a person's own is signed for their device;
 //                                      an enrolled node is told which passes were withdrawn
@@ -42,8 +42,8 @@
 import { always, ask, episodeOf, means } from "./core.ts";
 import type { Answer, Asking, Copy, Holder } from "./core.gen.ts";
 import type { Theirs } from "./entity.ts";
-import { away, unknown } from "./again.ts";
-import { became, json } from "./answers.ts";
+import { atMost, away, unknown } from "./again.ts";
+import { became, json, written } from "./answers.ts";
 import { released } from "./builds.ts";
 import { b64, changesOf, COLLECTING, ledgerOf, newWatch, published, registry, timesOf, watchOf, within } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
@@ -139,12 +139,49 @@ async function wordOn(headers: Headers, node: string, env: Env, ctx: ExecutionCo
  *  they do not wait for a question of its own. It is given once what they asked is done, which may
  *  have ended their session. Without it they have their answer all the same, and the node asks again. */
 export const VOUCH = "x-appd-vouch";
-export async function vouched(answer: Response, made: Request, env: Env, ctx: ExecutionContext, app: string, scope: string, url: URL, deps: Pick<Deps, "subjectOf" | "tokenOf">): Promise<Response> {
-  const device = made.headers.has(VOUCH) ? deviceIn(made) : null;
+async function vouches(made: Request, device: Device, env: Env, ctx: ExecutionContext, app: string, scope: string, url: URL, deps: Pick<Deps, "subjectOf" | "tokenOf">): Promise<string | null> {
+  try { return b64(new TextEncoder().encode(JSON.stringify(await wordOn(made.headers, device.key, env, ctx, app, scope, url, deps)))); } catch { return null; /* it cannot be said right now */ }
+}
+
+/** With a change it passes on a node asks for its copies of what the change wrote, and of what the screen that comes with the answer
+ *  read: if its connection is gone right after, whoever made the change sees it there all the same. They come behind the
+ *  answer, in the same body, and this says how many bytes of it are the answer. What a node says here is what it takes itself for: `enrolled`,
+ *  or its person's `own`. They are what it would have been given had it asked for them (`replica`), and it goes on to do that:
+ *  nothing depends on their having come. Where they are many the answer goes without, for whoever is on a slow line. And so it does once a second has passed
+ *  since the press: they are there after one or two thousandths of one, but not on a server that has much to do, and an answer that took long itself waits for nothing more. */
+export const COPIES = "x-appd-copies";
+const ALONG_MOST = 64, ALONG_BYTES = 32 * 1024, ALONG_MS = 1_000, ALONG_AFTER = 50;
+/** Which records these are. */
+export interface Along { wrote: Set<string>; read: Set<string>; since: number }
+/** `since`: when the request came. */
+export const goesAlong = (made: Request, since: number): Along | null => (made.headers.has(COPIES) && deviceIn(made) && !means(made).looks ? { wrote: new Set(), read: new Set(), since } : null);
+
+async function copiesAlong({ wrote, read }: Along, made: Request, device: Device, env: Env, ctx: ExecutionContext, app: string, scope: string, url: URL, deps: Pick<Deps, "signedIn" | "tokenOf" | "send">): Promise<string | null> {
+  const all = new Set([...wrote, ...read]), names = all.size > ALONG_MOST ? wrote : all;
+  if (!names.size || names.size > ALONG_MOST) return null;
+  const sessions: Sessions = { [scope]: Object.fromEntries(made.headers) };
+  const node: Heard = { key: device.key, enrolled: (await fleetOf(env, app)).nodes.get(device.key) ?? null, device, body: null };
+  const [holder, people] = await Promise.all([holderOf(node, made.headers.get(COPIES) === "enrolled", sessions, env, ctx, app, url, deps), usedBy(sessions, device, env, ctx, app, url, deps)]);
+  if (holder instanceof Response) return null;
+  const { entities, refused } = await copiesFor([...names], node.key, holder, people, env, app), { generation } = await published(env, app);
+  const said = JSON.stringify({ generation, entities, refused });
+  if (said.length <= ALONG_BYTES) return said;
+  const less = JSON.stringify({ generation, entities: entities.filter(({ name }) => wrote.has(name)), refused });
+  return less.length <= ALONG_BYTES ? less : null;
+}
+
+/** An answer with what the node that asked for it wants besides: this host's word on who asked, and copies. */
+export async function forNode(answer: Response, along: Along | null, made: Request, env: Env, ctx: ExecutionContext, app: string, scope: string, url: URL, deps: Pick<Deps, "signedIn" | "subjectOf" | "tokenOf" | "send">): Promise<Response> {
+  const device = made.headers.has(VOUCH) || along ? deviceIn(made) : null;
   if (!device || answer.webSocket) return answer;
-  try { answer.headers.set("x-appd-vouched", b64(new TextEncoder().encode(JSON.stringify(await wordOn(made.headers, device.key, env, ctx, app, scope, url, deps))))); }
-  catch { /* it cannot be said right now */ }
-  return answer;
+  const [word, copies] = await Promise.all([
+    made.headers.has(VOUCH) ? vouches(made, device, env, ctx, app, scope, url, deps) : null,
+    along && answer.ok ? atMost(Math.max(ALONG_AFTER, along.since + ALONG_MS - Date.now()), copiesAlong(along, made, device, env, ctx, app, scope, url, deps).catch(() => null)) : null,
+  ]);
+  if (word) answer.headers.set("x-appd-vouched", word);
+  if (!copies) return answer;
+  const said = await answer.text(), type = answer.headers.get("content-type") ?? "application/json";
+  return written(said + copies, type, answer.status, { ...Object.fromEntries(answer.headers), [COPIES]: String(new TextEncoder().encode(said).byteLength) });
 }
 
 type Sessions = Record<string, Record<string, string>>;
@@ -178,9 +215,71 @@ const identified = (app: string, scope: string): boolean => !!always({ op: "iden
 /** Who is asking, by what it can prove: the scopes the operator enrolled its key for, or null
  *  (every scope, and nothing private) for a node nobody enrolled, and what holds for it.
  *  `expects`: it says it was enrolled, and is refused if it was not. */
-async function holderOf(node: Heard, expects: boolean, sessions: Sessions, env: Env, ctx: ExecutionContext, app: string, url: URL, deps: Deps): Promise<Holder | Response> {
+async function holderOf(node: Heard, expects: boolean, sessions: Sessions, env: Env, ctx: ExecutionContext, app: string, url: URL, deps: Pick<Deps, "signedIn" | "tokenOf" | "send">): Promise<Holder | Response> {
   const placing = ask({ op: "place", expects, enrolled: node.enrolled });
   return placing.refused ? deps.send(placing.refused) : { scopes: placing.scopes, held: await heldFor(env, ctx, url, app, node.device, sessions, deps) };
+}
+
+/** Who is using a node, with these sessions. Someone a scope only takes at their word (it has no identity
+ *  component) is nobody to a scope that has one: what is kept there is given to the
+ *  people that component knows (`known`). */
+interface People { subjects: Set<string>; known: Set<string> }
+async function usedBy(sessions: Sessions, device: Device, env: Env, ctx: ExecutionContext, app: string, url: URL, deps: Pick<Deps, "signedIn">): Promise<People> {
+  const subjects = new Set<string>(), known = new Set<string>();
+  for (const scope of Object.keys(sessions)) {
+    const who = await deps.signedIn(new Request(url, { headers: as(sessions, scope, device) }), env, ctx, app, scope);
+    if (!who.subject) continue;
+    subjects.add(who.subject);
+    if (identified(app, scope)) known.add(who.subject);
+  }
+  return { subjects, known };
+}
+
+/** This host's copies of these records for a node: of the ones whose kind the core says may be copied to it. `refused`: the others, and
+ *  what is not there any more. `brought`: the node's own copies of those that are settled by merge. */
+type Copied = { name: string; schema: number | null; state: unknown[]; vouched?: { payload: string; signature: string } };
+async function copiesFor(names: string[], node: string, holder: Holder, { subjects, known }: People, env: Env, app: string, brought: Map<string, Theirs> = new Map()): Promise<{ entities: Copied[]; refused: string[] }> {
+  const refused: string[] = [], allowed: Copy[] = [];
+  for (const scoped of [true, false]) {
+    const some = names.filter((name) => identified(app, name.split("/")[1] ?? "") === scoped);
+    const copies = ask({ op: "copies", app, holder, subjects: [...(scoped ? known : subjects)], names: some });
+    allowed.push(...copies.allowed); refused.push(...copies.refused);
+  }
+  const copied = await sideBySide(allowed, 16, async (copy) => {
+    try {
+      // Settled by merge, and this is an enrolled node: its copy is merged into this host's,
+      // and it is given the record, not only what the record reads as.
+      const stub = env.ENTITY.get(env.ENTITY.idFromName(copy.name));
+      const it = await stub.copy({ app, episode: episodeOf(app, copy.episode), kind: copy.kind, live: true, merge: copy.merge }, copy.id, copy.merge ? brought.get(copy.name) ?? null : null);
+      // Never touched here: it exists as an empty thing, and the node may be the first to
+      // write it. Unless whose it is has to be read from it: then there is nothing to give.
+      if (!it) return copy.owner ? null : { name: copy.name, schema: null, state: [] };
+      // (What follows a change is run by an enrolled node, while it is cut off.)
+      const { owed, ...rest } = it, had = holder.scopes === null ? rest : { ...rest, owed: owed ?? undefined };
+      // A device is given a record that belongs to someone only if its own state names
+      // one of the people signed in on that device.
+      let of = copy.of ?? null;
+      if (copy.owner) {
+        of = ask({ op: "ownerOf", state: had.state, path: copy.owner });
+        if (!of || !(identified(app, copy.scope) ? known : subjects).has(of)) return null;
+      }
+      // What is a person's own is signed for their device: this copy, for that device and
+      // that person. The device can then show it to someone who cannot ask here.
+      if (!of) return { name: copy.name, ...had };
+      const { payload, message } = ask({ op: "record", app, name: copy.name, schema: had.schema, state: had.state, node, subject: of, now: Date.now() });
+      return { name: copy.name, ...had, vouched: { payload, message } };
+    } catch (e) {
+      // Not being able to read it now is not a no: the node would let go of what it holds. (A version that cannot read what
+      // is stored here, or what the node brought, was released by force: nothing is said of the record.)
+      if (away(e)) throw e;
+      return undefined;
+    }
+  });
+  const own = copied.filter((one) => one && "vouched" in one) as { vouched: { payload: string; message: string } }[];
+  const signed = await several<Registry>()(registry(env), own.map(({ vouched }) => ["signed", vouched.message] as const));
+  own.forEach((one, i) => { (one as any).vouched = { payload: one.vouched.payload, signature: signed[i]!.signature }; });
+  refused.push(...allowed.filter((_, i) => copied[i] === null).map((copy) => copy.name));
+  return { entities: copied.filter((one) => one != null) as Copied[], refused };
 }
 
 /** What a node calls itself, as it says when it asks: anybody may say anything, so it is
@@ -293,17 +392,7 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     const holder = await holderOf(node, body.enrolled === true, sessions, env, ctx, app, url, deps);
     if (holder instanceof Response) return holder;
     await published(env, app);
-    // Who is using the node. Someone a scope only takes at their word (it has no identity
-    // component) is nobody to a scope that has one: what is kept there is given to the
-    // people that component knows.
-    const subjects = new Set<string>(), known = new Set<string>();
-    for (const scope of Object.keys(sessions)) {
-      const who = await deps.signedIn(new Request(url, { headers: as(sessions, scope, node.device) }), env, ctx, app, scope);
-      if (!who.subject) continue;
-      subjects.add(who.subject);
-      if (identified(app, scope)) known.add(who.subject);
-    }
-    const counted = (scope: string) => (identified(app, scope) ? known : subjects);
+    const people = await usedBy(sessions, node.device, env, ctx, app, url, deps);
     const collector = newWatch(COLLECTING + crypto.randomUUID());
     await watchOf(env, app, collector).collect(collector);
     await sideBySide((body.reads ?? []).slice(0, 200), 8, async (read, n) => {
@@ -313,49 +402,8 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
       await deps.serve(new Request(target, { headers }), env, ctx, target, app, read.scope, within(target)).catch(() => null);
     });
     const names = [...new Set<string>([...(await watchOf(env, app, collector).collected(collector)), ...(body.entities ?? []).slice(0, 2000)])];
-    const refused: string[] = [], allowed: Copy[] = [];
-    for (const scoped of [true, false]) {
-      const some = names.filter((name) => identified(app, name.split("/")[1] ?? "") === scoped);
-      const copies = ask({ op: "copies", app, holder, subjects: [...(scoped ? known : subjects)], names: some });
-      allowed.push(...copies.allowed); refused.push(...copies.refused);
-    }
+    const { entities, refused } = await copiesFor(names, node.key, holder, people, env, app, new Map((body.docs ?? []).map((one) => [one.name, one])));
     if (holder.scopes !== null && body.holds?.length) refused.push(...ask({ op: "copies", app, holder, subjects: [], names: body.holds }).refused);
-    const brought = new Map((body.docs ?? []).map((one) => [one.name, one]));
-    const copied = await sideBySide(allowed, 16, async (copy) => {
-      try {
-        // Settled by merge, and this is an enrolled node: its copy is merged into this host's,
-        // and it is given the record, not only what the record reads as.
-        const stub = env.ENTITY.get(env.ENTITY.idFromName(copy.name));
-        const it = await stub.copy({ app, episode: episodeOf(app, copy.episode), kind: copy.kind, live: true, merge: copy.merge }, copy.id, copy.merge ? brought.get(copy.name) ?? null : null);
-        // Never touched here: it exists as an empty thing, and the node may be the first to
-        // write it. Unless whose it is has to be read from it: then there is nothing to give.
-        if (!it) return copy.owner ? null : { name: copy.name, schema: null, state: [] };
-        // (What follows a change is run by an enrolled node, while it is cut off.)
-        const { owed, ...rest } = it, had = holder.scopes === null ? rest : { ...rest, owed: owed ?? undefined };
-        // A device is given a record that belongs to someone only if its own state names
-        // one of the people signed in on that device.
-        let of = copy.of ?? null;
-        if (copy.owner) {
-          of = ask({ op: "ownerOf", state: had.state, path: copy.owner });
-          if (!of || !counted(copy.scope).has(of)) return null;
-        }
-        // What is a person's own is signed for their device: this copy, for that device and
-        // that person. The device can then show it to someone who cannot ask here.
-        if (!of) return { name: copy.name, ...had };
-        const { payload, message } = ask({ op: "record", app, name: copy.name, schema: had.schema, state: had.state, node: node.key, subject: of, now: Date.now() });
-        return { name: copy.name, ...had, vouched: { payload, message } };
-      } catch (e) {
-        // Not being able to read it now is not a no: the node would let go of what it holds. (A version that cannot read what
-        // is stored here, or what the node brought, was released by force: nothing is said of the record.)
-        if (away(e)) throw e;
-        return undefined;
-      }
-    });
-    const own = copied.filter((one) => one && "vouched" in one) as { vouched: { payload: string; message: string } }[];
-    const signed = await several<Registry>()(registry(env), own.map(({ vouched }) => ["signed", vouched.message] as const));
-    own.forEach((one, i) => { (one as any).vouched = { payload: one.vouched.payload, signature: signed[i]!.signature }; });
-    const entities = copied.filter((one) => one != null);
-    refused.push(...allowed.filter((_, i) => copied[i] === null).map((copy) => copy.name));
     // What it brought has changes in it that another node did, and it does not know whether that one ever said so here: it may have broken
     // for good. Where somebody asked here for the same one meanwhile, the count of the node that did it stands, and this host's
     // own goes. Of one that nobody has asked for here yet the node says so again the next time.

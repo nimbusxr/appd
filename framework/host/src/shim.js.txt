@@ -355,7 +355,7 @@ export class Entity extends DurableObject {
     const held = new Map(); // key -> { value }, or null where it was deleted
     const once = who?.replay ? await this.recall(who.replay, method, args) : null;
     if (once?.said) {
-      const said = once.said.error !== undefined ? { failed: once.said.error, wrote: true } : { value: once.said.ok, wrote: once.said.wrote };
+      const said = once.said.error !== undefined ? { failed: once.said.error, wrote: true } : { value: once.said.ok, wrote: once.said.wrote, put: true };
       // (The process may have ended when this was stored, and what the host keeps with it was not.)
       const tells = said.wrote && this.ctx.props.AFTER;
       return this.known && !tells ? said : this.held(this.found(held, once), () => said, tells);
@@ -365,6 +365,7 @@ export class Entity extends DurableObject {
     if (there && !who.undoes) return { there: true, wrote: false };
     // Nor is it for this host to undo: what is undone then is only looked at, and not stored.
     let wrote = false;      // whether it wrote anything: the host tells whoever watches the entity
+    let put = false;        // whether it meant to: a node's copy may be older, and lack what was there already
     let moved = null;       // whether something it needed could not be reached, by the host's word for it
     // Such a request will be run again, or is told that it did not see everything: it goes no further.
     const again = once || who?.look, left = () => ({ failed: `${moved}: something this needed could not be reached`, wrote: false });
@@ -374,10 +375,11 @@ export class Entity extends DurableObject {
       // Storing what is stored already, or deleting what is not there, changes nothing: it is
       // no write, so a read that tidies up after itself does not tell its own watchers to read again.
       "state.put": (r) => {
+        put = true;
         if (JSON.stringify(read(r.key)) === JSON.stringify(r.value)) return null;
         wrote = true; held.set(r.key, { value: r.value }); return null;
       },
-      "state.delete": (r) => { const had = read(r.key) !== undefined; if (had) { wrote = true; held.set(r.key, null); } return had; },
+      "state.delete": (r) => { put = true; const had = read(r.key) !== undefined; if (had) { wrote = true; held.set(r.key, null); } return had; },
       "state.list": (r) => {
         const all = new Map(kv.list(r.prefix ? { prefix: r.prefix } : {}));
         for (const [key, now] of held) if (key.startsWith(r.prefix ?? "")) now ? all.set(key, now.value) : all.delete(key);
@@ -420,7 +422,7 @@ export class Entity extends DurableObject {
       return store({ error: failed }, () => ({ failed, wrote: true, noted: this.noted }));
     }
     if (moved && again) return left();
-    return store({ ok: value, wrote }, () => ({ value, wrote, noted: this.noted }));
+    return store({ ok: value, wrote }, () => ({ value, wrote, put, noted: this.noted }));
   }
 
   // What the host keeps of an entity goes with what is stored here: whose it is, when it is to be looked after, and
