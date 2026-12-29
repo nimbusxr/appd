@@ -349,7 +349,7 @@ jobs:
             until npm view "$name@$VERSION" version --prefer-online > /dev/null 2>&1; do sleep 15; done; echo "$name $VERSION"
           done
           (cd "out/$WHICH/maven" && find . -name '*.pom') | while read -r one; do
-            until curl -fsS -o /dev/null "https://repo1.maven.org/maven2/${one#./}" 2> /dev/null; do sleep 15; done; echo "$(basename "$one" .pom)"
+            until curl -fsS -o /dev/null "https://repo1.maven.org/maven2/${one#./}" 2> /dev/null; do sleep 15; done; basename "$one" .pom
           done
       - name: Maven Central keeps nothing that is not published
         if: failure() && steps.central.outputs.id && steps.publishes.outcome == 'skipped'
