@@ -47,8 +47,9 @@ const USAGE = `usage: node acceptance/helper.mjs <command>        (files are nam
                                                   ask for something until its answer says so (a.b>3: more than that; headers.<name>:
                                                   a header of it); --steady: until it says so for so many seconds on end; --each:
                                                   something posts there each time before (a node's sync, say)
-  grows <path> <a.b>... [--for <s>]               how much these numbers in its answer grow in so many seconds (5), from just after
-                                                  the first of them did, or five seconds later if it does not
+  grows <path> <a.b>... [--for <s>] [--each <s>]  how much these numbers in its answer grow in so many seconds (5), from just after
+                                                  the first of them did, or five seconds later if it does not. --each: whether
+                                                  that was once in every so many seconds of the time that really went by
   follow <path> <a.b>...                          what these names were in an answer that goes on, a line of JSON for each change:
                                                   one value after the other, until nothing more has come for a second
   tell <path> --key <node key file> --body <json|@file>
@@ -372,12 +373,22 @@ async function main() {
       }
     }
     case "grows": {
-      const [at, ...names] = args, now = async () => { const said = await look(at); return names.map((name) => named(said, name) ?? 0); };
-      let from = await now(); const first = from[0];
-      for (const end = Date.now() + 5000; from[0] === first && Date.now() < end; from = await now()) await new Promise((r) => setTimeout(r, 50));
+      const [at, ...names] = args, each = Number(flags.each ?? 0) * 1000;
+      // What was so is from some moment between asking and the answer. Where that is long, it says too little about when, and it is asked again.
+      const now = async () => {
+        for (let tries = 0; ; tries++) {
+          const asked = Date.now(), said = await look(at), answered = Date.now();
+          if (!each || answered - asked < each / 2 || tries === 20) return { asked, answered, are: names.map((name) => named(said, name) ?? 0) };
+        }
+      };
+      let from = await now(); const first = from.are[0];
+      for (const end = Date.now() + 5000; from.are[0] === first && Date.now() < end; from = await now()) await new Promise((r) => setTimeout(r, 50));
       await new Promise((r) => setTimeout(r, Number(flags.for ?? 5) * 1000));
-      const to = await now();
-      return print(Object.fromEntries(names.map((name, i) => [name, to[i] - from[i]])));
+      const to = await now(), least = to.asked - from.answered, most = to.answered - from.asked;
+      // (One may have begun before the first look and be counted only after it, and one before the second and not be counted yet.)
+      const once = (n) => n >= Math.floor(least / each) - 1 && n <= Math.floor(most / each) + 2;
+      const grew = (n) => (!each ? n : once(n) ? "once each time" : `${n} times in ${(least / 1000).toFixed(1)} to ${(most / 1000).toFixed(1)} s`);
+      return print(Object.fromEntries(names.map((name, i) => [name, grew(to.are[i] - from.are[i])])));
     }
     case "follow": {
       const [at, ...names] = args, stop = new AbortController(), was = names.map(() => []);

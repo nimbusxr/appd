@@ -26,9 +26,10 @@ Feature: A component is run every so often with nobody asking
     And the request payload properties are:
       | scopes.main.components.heartbeat.artifact | heartbeat@1.0.0 |
     And the request is executed
-    When the helper command is run with 'grows /clock-once/main/beats beat home --for 5'
-    Then the helper command's output has a line matching '"beat": [456],?$'
-    And the helper command's output has a line matching '"home": [456],?$'
+    When the helper command is run with 'grows /clock-once/main/beats beat home --for 5 --each 1'
+    Then the helper command's output has the following properties:
+      | beat | once each time |
+      | home | once each time |
 
   # (Two that were run before it went may only arrive now.)
   Scenario: It ends with the component, and leaves nothing behind
@@ -64,9 +65,9 @@ Feature: A component is run every so often with nobody asking
     And the request payload properties for 3rd ordered request on edge are:
       | up | false |
     And the 3rd ordered request is executed on edge
-    When the helper command is run with 'grows ${sys:edge.url}/@clock-cut-1/clock-cut/main/beats beat home --for 5'
-    Then the helper command's output has a line matching '"beat": [456],?$'
-    And the helper command's output has a line matching '"home": 0,?$'
+    When the helper command is run with 'grows ${sys:edge.url}/@clock-cut-1/clock-cut/main/beats beat home --for 5 --each 1'
+    Then the helper command's output has a line matching '"beat": "once each time",?$'
+    And the helper command's output has a line matching '"home": "0 times in .*"$'
 
   Scenario: What it did with it there is the origin's too, once it is back
     Given a PUT request to /_admin/apps/clock-back/composition
