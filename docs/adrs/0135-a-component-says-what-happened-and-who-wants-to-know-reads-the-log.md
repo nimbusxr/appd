@@ -23,6 +23,8 @@ others what a component keeps to itself), and that appd sends the events on itse
 - **Where they are**: the table `events` in each of an application's sixteen lists (`framework/host/src/changes.ts`), under a number that goes up by one and is never given twice. Whoever finds one missing came too late. They stay for 28 hours, as the change does.
   Of the last one its number stays, for the next to go on from. A counter beside the table (SQLite's `AUTOINCREMENT`) would be one more page to write for every change. Each says which application it is of: all lists are in one bucket, and one connector reads those of every application.
   The table's name and columns are what others go by, and stay as they are.
+- **In no promised order.** Which of the sixteen lists has a change is decided by the change's id, not by what it was about. So two events about one thing may be in two lists, and with followers each list's file is in the bucket at another moment, up to 13 seconds late: in one of 96
+  runs four changes of one record were read as 3, 4, 1, 2. The key says what an event is about, and nothing of when. Which is newer the record knows: it does one thing at a time. A component that wants to tell others lets it count its changes, and says the number in the event.
 - **How often**: once in the table. Whoever hands events on may do so twice where they are stopped half way: the id is the same.
 - **When a host dies** between the answer and the news that the change is over, somebody finishes the change after 15 to 32 seconds, and its event is there then (it says in `at` when it happened). So both are there, or neither: shown with random histories in which whoever runs a change, or has the
   list, dies at any moment (`framework/host/changes.test.mjs`).
@@ -31,9 +33,9 @@ others what a component keeps to itself), and that appd sends the events on itse
 - **With no connection** a component says the same on a device or in a building that is cut off, and nothing comes of it there. When the change arrives, the origin runs it and keeps what it says: once, also if the device sends it again. `at` is when it was made there. What the origin refuses, or
   holds until somebody has looked at it, is told when it is carried out, or not at all.
 - **A new name in the SDK can stop a component from compiling**: one that takes in all of the SDK and all of a library of its own (`use appd::*; use kubernetes::*;`), where that library has an `event` too. It then says which one it means: `use kubernetes::event;`.
-- **appd has no word for who listens.** A connector that hands them to Kafka is in `examples/kafka/connector`.
+- **appd has no word for who listens**, and nothing to do with Kafka. `examples/kafka/connector` is an example of one that listens: it hands on to Kafka what it finds in the bucket. What is said of it below is the example's, and nothing that appd promises.
 
-### What was broken, and what became of it
+### With the example's connector: what was broken, and what became of it
 
 Eight people bought things in the retail store without a pause, in a cloud with two instances in one region (`acceptance/cloud`), while something was killed. Whoever got no answer sent the same again. Afterwards every order that somebody was told of was looked for in Kafka, with its payment.
 
@@ -73,4 +75,4 @@ The first column of the waiting compares two kinds that are alike: what the orde
 A purchase in the retail store tells of two events. It takes about 50 ms of the processor and 130 ms of somebody's time where 16 buy at once. We compared 3,840 with events and as many without, in the same rounds, beside as many of a third kind that is like the second.
 The events added −7.9 ms (−24.5 to 9.9) and the kind that is alike −3.8 (−20.5 to 12.9): on a Mac on which other things run nothing smaller can be seen that way. So what we go by is the table.
 
-Whoever reads the bucket asks it for one list a second, whichever number of applications there is, and for a file or two where something is new. For 50 applications that is some 40 to 65 dollars a month at Amazon's prices: worked out and not measured.
+The example's connector asks the bucket for one list a second, whichever number of applications there is, and for a file or two where something is new. For 50 applications that is some 40 to 65 dollars a month at Amazon's prices: worked out and not measured.

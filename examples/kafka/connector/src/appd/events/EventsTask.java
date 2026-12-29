@@ -71,8 +71,9 @@ public final class EventsTask extends SourceTask {
 
     /**
      * What happened to one thing may stand in two lists. If the second was looked at a little later than the first, there may be news in it that
-     * came after something which this has not seen. So nothing is handed on before all lists were looked at once more: whatever came before it
-     * is there by then, because somebody only does the next thing when the last one is confirmed.
+     * came after something which this has not seen. So what was found is handed on after all lists were looked at once more, sorted by when it was
+     * kept. That is mostly the order in which things happened, and no promise: where followers confirm a change, each list is in the bucket at
+     * another moment, up to 13 seconds later. Which of two is newer only the record knows, and an event can say it (README.md).
      */
     @Override
     public List<SourceRecord> poll() throws InterruptedException {

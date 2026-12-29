@@ -7,7 +7,7 @@ const pages = path.join(process.cwd(), 'src/content/docs');
 
 /** Every code block of a page: its language, its title, the other words after the language, its text and its line. */
 export function fences(page) {
-	const lines = fs.readFileSync(path.join(pages, `${page}.md`), 'utf8').split('\n'), found = [];
+	const lines = fs.readFileSync(['md', 'mdx'].map((kind) => path.join(pages, `${page}.${kind}`)).find(fs.existsSync), 'utf8').split('\n'), found = [];
 	for (let i = 0; i < lines.length; i++) {
 		const open = /^```(\w+)\s*(.*)$/.exec(lines[i]);
 		if (!open) continue;

@@ -2,7 +2,8 @@
 Feature: Other systems hear in Kafka what happened in an application
   A component says that something happened, and goes on. appd keeps that in the same step as the news that the change is
   over, and workerd writes the step into the application's bucket as it writes everything. A connector in Kafka Connect
-  reads it there. So the application waits for nobody, and what others hear did happen, once.
+  reads it there. So the application waits for nobody, and what others hear did happen, once. In which order they hear of
+  two things nobody promises. The connector is a sample beside appd (examples/kafka/connector), and shows here what appd keeps.
 
   Background:
     Given the appd service with the following properties:
@@ -51,7 +52,7 @@ Feature: Other systems hear in Kafka what happened in an application
       | about | walk-8 |
     When the 2nd ordered request is executed
     And the 3rd ordered request is executed
-    # (Of two events the later one may be in the bucket first where followers confirm a change. So the next begins once this one was heard.)
+    # (Two events may arrive in any order. So the next thing happens once this one was heard.)
     And the events-twice.steps kafka event named walked metadata is:
       | offset | 0 |
     And the 4th ordered request is executed
@@ -115,10 +116,16 @@ Feature: Other systems hear in Kafka what happened in an application
       | offset | 2 |
     And the request is executed
     Then the response status code is 201
-    And the events-late.steps kafka event named away key is tally
-    And the events-late.steps kafka event named away payload properties are:
+    And the events-late.steps kafka event named one key is tally
+    And the events-late.steps kafka event named one payload properties are:
+      | first | 1 |
+    And the events-late.steps kafka event named two key is tally
+    And the events-late.steps kafka event named two payload properties are:
+      | first | 2 |
+    And the events-late.steps kafka event named three key is tally
+    And the events-late.steps kafka event named three payload properties are:
       | first | 3 |
-    # So there were three before it, and no more.
+    # So there were these three before it, and no more.
     And the events-late.steps kafka event named after key is here
     And the events-late.steps kafka event named after metadata is:
       | offset | 3 |

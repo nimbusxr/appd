@@ -32,7 +32,7 @@ public final class EventsConnector extends SourceConnector {
         return EventsTask.class;
     }
 
-    /** One: what happened to one thing may be in any of the lists, and is to be told in its order. */
+    /** One: a single question to the bucket says what is new in all of the lists. */
     @Override
     public List<Map<String, String>> taskConfigs(int most) {
         return List.of(settings);

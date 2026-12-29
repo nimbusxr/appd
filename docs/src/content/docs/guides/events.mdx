@@ -1,17 +1,15 @@
 ---
 title: Telling other systems what happened
-description: A component says in one line that something happened, and other systems hear of it in Kafka, each time and in order.
-video:
-  name: others-hear-of-it
-  title: Others hear of it
-  shows: 'One line of a component says that a book was lent, and it is saved together with the loan. Ada borrows a book, and the message is in Kafka a moment later. Then Kafka is stopped, and Maya borrows a book all the same. Kafka is started again, and the message about Maya is there too.'
+description: A component says in one line that something happened. appd keeps that together with the change, or neither is there.
 ---
+
+import Video from '../../../components/Video.astro';
 
 A library is seldom alone. When a book comes back, a reminder service wants to know, and so does whoever counts the loans of the month. The component could tell each of them itself. But then a reader at the desk waits for all of them, and if one is down, either nobody can bring back a book or one of them never hears of it.
 
-With appd a component says what happened, in one line, and goes on. It asks nobody and waits for nobody. appd keeps that line in the same step in which the change is finished, so both are there or neither. From there it goes to Kafka, and whoever wants to know reads it there.
+With appd a component says what happened, in one line, and goes on. It asks nobody and waits for nobody. appd keeps that line in the same step in which the change is finished, so both are there or neither. It does not send it anywhere. Where it goes from there is up to you: it is in your bucket, with everything else that the application stores.
 
-In this guide the library of the [tutorial](/tutorials/first-app/) says that a book was lent. You need the server from [Running it on your own servers](/guides/servers/), because what happened is read in its bucket. `appd dev` and `appd serve` have none.
+In this guide the library of the [tutorial](/tutorials/first-app/) says that a book was lent. At the end there is an example that hands this on to Kafka.
 
 ## Say it
 
@@ -24,15 +22,57 @@ In this guide the library of the [tutorial](/tutorials/first-app/) says that a b
 
 | | |
 |---|---|
-| `loan.begun` | What happened. The part before the dot says to what: it becomes the name of the topic |
-| `&book` | What it is about. Use the same for all that happens to one thing: what has the same key arrives in its order |
+| `loan.begun` | What happened. The part before the dot says to what |
+| `&book` | What it is about. Use the same for all that happens to one thing |
 | `json!({ "to": to })` | What others may know. They hear this, and nothing else that the component keeps |
 
 If the book is on loan already, `lend` refuses, the `?` ends the request there, and nobody is told anything. The same is true where the request fails later on, in another component.
 
 The line is `appd.Event("loan.begun", book, …)` in Go and `event("loan.begun", book, …)` in Kotlin.
 
-People may be using version 1.0.0, so this one gets a number of its own:
+## Say which is newer
+
+Two events may arrive in another order than they happened. Dune comes back and goes out again, and whoever listens hears of the second loan first. The truth is in the record. So let the record count its own changes, and say that number as well:
+
+```diff lang="rust" title="library/loans/src/lib.rs"
+             let loan = entity("loan", &book, "lend", json!([to]))?;
+-            event("loan.begun", &book, json!({ "to": to }))?;
++            event("loan.begun", &book, json!({ "to": to, "nth": loan["nth"] }))?;
+             created(loan)
+…
+             state::put("to", r.arg(0));
+-            Ok(json!({ "book": r.id, "to": r.arg(0) }))
++            let nth = state::get("nth").map_or(0, |n| int(&n)) + 1;
++            state::put("nth", &json!(nth));
++            Ok(json!({ "book": r.id, "to": r.arg(0), "nth": nth }))
+         }
+```
+
+A record does one thing at a time, so no number is given twice. Whoever listens keeps the highest number they have heard for each book, and leaves out what comes with a lower one.
+
+## What you can rely on
+
+- **The event and the change are both there, or neither.** That holds as well if a server dies in between: another one finishes the request 15 to 32 seconds later, and the event is there then.
+- **It is there once,** however often the request was sent or had to be run. Each has an `id`.
+- **Nobody waits.** Whoever borrows a book does not notice whether anybody listens.
+- **It says when it happened.** What was done at a desk that was [cut off](/guides/offline/) is there when the desk is back and appd has carried it out. Its time is when the book was lent.
+- **It stays for 28 hours.** Whoever reads the bucket has that long.
+- **The order is not promised.** That is what the number is for.
+- **One exception.** If a server dies while somebody signs in or makes an account, the account may be there and the event not. That person got no answer. If they try again, it is there after all.
+
+## When not to
+
+- **For what the reader is waiting for.** Whether a deposit was paid has to be known before the book goes out. Ask that system directly, with `outside`.
+- **For another component of the same application.** It is asked with `call`.
+- **If your application runs in two regions.** A region that is lost may take something back that others have heard of already. That is not solved yet.
+
+## An example: into Kafka
+
+appd has nothing to do with Kafka and knows nothing of it. This is one way to hand on what is in the bucket, and you can build another for whatever you use. The connector here is a sample beside appd, in its repository. You need the server from [Running it on your own servers](/guides/servers/): `appd dev` and `appd serve` have no bucket.
+
+<Video name="others-hear-of-it" title="Others hear of it" shows="One line of a component says that a book was lent, and it is saved together with the loan. Ada borrows a book, and the message is in Kafka a moment later. Then Kafka is stopped, and Maya borrows a book all the same. Kafka is started again, and the message about Maya is there too." />
+
+People may be using version 1.0.0 there, so this one gets a number of its own:
 
 ```diff lang="json" title="library/loans/component.json"
 -  "version": "1.0.0",
@@ -44,9 +84,7 @@ People may be using version 1.0.0, so this one gets a number of its own:
 +  loans: 1.1.0
 ```
 
-## Take it to Kafka
-
-Kafka Connect is the part of Kafka that brings data in from elsewhere. It needs two things that read our bucket and make messages of what they find: a connector that is in appd's repository, and Debezium's outbox router. One image has both:
+Kafka Connect is the part of Kafka that brings data in from elsewhere. It needs two things that read our bucket and make messages of what they find: the sample connector, and Debezium's outbox router. One image has both:
 
 ```sh
 docker build -t library-connect ../appd/examples/kafka/connector
@@ -149,42 +187,31 @@ Now tell the connector where the bucket is. `${env:STORE_SECRET}` is read where 
 curl -X PUT http://127.0.0.1:8083/connectors/events/config -H 'content-type: application/json' -d @events.json
 ```
 
-## See it arrive
-
 Somebody borrows a book:
 
 ```sh
 curl -X POST http://127.0.0.1:8787/library/main/loans -d '{"book": "dune", "to": "Maya"}'
 ```
 
-A moment later it is in the topic `library.loan`, under the key `dune`:
+A moment later it is in the topic `library.loan`, under the key `dune`. The topic's name is the application's and the part of `loan.begun` before the dot:
 
 ```sh
 docker compose -f compose.yaml -f kafka.yaml exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic library.loan --from-beginning --max-messages 1 --formatter-property print.key=true --formatter-property print.headers=true
 ```
 
 ```console
-id:…,type:loan.begun,component:main/loans	dune	{"to":"Maya"}
+id:…,type:loan.begun,component:main/loans	dune	{"nth":1,"to":"Maya"}
 ```
 
 One connector serves every application that has this bucket. If it should be for some only, name them: `"applications": "library"`.
 
-## What you can rely on
+What to know of this sample:
 
-- **Nothing is lost, for 28 hours.** That is how long Kafka, or the connector, may be away. Afterwards appd no longer has the events, and the connector's log says that some are missing.
-- **Nobody waits.** The application does not notice whether Kafka is there. The connector asks the bucket and never the application.
+- **Kafka, or the connector, may be away for 28 hours.** Then it goes on where it was. If it was longer, the connector's log says that some are missing.
+- **It asks the bucket and never the application.**
 - **The same may come twice, with the same `id`.** That happens when Kafka Connect is stopped at the wrong moment. Whoever reads the topic leaves out an `id` they have seen.
-- **What was done with no connection is told once.** A desk that was [cut off](/guides/offline/) sends its loans when it is back. appd carries them out then, and tells of them then. The time of the message is when the book was lent.
-- **Now and then something comes late.** If a server dies just after somebody was answered, another one finishes the request 15 to 32 seconds later, and only then is it told. Something newer about the same book may be there first. The time of the message is right even then.
-- **A sign-in or a new account is told of only if nothing goes wrong.** If a server dies while somebody makes an account, the account may be there and nobody hears of it. That person got no answer. If they try again, it is told after all.
 
-## When not to
-
-- **For what the reader is waiting for.** Whether a deposit was paid has to be known before the book goes out. Ask that system directly, with `outside`.
-- **For another component of the same application.** It is asked with `call`, and need not go through Kafka.
-- **If your application runs in two regions.** A region that is lost may take something back that Kafka has heard already. That is not solved yet.
-
-## Take it away again
+To take it all away again:
 
 ```sh
 docker compose -f compose.yaml -f kafka.yaml down --volumes

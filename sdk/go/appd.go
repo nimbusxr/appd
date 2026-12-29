@@ -645,9 +645,11 @@ func Count(name string, amount uint32) error {
 // Event says that something happened others are to hear of: `Event("loan.returned", loan, map[string]any{"book": book})`.
 // `kind` is what it was, `key` what it was about: the same for all that happens to one thing. The host
 // keeps it in the same step in which the change is over: both are there or neither, and it is there
-// once however often the request is run. Whoever hears of it is told what is in `data`, and nothing
-// else of this component's. Only in a change, and not from within an entity. This does not wait for the
-// host: what cannot be told so (no key, or more than 64 KB) ends the component later.
+// once however often the request is run. Two events may arrive in another order than they happened:
+// where that matters, let the record count its own changes, and say that number in `data`. Whoever
+// hears of it is told what is in `data`, and nothing else of this component's. Only in a change, and
+// not from within an entity. This does not wait for the host: what cannot be told so (no key, or more
+// than 64 KB) ends the component later.
 func Event(kind, key string, data any) error {
 	return tell(ask{"op": "event", "kind": kind, "key": key, "data": data})
 }
