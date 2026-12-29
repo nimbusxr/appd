@@ -163,7 +163,7 @@ function world(roll = dice(1), given = null) {
       snapshot: async (known) => { const now = it.published; await turns(Math.floor(roll() * 2)); return { published: known === now.generation ? null : structuredClone(now), holds: it.holds ?? 0, unlike: [...it.unlike] }; },
       unlike: async (found) => { it.found.push(found); it.unlike.add(found.build); },
     })),
-    REGISTRY: only(() => ({ secret: async (name) => `${name} ${secret}` })),
+    REGISTRY: only(() => ({ secrets: async (names) => Object.fromEntries(names.map((name) => [name, `${name} ${secret}`])) })),
     ENTITY: only((name) => ({
       invoke: (by, id, method, args, who) => operates(name, by, id, method, who),
       watched: async (by, id, method, args, who) => { try { return { seen: [1, 1], value: await operates(name, by, id, method, who) }; } catch (e) { if (!e.message.startsWith("[")) throw e; return { seen: [1, 1], failed: e.message }; } },

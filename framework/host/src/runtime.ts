@@ -154,9 +154,7 @@ export const unb64 = (text: string): Uint8Array => Uint8Array.fromBase64(text);
 export async function withSecrets(env: Env, config: unknown): Promise<unknown> {
   const names = ask({ op: "secrets", config: config as any });
   if (!names.length) return config;
-  const values: Record<string, any> = {};
-  for (const name of names) values[name] = (await registry(env).secret(name)) ?? null;
-  return ask({ op: "fill", config: config as any, values });
+  return ask({ op: "fill", config: config as any, values: (await registry(env).secrets(names)) as Record<string, any> });
 }
 
 /** What an episode runs: the digest of a build of its component, and how many megabytes it may have. */

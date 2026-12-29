@@ -45,7 +45,7 @@ import { became, json } from "./answers.ts";
 import { released } from "./builds.ts";
 import { b64, COLLECTING, ledgerOf, newWatch, published, registry, timesOf, watchOf, within } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
-import type { Node, Shipped } from "./registry.ts";
+import type { Node, Registry } from "./registry.ts";
 import type { Contacts } from "./ledger.ts";
 import { deviceIn, deviceOf, fleetOf, holdsOf, onDevice } from "./conditions.ts";
 import { isAssistantToken } from "./tools.ts";
@@ -226,12 +226,14 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     // Note that it asked, what it calls itself and which composition it says it has: what
     // `appd embeds` shows. Not being able to note it is no reason to refuse a node what it runs.
     const has = Number.isInteger(said.have) ? said.have! : null;
-    await ledgerOf(env, app).contact(node.key, holder.scopes !== null, saysOf(typeof said.says === "string" ? said.says : null), has, Date.now()).catch(() => undefined);
-    if (has === wanted.generation && said.listed === wanted.listed) return json({ current: true });
+    const noted = ledgerOf(env, app).contact(node.key, holder.scopes !== null, saysOf(typeof said.says === "string" ? said.says : null), has, Date.now()).catch(() => undefined);
+    if (has === wanted.generation && said.listed === wanted.listed) { await noted; return json({ current: true }); }
     const known = new Set(Array.isArray(said.known) ? said.known : []);
-    const artifacts = await sideBySide(await registry(env).shipped(wanted.digests) as Shipped[], 8, async (one) => ({ ...one, wasm: known.has(one.digest) ? null : b64((await released(env, one.digest)).bytes) }));
-    const bundle = ask({ op: "bundle", app, holder, trust: (await registry(env).trustOf(app)) as any, artifacts, nodes: wanted.peers, seal: await registry(env).sealKey() });
-    return json({ payload: bundle.payload, ...(await registry(env).signed(bundle.message)) });
+    const { shipped, trust, seal } = await registry(env).bundled(app, wanted.digests) as ReturnType<Registry["bundled"]>;
+    const artifacts = await sideBySide(shipped, 8, async (one) => ({ ...one, wasm: known.has(one.digest) ? null : b64((await released(env, one.digest)).bytes) }));
+    const bundle = ask({ op: "bundle", app, holder, trust: trust as any, artifacts, nodes: wanted.peers, seal });
+    const [signed] = await Promise.all([registry(env).signed(bundle.message), noted]);
+    return json({ payload: bundle.payload, ...signed });
   }
 
   if (p[0] === "grant") {
@@ -320,8 +322,8 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
         // What is a person's own is signed for their device: this copy, for that device and
         // that person. The device can then show it to someone who cannot ask here.
         if (!of) return { name: copy.name, ...had };
-        const record = ask({ op: "record", app, name: copy.name, schema: had.schema, state: had.state, node: node.key, subject: of, now: Date.now() });
-        return { name: copy.name, ...had, vouched: { payload: record.payload, signature: (await registry(env).signed(record.message)).signature } };
+        const { payload, message } = ask({ op: "record", app, name: copy.name, schema: had.schema, state: had.state, node: node.key, subject: of, now: Date.now() });
+        return { name: copy.name, ...had, vouched: { payload, message } };
       } catch (e) {
         // Not being able to read it now is not a no: the node would let go of what it holds. (A version that cannot read what
         // is stored here, or what the node brought, was released by force: nothing is said of the record.)
@@ -329,6 +331,9 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
         return undefined;
       }
     });
+    const own = copied.filter((one) => one && "vouched" in one) as { vouched: { payload: string; message: string } }[];
+    const signatures = own.length ? await registry(env).signatures(own.map(({ vouched }) => vouched.message)) : [];
+    own.forEach((one, i) => { (one as any).vouched = { payload: one.vouched.payload, signature: signatures[i] }; });
     const entities = copied.filter((one) => one != null);
     refused.push(...allowed.filter((_, i) => copied[i] === null).map((copy) => copy.name));
     // An enrolled node is told, each time, which passes were withdrawn lately: if it is cut off

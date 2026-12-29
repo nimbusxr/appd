@@ -2160,10 +2160,17 @@ impl Node {
             // a change that goes with one that ran out meanwhile would be refused for good. An answer to them that does not come
             // is not waited for long (waits.rs).
             self.bundle()?;
-            self.renew_enrolment()?;
-            let Some(exec) = self.exec.read().unwrap().clone() else { return Ok(()) };
-            self.grants(&exec);
-            self.lease()?;
+            // Which scopes and which numbers these are about the bundle says. None of them needs what another is told.
+            let exec = self.exec.read().unwrap().clone();
+            let grants = || {
+                if let Some(exec) = &exec {
+                    self.grants(exec);
+                }
+                Ok(())
+            };
+            let asks: [&(dyn Fn() -> Result<(), String> + Sync); 3] = [&|| self.renew_enrolment(), &grants, &|| self.lease()];
+            several(&asks, |ask| ask())?;
+            let Some(exec) = exec else { return Ok(()) };
             self.drain()?;
             // What other nodes handed this one to carry goes now too.
             self.forward()?;
@@ -2204,12 +2211,12 @@ impl Node {
         let sessions = self.db.lock().sessions();
         let relies = exec.relies();
         let (used, nobody) = (sessions.iter().filter(|(scope, _)| exec.identity(scope).is_some() || relies.contains(scope)), json!({}));
-        for (scope, headers) in used.map(|(scope, headers)| (scope, headers)).chain(relies.iter().map(|scope| (scope, &nobody))) {
-            if self.goes_on().is_err() {
-                return;
-            }
+        let asks: Vec<(&String, &Value)> = used.map(|(scope, headers)| (scope, headers)).chain(relies.iter().map(|scope| (scope, &nobody))).collect();
+        let _ = several(&asks, |(scope, headers)| {
+            self.goes_on()?;
             let _ = self.grant(scope, headers, WAITS);
-        }
+            Ok(())
+        });
     }
 
     /// What components said here goes from memory: whoever it was said to left, or the device needs the room. It is worked out again
@@ -3150,6 +3157,49 @@ mod tests {
         let nothing = serde_json::from_value(json!({ "episodes": {}, "routes": {}, "tables": {}, "splits": {} })).unwrap();
         *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", None, Default::default(), &node.key.public(), 1, nothing, node.db.clone(), None, false).unwrap()));
         node
+    }
+    /// What a node asks the origin when it catches up, and needs no other answer for, it asks at the same time: this origin says nothing to
+    /// any of it before it was asked for the last.
+    #[test]
+    fn what_needs_no_other_answer_is_asked_at_the_same_time() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (at, came) = (format!("http://{}", listener.local_addr().unwrap()), Arc::new((std::sync::Mutex::new(BTreeSet::new()), std::sync::Condvar::new())));
+        let all: BTreeSet<String> = ["enrolment", "grant/loans", "grant/main", "lease"].map(String::from).into();
+        let (wants, asked) = (all.clone(), came.clone());
+        std::thread::spawn(move || {
+            for mut to in listener.incoming().flatten() {
+                let (wants, asked) = (wants.clone(), asked.clone());
+                std::thread::spawn(move || {
+                    let (mut from, mut head) = (BufReader::new(to.try_clone().unwrap()), String::new());
+                    while !head.ends_with("\r\n\r\n") && from.read_line(&mut head).unwrap_or(0) > 0 {}
+                    let what = head.split(' ').nth(1).unwrap_or_default().split("/_edge/").nth(1).unwrap_or_default().to_string();
+                    let (mut status, mut body) = (200, r#"{"current":true}"#);
+                    if wants.contains(&what) {
+                        let mut here = asked.0.lock().unwrap();
+                        here.insert(what);
+                        asked.1.notify_all();
+                        // (Only so long where it fails: each is let go then, and is no longer here.)
+                        let (mut here, late) = asked.1.wait_timeout_while(here, Duration::from_secs(2), |here| here.len() < wants.len()).unwrap();
+                        if late.timed_out() {
+                            here.clear();
+                        }
+                        (status, body) = (404, "{}");
+                    }
+                    let _ = write!(to, "HTTP/1.1 {status} So\r\nx-appd: 1\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                });
+            }
+        });
+        let scopes = || Some(vec!["loans".to_string(), "main".to_string()]);
+        let node = node(&at, scopes());
+        let people = |scope: &str| json!({ "key": format!("{scope}/people#1"), "entry": format!("{scope}/people"), "scope": scope, "name": "people", "family": format!("{scope}/people"), "arm": format!("{scope}/people"), "seq": 1, "state": "active",
+            "artifact": { "name": "people", "version": "1.0.0", "digest": "people" }, "config": null, "view": {}, "provides": { "identity": { "entrypoint": "Identity" } }, "entities": {}, "embed": true, "sequences": { "card": 10 } });
+        let snapshot = serde_json::from_value(json!({ "episodes": { "main/people#1": people("main"), "loans/people#1": people("loans") }, "routes": {}, "tables": {}, "splits": {} })).unwrap();
+        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", scopes(), Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap()));
+        for scope in ["main", "loans"] {
+            node.db.lock().note_session(scope, &json!({ "authorization": "Bearer ada" }), 1);
+        }
+        let _ = node.sync();
+        assert_eq!(*came.0.lock().unwrap(), all);
     }
     /// Somebody carries a session of which this node was never told whose it is, and the origin, which it takes to be there, says
     /// nothing when it is asked. They may well be signed in: they are to ask again, whatever they asked for. Once it is known that

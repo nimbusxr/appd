@@ -115,6 +115,9 @@ export class Registry extends DurableObject<Env> {
       .map((row) => ({ name: row.name as string, version: JSON.parse(row.manifest as string).version as string, digest, manifest: row.manifest as string, signer: (row.signer as string | null) ?? null, signature: (row.signature as string | null) ?? null })));
   }
 
+  /** All that a node's bundle says of this place. */
+  bundled(app: string, digests: string[]) { return { shipped: this.shipped(digests), trust: this.trustOf(app), seal: this.sealKey() }; }
+
   // ------------------------------------------------------------------ what runs here
   /** What an application runs now, as its supervisor says: whoever starts here has it loaded before somebody asks for it. */
   runs(app: string, builds: string[]): void {
@@ -174,6 +177,8 @@ export class Registry extends DurableObject<Env> {
     const pair = this.own();
     return { signature: ask({ op: "sign", secret: pair.secret, message }), key: pair.key };
   }
+  /** The signature of each of these: in one question, for a node may take copies of hundreds of records. */
+  signatures(messages: string[]): string[] { return messages.map((message) => this.signed(message).signature); }
 
   /** Record which teams an application trusts, if the core finds the document in order. */
   trust(app: string, envelope: Envelope): { ok: Trust } | { error: Problem } {
@@ -244,6 +249,7 @@ export class Registry extends DurableObject<Env> {
 
   setSecret(name: string, value: unknown): void { (this.ctx.storage as any).kv.put(`secret:${name}`, value); }
   secret(name: string): unknown { return (this.ctx.storage as any).kv.get(`secret:${name}`) ?? null; }
+  secrets(names: string[]): Record<string, unknown> { return Object.fromEntries(names.map((name) => [name, this.secret(name)])); }
 
   list() {
     return this.ctx.storage.sql.exec("SELECT name, version, digest, bytes, manifest, signer FROM released ORDER BY name, version").toArray()
