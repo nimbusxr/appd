@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
@@ -294,7 +296,9 @@ internal class Pocket(private val disk: MutableMap<String, String> = mutableMapO
     var seals = true
     override fun secret(name: String) = secrets[name]
     override fun secret(name: String, value: String?) { if (value == null) secrets -= name else secrets[name] = value }
-    override suspend fun written(): Boolean { delay(1); disk.clear(); disk += memory; if (seals) { safe.clear(); safe += secrets }; return seals }
+    private val writes = Mutex()
+    /** One after the other, as a disk does it: whoever asked first is done with it first. */
+    override suspend fun written() = writes.withLock { delay(1); disk.clear(); disk += memory; if (seals) { safe.clear(); safe += secrets }; seals }
     /** What is on the disk, which goes into a backup, and what doesn't. */
     val kept: Map<String, String> get() = disk
     val sealed: Map<String, String> get() = safe
