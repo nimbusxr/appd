@@ -425,7 +425,7 @@ The part that `holds` made leaves the page you have open, and its rule goes with
 
 ## On a phone
 
-A phone draws the same blocks, with its own text and its own fields. For an iPhone you need a Mac with Xcode 26.2 or newer, but not 27.0, for Android a Mac or a Linux machine with Android Studio. There is also a way [with Flutter](#flutter) or [with React Native](#react-native), one app for both. Take one, several or none: nothing after this part rests on it, and you can go on with [Another look](#another-look).
+A phone draws the same blocks, with its own text and its own fields. For an iPhone you need a Mac with Xcode 26.6 or newer, but not 27.0, for Android a Mac or a Linux machine with Android Studio. There is also a way [with Flutter](#flutter) or [with React Native](#react-native), one app for both. Take one, several or none: nothing after this part rests on it, and you can go on with [Another look](#another-look).
 
 The whole app is one view, `AppdScreens`. It comes with appd, as `@nimbusxr/appd-react` does, and has the same around the blocks: the name at the top, the way back, and the line that says what became of a button. The only thing the app knows of our library is the address.
 

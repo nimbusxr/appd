@@ -98,7 +98,7 @@ The node keeps what it compiled among the app's caches, and lets go of what it r
 An operator with a certificate authority of their own puts its certificate (PEM) into the app and says the file's name in the app's Info.plist, as
 `AppdAuthority`: the node then believes that authority and no other, nothing on the phone has to trust it, and all the app asks at the application's address goes through the node, pictures too.
 
-**From iOS 17 on, with Xcode 26.2 or newer.** (`starters/swiftui` does not take Xcode 27.0, and makes nothing special of a phone that folds
+**From iOS 17 on, with Xcode 26.6 or newer.** (`starters/swiftui` does not take Xcode 27.0, and makes nothing special of a phone that folds
 when it is built with 26.) One thing is only right from iOS 18 on: before that, VoiceOver still names what a box of blocks cuts off, such as
 the button beside a row that can be swiped away.
 
