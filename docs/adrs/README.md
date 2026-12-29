@@ -52,7 +52,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 22 | [A secret is named in configuration and resolved only at the origin](0022-secrets-are-named-and-stay-at-the-origin.md) | accepted |
 | 23 | [A node never activates anything: it is sent the published composition and runs it](0023-a-node-never-activates.md) | accepted |
 | 24 | [What a node sends back is the requests people made, not state and not capability calls](0024-the-unit-of-sync-is-the-request.md) | accepted; in which order: 51 |
-| 25 | [A node holds a copy of what its own reads touch, where the data's team allows](0025-a-node-copies-what-its-reads-touch.md) | accepted; what is asked for each time: 52; conditions on `copy`: 75 |
+| 25 | [A node holds a copy of what its own reads touch, where the data's team allows](0025-a-node-copies-what-its-reads-touch.md) | accepted; what is asked for each time: 52; conditions on `copy`: 75; what a change wrote: 155 |
 | 26 | [Who someone is offline is believed for now and decided again by the origin; what it refuses is kept as a claim](0026-identity-offline-is-re-evaluated-and-refusals-are-claims.md) | accepted |
 | 27 | [A store's node may begin records, and the origin makes them with the same ids](0027-a-stores-node-may-begin-records-and-its-ids-are-kept.md) | accepted; conditions on `begin`: 75 |
 | 28 | [What runs is signed by its team, and which teams are trusted is the operator's signed word](0028-what-runs-is-signed-and-trust-is-the-operators.md) | accepted |
@@ -182,3 +182,4 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 152 | [The composition says how a system is told a password](0152-the-composition-says-how-a-system-is-told-a-password.md) | accepted, supersedes a part of 121 |
 | 153 | [Whoever signs in has their screen with the answer that lets them in](0153-whoever-signs-in-has-their-screen-with-the-answer.md) | accepted, adds to 117 |
 | 154 | [Hartwell's customers sign in at a provider outside, and the shop has no password of theirs](0154-hartwells-customers-sign-in-at-a-provider-outside.md) | accepted, replaces part of 89 |
+| 155 | [A device has what a change wrote with the answer](0155-a-device-has-what-a-change-wrote-with-the-answer.md) | accepted, adds to 25 and 141 |

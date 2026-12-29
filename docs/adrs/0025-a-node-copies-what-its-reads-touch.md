@@ -1,6 +1,6 @@
 # ADR 25: A node holds a copy of what its own reads touch, where the data's team allows
 
-Status: accepted; what is asked for each time is changed by ADR 52, and `copy` takes conditions since ADR 75
+Status: accepted; what is asked for each time is changed by ADR 52, `copy` takes conditions since ADR 75, and what a change wrote comes with its answer since ADR 155
 
 **In the context of** a node that must answer reads by itself,
 **facing** stored state that belongs to components, most of which a given device has no business
