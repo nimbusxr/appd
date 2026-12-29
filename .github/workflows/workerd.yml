@@ -5,7 +5,7 @@
 # Run by hand, it only tries: what it built stays in this repository's cache, where nobody finds it who does not look there, and
 # goes when it was not used for a week. A dry run of release.yml builds the image with it.
 #
-# With `publish` it waits for whoever approves for the environment `release`, and then keeps the program at
+# With `publish` it keeps the program, once it was built, at
 # ghcr.io/nimbusxr/workerd, under a name for what it was made of (`node framework/cli/workerd.mjs named`). A release takes it
 # from there. Where a run on main has built the same already, it is that program, and nothing is built again; whoever wants it built
 # anew deletes the two from the cache first (`gh cache delete`). Where the APPD_PUBLISH repository variable is "true", a push to main that changes any of it does the same.
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
-      actions: read # who approves for an environment
+      actions: read # what a run on main has built already
       contents: read
       packages: read
     outputs:
@@ -51,15 +51,6 @@ jobs:
       built: ${{ steps.built.outputs.run }}
       publish: ${{ github.event_name == 'push' || inputs.publish }}
     steps:
-      # GitHub waits for an approval only where the environment has somebody to ask.
-      - if: github.event_name == 'push' || inputs.publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ -z "$(gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '.protection_rules[] | select(.type == "required_reviewers") | .reviewers[].type')" ]]; then
-            echo "::error::Nobody would be asked: the environment release has no required reviewer (Settings, Environments). Nothing was built."
-            exit 1
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -140,7 +131,7 @@ jobs:
           name: workerd-${{ matrix.arch }}
           path: .data/workerd/workerd
           if-no-files-found: error
-          retention-days: 30 # as long as an approval may take
+          retention-days: 30
 
   # One name for both kinds of processor, and where they were built.
   publish:

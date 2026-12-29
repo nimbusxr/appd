@@ -58,8 +58,8 @@ it applies.
 
 ## Releases
 
-Releases are automated with release-please: merged conventional commits accumulate in a release PR, and merging that PR tags
-the version. While appd is `0.x`, breaking changes bump the minor version.
+Releases are automated with release-please: merged conventional commits accumulate in a release PR, and merging that PR is what
+releases them: it tags the version, and the rest goes by itself. While appd is `0.x`, breaking changes bump the minor version.
 
 **appd leads.** Its versions count: `0.1.0`, `0.1.1`, `0.2.0`. An SDK or a starter takes appd's major and minor, and then the
 day and which release of that day it is: `0.1.2026122701`. So a version says which appd it is for, and its third number is
@@ -74,16 +74,16 @@ pre-release. appd's own stops being one when it was installed from GitHub as any
 stay one.
 
 **A release of the SDKs or the starters** is published by `publish.yml`, which the tag starts (`sdk-v…`, `starters-v…`): to npm, Maven Central,
-pub.dev and `nimbusxr/appd-swift` (a repository that is still to be made), and for Go with a tag of its own. It tries all of it before, as a stranger would, and waits for
-somebody to approve for the environment `release`. Each change to them is packed and tried in the same way and not published.
+pub.dev and `nimbusxr/appd-swift` (a repository that is still to be made), and for Go with a tag of its own. It tries all of it before, as a stranger would, and
+the starters wait for the SDKs they lean on. Each change to them is packed and tried in the same way and not published.
 [What is published](sdk/publish/README.md) has the names. The environment `release` holds what Maven Central asks for, as it knows no pass from
 GitHub: `MAVEN_CENTRAL_TOKEN` (`name:password` of a token of central.sonatype.com), `MAVEN_SIGNING_KEY` and `MAVEN_SIGNING_KEY_PASSWORD`. npm
 and pub.dev trust `publish.yml` in this repository, with that environment, and no token of theirs is anywhere.
 
 **By hand**, which is how it is done until release-please is on: Actions, `release`, "Run workflow" on `main` with the version that
 comes next, `0.1.0`, or a pre-release of it, `0.1.0-rc.1`. It builds everything, installs each download on a machine that built
-nothing, and runs an application there and on the image. Then it waits until somebody approves for the environment `release`, and only after that
-is anything public. Leave `main` as it is until then: the tag goes to the commit the run began with. Afterwards write the version
+nothing, and runs an application there and on the image. Only after that is anything public, and nobody is asked once more.
+Leave `main` as it is until then: the tag goes to the commit the run began with. Afterwards write the version
 into `.release-please-manifest.json`, or the next one is refused.
 
 `node framework/cli/release.mjs archive out --version 0.0.1` makes the download for your machine, and with `rest` in the place of

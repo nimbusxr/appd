@@ -6,8 +6,8 @@
 # package only from a run that a tag began, so this is no part of release.yml.) Everything else is a dry run, by hand too: it packs all of it and
 # tries it as a stranger would, and publishes nothing.
 #
-# What can fail comes first. Then somebody approves (the environment `release`), and only then can others have any of it. A job that failed there can
-# be run again: what is published already is left as it is.
+# What can fail comes first, and only then can others have any of it. Nobody is asked in between: merging the release PR was the yes. A job that
+# failed there can be run again: what is published already is left as it is.
 #
 # npm and pub.dev know this workflow by its file's name and the environment, and give it a pass for a few minutes: no token of theirs is kept. Maven
 # Central has no such thing: its token and the key that signs are secrets of the environment.
@@ -128,7 +128,7 @@ jobs:
             out
             !out/edge
           if-no-files-found: error
-          retention-days: 30 # as long as an approval may take
+          retention-days: 30
 
   # Each as somebody takes it, in an empty project, and none waits for another.
   tried:
@@ -193,9 +193,31 @@ jobs:
           path: out
       - run: node sdk/publish/tried.mjs out swift
 
-  # Everything is there and was tried, and somebody said yes. From here on others can have it.
+  # The starters lean on the SDKs. Where one release PR released both, each tag has a run of its own, and this one waits until the other has
+  # published. (One that was released earlier has no run any more: whether it is there is asked below.)
+  sdks:
+    needs: [versions, tried]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+    steps:
+      - if: needs.versions.outputs.which == 'starters'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SDK: ${{ needs.versions.outputs.sdk }}
+        run: |
+          run=$(gh run list --workflow publish.yml --event push --branch "sdk-v$SDK" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -z "$run" ]]; then echo "::notice::The SDKs of $SDK are not being released now."; exit 0; fi
+          until said=$(gh run view "$run" --json status,conclusion --jq '"\(.status) \(.conclusion)"') && [[ "$said" == completed* ]]; do sleep 15; done
+          if [[ "$said" != "completed success" ]]; then
+            echo "::error::The SDKs of $SDK were not published ($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run), so nothing of the starters was. Run what failed there again, then this."; exit 1
+          fi
+
+  # Everything is there and was tried. From here on others can have it.
   publish:
-    needs: [versions, packages, tried, swift]
+    needs: [versions, packages, tried, swift, sdks]
     if: needs.versions.outputs.which != ''
     runs-on: ubuntu-26.04
     environment: release
@@ -243,7 +265,7 @@ jobs:
         run: |
           for one in MAVEN_CENTRAL_TOKEN MAVEN_SIGNING_KEY; do if [[ -z "${!one}" ]]; then echo "::error::The environment release has no secret $one (CONTRIBUTING.md, Releases). Nothing was published."; exit 1; fi; done
           if [[ "$WHICH" == starters ]] && ! npm view "@nimbusxr/appd-web@$SDK" version > /dev/null; then
-            echo "::error::The starters lean on the SDKs of $SDK, which are not published. Approve sdk-v$SDK first, then run this job again."; exit 1
+            echo "::error::The starters lean on the SDKs of $SDK, which are not published. Publish sdk-v$SDK first, then run this job again."; exit 1
           fi
       - name: npm
         run: |

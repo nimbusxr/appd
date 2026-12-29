@@ -31,8 +31,9 @@ started, a cask, packages for each Linux, and downloads at our own address,
   came with on its `PATH`, and runs an application there (`framework/cli/tried.sh`). The image is started on each kind of processor, with a store and a
   bucket as the website's guide on servers says, and has to run the same application. All of that is before anybody can see anything of it. Then come the tag and a
   pre-release, the image and the formula, and once it was installed from GitHub as anybody does it, it is the latest.
-- **A release may be started by hand**, on `main` and with the version that comes next (`.github/release-please/by-hand.mjs` refuses any other, and one that is out). A run by hand
-  publishes only after somebody approved it: the one job that has the release app's key and makes the tag runs in the environment `release`, whose reviewers GitHub asks. Where it has none, the run is refused at its start.
-  While `main` is one commit that is amended, this is how appd is released: release-please goes by the commits since the last release, and would find all of appd new each time.
+- **A release may be started by hand**, on `main` and with the version that comes next (`.github/release-please/by-hand.mjs` refuses any other, and one that is out). That is how the
+  first is released: release-please goes by the commits since the last release, and would find all of appd new.
+- **Nobody is asked a second time.** Merging the release PR, or starting a run with a version, is the yes. We had GitHub ask once more before anything was public, and took it out: it was
+  the same person each time, about what they had just said. That is whoever may write to this repository. Only an administrator and the release app can make a release's tag, and the job that has the app's key runs in the environment `release`, which takes no branch but `main`.
 - **Our workerd for servers is built apart**, by `workerd.yml`, under a name for what it is made of: it takes an hour and a half, and changes seldom. By itself that workflow
-  only tries whether it can be built. It keeps one for releases where it is told to, after the same approval.
+  only tries whether it can be built. It keeps one for releases where it is told to.

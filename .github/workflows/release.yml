@@ -12,8 +12,9 @@
 # reports the release PR that release-please would open. A push to main that changes nothing of a download or the image
 # only does the last (.github/ci/needed.sh).
 #
-# What can fail comes first: everything is built and tried before anybody can see any of it. Then somebody approves (the
-# environment `release`), and only then are there a tag and a pre-release, the image and the formula. A release is marked as a
+# What can fail comes first: everything is built and tried before anybody can see any of it. Only then are there a tag and a
+# pre-release, the image and the formula. Nobody is asked in between: whoever merged the release PR, or started this with a
+# version, has said yes. A release is marked as a
 # pre-release until it was installed from GitHub as anybody does: then it is the latest, which is what install.sh goes by.
 name: release
 
@@ -40,7 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  # A release that waits for its approval is not in the way of what is pushed meanwhile, nor replaced by it. Nor is a dry run
+  # A release is not in the way of what is pushed meanwhile, nor replaced by it. Nor is a dry run
   # by the next push: that one looks only at what it changed itself.
   group: release-${{ inputs.version && 'by-hand' || github.event_name == 'push' && vars.APPD_PUBLISH != 'true' && github.sha || github.ref }}
   cancel-in-progress: false
@@ -51,7 +52,6 @@ jobs:
     # Releasing reads the release app's key from the release-pr environment (main only). A dry run uses no environment.
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APPD_PUBLISH == 'true' && 'release-pr' || '' }}
     permissions:
-      actions: read # who approves for an environment
       contents: read
       pull-requests: read
     outputs:
@@ -116,11 +116,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node .github/release-please/by-hand.mjs "$VERSION"
-          # GitHub waits for an approval only where the environment has somebody to ask.
-          if [[ -z "$(gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '.protection_rules[] | select(.type == "required_reviewers") | .reviewers[].type')" ]]; then
-            echo "::error::Nobody would be asked: the environment release has no required reviewer (Settings, Environments). Nothing was built."
-            exit 1
-          fi
       - if: steps.mode.outputs.by != 'hand'
         name: install release-please
         working-directory: .github/release-please
@@ -264,7 +259,7 @@ jobs:
           name: release
           path: out
           if-no-files-found: error
-          retention-days: 30 # as long as an approval may take
+          retention-days: 30
 
   # Each is installed on a machine that built nothing, with only what the system came with on its PATH, and has to run an
   # application there. (These systems are the newest: the oldest are where they were built.)
@@ -377,12 +372,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Everything is there and was tried, and somebody said yes. From here on others can have it.
+  # Everything is there and was tried. From here on others can have it.
   publish:
     needs: [release-please, tried, image]
     if: needs.release-please.outputs.dry-run == 'false'
     runs-on: ubuntu-26.04
-    # Main only, and whoever approves for it does so here, once for all of this.
+    # Main only: it has the release app's key.
     environment: release
     timeout-minutes: 20
     permissions:

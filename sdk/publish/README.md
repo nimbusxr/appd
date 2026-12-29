@@ -26,8 +26,8 @@ says from which SDK on it works.
 | `tried.mjs` | Takes what is in that folder as a stranger would: in empty projects outside this repository, with nothing of it |
 | `maven.init.gradle`, `android/`, `swift/` | What `pack.mjs` hands to Gradle, and the one Package.swift of the published package |
 
-`.github/workflows/publish.yml` does both for each change, and publishes when release-please made a tag `sdk-v…` or `starters-v…` and somebody
-approved. By hand, without publishing:
+`.github/workflows/publish.yml` does both for each change, and publishes when release-please made a tag `sdk-v…` or `starters-v…`.
+By hand, without publishing:
 
 ```sh
 sh framework/edge/phone/build.sh xcframework out/edge   # the edge host for an iPhone and its simulator, on a Mac
