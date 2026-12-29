@@ -37,7 +37,7 @@ export interface BlockScreenProps extends Pick<Around, "pieces" | "go"> {
   empty?: (state: ScreenView["state"]) => ReactNode;
 }
 export function BlockScreen({ app, place, pieces, go, theme, top = 0, bottom = 0, empty }: BlockScreenProps): ReactNode {
-  const view = useScreen(app, place), { shell } = useApp(app), [moving] = useState(() => new Moving()), [page] = useState(() => new Scrolled(moving.raw, false)), ref = useRef<ComponentRef<typeof ScrollView>>(null), { gap = 0, padding = 0, panels, state } = view;
+  const view = useScreen(app, place), { shell } = useApp(app), [moving] = useState(() => new Moving()), [page] = useState(() => new Scrolled(moving.raw, false)), ref = useRef<ComponentRef<typeof ScrollView>>(null), { gap = 16, padding = 16, panels, state } = view;
   const { media } = shell, around = useMemo<Around>(() => ({ pieces, go: go ?? app.onGo, media, theme: themed(shell, theme), host: /^[a-z]+:\/\/[^/]*/i.exec(app.device.address())?.[0], says: (app.device as Phone).says, tell: (why) => app.tell("refused", why), top: moving, page }), [app, pieces, go, media, shell, theme, moving, page]);
   const moves = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: moving.raw } } }], { useNativeDriver: true }), [moving]);
   useEffect(() => page.begins(), [page]);
