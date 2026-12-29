@@ -76,6 +76,9 @@ can take over, and no answer that leaves before what it says is written.
   1,800 ms in 13 handovers before, with a cloud that answers at once, after 1.5 and after 3 seconds, and 60 to
   180 ms in 14 of 15 since. (In the other one it took 1.5 seconds: the object was let go of after 0.1, and the rest was the
   store's, a machine of which was just back.)
+- **Nobody rehearses.** The next server compiles the node's code and starts it when it is given the object, which is most of
+  the 0.4 seconds that somebody waits when a server is replaced. A second node on each server, which runs from a copy so that
+  its code is warm, would save 0.2 of them, and be a database more to copy and to keep on every server for that.
 - **The store is not in the way.** Half of the changes took 14 to 27 ms from the handheld and back, with
   three buildings at work on one machine. No followers were needed (ADR 80).
 - **Whose certificate is believed.** Each server believes the public authorities, or the one

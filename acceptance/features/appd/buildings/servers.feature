@@ -54,7 +54,7 @@ Feature: Three edge servers of one building are one node that outlives any of th
       | gone   | 0         |
       | twice  | 0         |
 
-  Scenario: The servers are given a new image one after another, and nobody waits longer than five seconds
+  Scenario: The servers are given a new image one after another, and nobody waits longer than three seconds
     When the building command is run with 'try update --built'
     Then the building command's output has the following properties:
       | right      | true                |

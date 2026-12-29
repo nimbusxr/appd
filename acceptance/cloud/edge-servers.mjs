@@ -239,7 +239,7 @@ class Building {
  *  Where there is one server and it is away, who is at the screen waits until it is back. Given another image it is back
  *  soon: it does not stay for the nine seconds in which others would notice, for there are none (framework/server/keeper.sh). What
  *  Docker takes to replace the container is not counted there: nothing of appd runs meanwhile, and it was one second in one run and eleven in another. */
-const WAITS = { kill: 40, crash: 10, anew: 40, cut: 40, half: 40, power: 40, steady: 2, silent: 5, update: ONE ? 8 : 5 };
+const WAITS = { kill: 40, crash: 10, anew: 40, cut: 40, half: 40, power: 40, steady: 2, silent: 5, update: ONE ? 8 : 3 };
 /** What happens in each case, by what share of its time has passed. The way out is gone from 0.08 to 0.72. */
 const HAPPENS = {
   steady: async () => {}, silent: async () => {},
