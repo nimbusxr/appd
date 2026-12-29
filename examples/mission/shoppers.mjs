@@ -19,9 +19,10 @@ const asked = {}, orders = [];
 async function ask(method, path, token, body, scope = "ecommerce") {
   const headers = { accept: "application/json", "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...(method === "GET" ? {} : { "idempotency-key": randomUUID() }) };
   for (let tries = 0; ; tries++) {
-    const r = await fetch(`${DEFAULT_URL}/${app}/${scope}${path}`, { method, headers, body: body && JSON.stringify(body) }).catch(() => null);
-    if (r && !r.headers.get("retry-after")) { const said = await r.json(); if (!r.ok) throw new Error(`${method} ${path} -> ${r.status} ${JSON.stringify(said)}`); return said; }
-    if (tries > 100) throw new Error(`${method} ${path}: nobody answers${r ? `, last ${r.status} ${await r.text()}` : ""}`);
+    // (Whoever answers may be gone in the middle of it. Under the same key it is asked again.)
+    const r = await fetch(`${DEFAULT_URL}/${app}/${scope}${path}`, { method, headers, body: body && JSON.stringify(body) }).then(async (r) => ({ ok: r.ok, status: r.status, later: r.headers.get("retry-after"), said: await r.text() })).catch(() => null);
+    if (r && !r.later) { if (!r.ok) throw new Error(`${method} ${path} -> ${r.status} ${r.said}`); return JSON.parse(r.said); }
+    if (tries > 100) throw new Error(`${method} ${path}: nobody answers${r ? `, last ${r.status} ${r.said}` : ""}`);
     await new Promise((on) => setTimeout(on, 500));
   }
 }
