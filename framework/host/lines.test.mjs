@@ -25,10 +25,10 @@ const { Component } = await side(class {
 
 /** An application of one component that may be connected to `log`, which says `says`, a few bytes at a time, or nothing at all (null). It hangs up then, unless it `stays`. */
 let applications = 0;
-function world(says, piece = says?.length || 1, tcp = "log.example:9092", stays = !says) {
+function world(says, piece = says?.length || 1, tcp = "log.example:9092", stays = !says, more = {}) {
   const app = `lines${++applications}`, key = "main/reader#1", sent = [], it = { sent, closed: 0, opened: 0 };
   const episode = { key, entry: "main/reader", scope: "main", name: "reader", family: "main/reader", arm: "main/reader", seq: 1, state: "active", artifact: { name: "reader", version: "1.0.0", digest: app },
-    config: { outside: { log: { tcp }, books: { url: "http://127.0.0.1:1" }, partner: { url: "http://127.0.0.1:2", auth: "signed" } } }, view: {}, provides: {}, entities: { loan: { schema: 1, reads: [] } }, limits: { steps: 1, memory: 1 }, when: [] };
+    config: { outside: { log: { tcp, ...more }, books: { url: "http://127.0.0.1:1" }, partner: { url: "http://127.0.0.1:2", auth: "signed" } } }, view: {}, provides: {}, entities: { loan: { schema: 1, reads: [] } }, limits: { steps: 1, memory: 1 }, when: [] };
   const published = { episodes: { [key]: episode }, routes: {}, tables: {}, splits: {}, generation: 1, grace: {} }, only = (get) => ({ idFromName: (name) => name, get });
   const env = {
     LOADER: { get: () => ({ getEntrypoint: (_, { props }) => new Component({ props }, {}) }) },
@@ -36,7 +36,7 @@ function world(says, piece = says?.length || 1, tcp = "log.example:9092", stays 
     REGISTRY: only(() => ({ secret: async () => null })),
     ENTITY: only(() => ({ invoke: async () => { throw new Error("[508] round: loan/emma asks loan/emma"); } })),
     OUTSIDE: { fetch: async () => new Response("{}"), connect: () => ({
-      opened: Promise.resolve({ of: it.opened++ }), close: async () => { it.closed++; },
+      opened: Promise.resolve({ of: it.opened++ }), close: async () => { it.closed++; }, startTls() { return this; },
       readable: new ReadableStream({ start(to) { for (let at = 0; at < (says?.length ?? 0); at += piece) to.enqueue(says.slice(at, at + piece)); if (!stays) to.close(); } }),
       writable: new WritableStream({ write: (part) => { sent.push(...part); } }),
     }) },
@@ -117,6 +117,29 @@ test("who has said something is only slow, and asked again right away", async (t
   const it = world(bytes("welcome"), 7, "slow.example:9092", true);
   does = async (ask) => { for (let i = 0; i < 2; i++) await asked(ask).then((line) => ask({ op: "read", line, many: 8 })).catch(() => {}); return { ok: null }; };
   assert.deepEqual([await took(t, () => it.asks({ look: "one" })), it.opened], [16_000, 2]);
+});
+
+// The system writes down all that it hears. What of that a component said itself, it might get to read again.
+test("no password is told where a component has said something, and nothing of a component's comes before it", async () => {
+  const system = { tls: true, user: "reader", password: "made-up" }, say = (line, text) => ({ op: "send", line, bytes: btoa(text) }), password = (line) => ({ op: "password", line, speaks: "kafka" });
+  /** What the component asks for on a connection, one after the other, and what comes of each. */
+  const comes = async (...asks) => {
+    const it = world(bytes("welcome"), 7, undefined, true, system), whys = [];
+    heard = [];
+    does = async (ask) => {
+      const { line } = await answered(ask({ op: "connect", system: "log", at: "" }));
+      for (const one of asks) whys.push(await answered(ask(one(line))).then(() => "done", (e) => e.message));
+      return { ok: null };
+    };
+    await it.asks({});
+    assert.ok(!JSON.stringify([whys, heard]).includes("made-up"));
+    return [String.fromCharCode(...it.sent), ...whys.map((why) => (/before anything else/.test(why) ? "too late" : /only reads there/.test(why) ? "not yet" : why))];
+  };
+  const begins = (line) => say(line, "a note of 60 letters: "), proves = (line) => ({ op: "proof", line, by: "SCRAM-SHA-256", said: "" });
+  const [way, whole] = ["\0\0\0\x11\0\x11\0\x01\0\0\0\0\xff\xff\0\x05PLAIN", "\0\0\0\x1d\0\x24\0\x01\0\0\0\x01\xff\xff\0\0\0\x0f\0reader\0made-up"];
+  assert.deepEqual(await comes(begins, password, password), ["a note of 60 letters: ", "done", "too late", "too late"]);
+  assert.deepEqual(await comes(proves, password), ["", "done", "too late"]);
+  assert.deepEqual(await comes(password, begins, proves, password, begins, password), [way + whole + "a note of 60 letters: ", "done", "not yet", "not yet", "done", "done", "too late"]);
 });
 
 /** A run of a change in this world, that was last heard of so long ago. */

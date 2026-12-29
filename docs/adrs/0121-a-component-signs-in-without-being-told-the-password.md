@@ -31,7 +31,7 @@ outside:
 ```rust
 // Both sides prove that they know the password (SCRAM). It hands on what the host says, in that system's own form.
 line.prove("SCRAM-SHA-512", |said| { send(&line, said)?; hear(&line) })?;
-// The system wants to be told the password (PLAIN). The host writes that message, and the component reads the answer.
+// The system wants to be told the password (PLAIN). The host writes all that is said until then, one message each time, and the component reads the answers.
 line.password("kafka")?;
 ```
 
@@ -40,6 +40,8 @@ line.password("kafka")?;
 - **The rules are in the core** (`framework/core/src/passwords.rs`): SCRAM-SHA-256 and SCRAM-SHA-512 as RFC 5802 and RFC 7677 have them, tested with the numbers in the second, and PLAIN (RFC 4616).
 - **PLAIN goes over an encrypted connection only.**
 - **Why the host writes that message whole.** Had the component said what stands before and after the password, it could have stored it somewhere and read it there: Kafka, for one, lets a group keep a note with its place in a topic.
+- **And why all that comes before it.** Until 28 December 2026 the host did not look at what a component had said on the connection before it asked for the password. So a component could have the password kept in something of its own after all, and read it there. Now a
+  system is told the password before a component says anything on that connection, and once; until then the component only reads. What signs in by a proof is not told the password on the same connection.
 - **Fewer than 4,096 rounds are refused**, as Kafka does too: from a proof with few rounds a password can be guessed quickly. So are more than 100,000, which would keep everybody else waiting.
 - **A secret that changes is used from the next request on.** The host asks for it once in each request that signs in, however many connections that opens, and does not keep it when the request is over. So a password is changed in the system and
   in the secret (`appd secret log/reader <new>`), and nothing is started again.

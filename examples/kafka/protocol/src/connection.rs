@@ -51,7 +51,8 @@ pub(crate) fn connected(cluster: &str, at: &str, by: &mut Option<String>) -> Res
     let Some(user) = &line.user else { return Ok(line) };
     let way = line.mechanism.clone().or_else(|| by.clone()).unwrap_or_else(|| WAYS[0].into());
     let (handshake, authenticate) = (known("SaslHandshake")?, known("SaslAuthenticate")?);
-    send(&line, handshake, &json!({ "mechanism": way }))?;
+    // (Where the broker is told the password itself, the host says this too: nothing of a component's comes before a password.)
+    if way == "PLAIN" { line.password("kafka")?; } else { send(&line, handshake, &json!({ "mechanism": way }))?; }
     let told = hear(&line, handshake)?.is;
     let takes: Vec<String> = list(&told["mechanisms"]).iter().map(text).collect();
     if takes.is_empty() { return Err(Error::status(502, format!("{} lets nobody sign in: it takes everybody, and \"user\" is not for this address, or this is the wrong port", line.at))); }

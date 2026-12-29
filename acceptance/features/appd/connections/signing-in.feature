@@ -92,6 +92,26 @@ Feature: A component signs in without being told the password
     And the response payload properties for 2nd ordered response are:
       | error.message | "provider" wants the password itself, and the connection is not encrypted, so it is not told: say "tls" in the composition |
 
+  # (What a component says first could be the beginning of something that the system keeps for it, with the password in the middle.)
+  Scenario: The password is not told where a component has said something before
+    Given a POST request to /_admin/apps/sign-in-late/scopes/main/components
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | artifact                         | lookout@1.0.0           |
+      | config.outside.provider.tcp      | provider.localhost:8789 |
+      | config.outside.provider.user     | reader                  |
+      | config.outside.provider.password | a-fifth-made-up-one     |
+    And the request is executed
+    And a 2nd ordered POST request to /sign-in-late/main/sign-in
+    And a request payload using an application/json empty content template for 2nd ordered request
+    And the request payload properties for 2nd ordered request are:
+      | system | provider         |
+      | by     | PLAIN            |
+      | first  | A note for Emma: |
+    When the 2nd ordered request is executed
+    Then the response payload properties for 2nd ordered response are:
+      | error.message | "provider" is told the password before anything else is said on a connection, and once: this component said something there already, or it was told |
+
   Scenario: Whoever forgot to keep the secret is told that
     Given a POST request to /_admin/apps/sign-in-forgotten/scopes/main/components
     And a request payload using an application/json empty content template

@@ -5,8 +5,9 @@
 //!
 //! - `SCRAM-SHA-256` and `SCRAM-SHA-512` (RFC 5802, RFC 7677). Each side proves to the other that it knows the password, and none says it. A component is given the proof, which is
 //!   good for this one conversation.
-//! - `PLAIN` (RFC 4616). The password itself is sent, over an encrypted connection only. The host writes the message that it stands in, all of it: a component that could say what stands
-//!   around it could have it kept somewhere, and read it there. Each system has a message of its own for this, and those that are known are in `plain`.
+//! - `PLAIN` (RFC 4616). The password itself is sent, over an encrypted connection only. The host writes the message that it stands in, all of it, and all that is said before it on that
+//!   connection: a component that could say what stands around it could have it kept somewhere, and read it there. Each system has messages of its own for this, and those that are known
+//!   are in `plain`. When a component may ask for them, and when it may say something itself, is in `lines.ts` of the host.
 use crate::sign::{b64, unb64};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
@@ -72,17 +73,28 @@ fn proves<M: Mac + KeyInit + Clone, D: Digest>(password: &str, salt: &[u8], roun
     (b64(&client.iter().zip(&signed).map(|(key, by)| key ^ by).collect::<Vec<_>>()), b64(&mac(keyed(&server), &[all.as_bytes()])))
 }
 
-/// The message with which a system is told the password itself, all of it. `speaks`: whose language it is in.
-pub fn plain(system: &str, to: &Value, encrypted: bool, speaks: &str) -> Result<Vec<u8>, String> {
+/// One of the messages with which a system is told the password itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Telling {
+    /// In base64. It is for that system, and no component hears of it, nor how long it is.
+    pub say: String,
+    /// None comes after it: the system was told the password.
+    pub last: bool,
+}
+
+/// All that a system hears on a connection until it was told the password itself, one message after the other, of which this is the `nth`. `speaks`: whose language they are in.
+pub fn plain(system: &str, to: &Value, encrypted: bool, speaks: &str, nth: usize) -> Result<Telling, String> {
     let (user, password) = known(system, to)?;
     if !encrypted { return Err(format!("[503] \"{system}\" wants the password itself, and the connection is not encrypted, so it is not told: say \"tls\" in the composition")); }
     let sized = |bytes: &[u8]| [&(bytes.len() as u32).to_be_bytes()[..], bytes].concat();
     let token = sized(format!("\0{user}\0{password}").as_bytes());
-    match speaks {
-        // `SaslAuthenticate`: message 36 in version 1, the first question that waits for an answer, from nobody in particular.
-        "kafka" => Ok(sized(&[&[0, 36, 0, 1, 0, 0, 0, 1, 0xff, 0xff][..], &token].concat())),
-        _ => Err(format!("[503] how \"{speaks}\" is told a password is not known here")),
-    }
+    let all = match speaks {
+        // `SaslHandshake`, message 17 in version 1, says in which way. `SaslAuthenticate`, message 36 in version 1, has the password. Both are from nobody in particular.
+        "kafka" => [sized(b"\0\x11\0\x01\0\0\0\0\xff\xff\0\x05PLAIN"), sized(&[&b"\0\x24\0\x01\0\0\0\x01\xff\xff"[..], &token].concat())],
+        _ => return Err(format!("[503] how \"{speaks}\" is told a password is not known here")),
+    };
+    let say = all.get(nth).ok_or_else(|| format!("\"{system}\" was told the password on this connection"))?;
+    Ok(Telling { say: b64(say), last: nth + 1 == all.len() })
 }
 
 #[cfg(test)]
@@ -125,12 +137,14 @@ mod tests {
     }
 
     #[test]
-    fn the_password_itself_is_said_over_an_encrypted_connection_only_and_in_that_systems_own_message() {
+    fn the_password_itself_is_said_over_an_encrypted_connection_only_and_in_that_systems_own_messages() {
         let to = json!({ "user": "reader", "password": "made-up" });
-        let said = plain("log", &to, true, "kafka").unwrap();
-        assert_eq!(said, [&[0, 0, 0, 29, 0, 36, 0, 1, 0, 0, 0, 1, 0xff, 0xff, 0, 0, 0, 15][..], b"\0reader\0made-up"].concat());
-        assert!(plain("log", &to, false, "kafka").unwrap_err().contains("not encrypted"));
-        assert!(plain("log", &to, true, "smoke signals").is_err());
+        let said = |nth| plain("log", &to, true, "kafka", nth).map(|it| (unb64(&it.say).unwrap(), it.last));
+        assert_eq!(said(0), Ok(([&[0, 0, 0, 17, 0, 17, 0, 1, 0, 0, 0, 0, 0xff, 0xff, 0, 5][..], b"PLAIN"].concat(), false)));
+        assert_eq!(said(1), Ok(([&[0, 0, 0, 29, 0, 36, 0, 1, 0, 0, 0, 1, 0xff, 0xff, 0, 0, 0, 15][..], b"\0reader\0made-up"].concat(), true)));
+        assert!(said(2).unwrap_err().contains("was told the password"));
+        assert!((0..3).all(|nth| plain("log", &to, false, "kafka", nth).unwrap_err().contains("not encrypted")));
+        assert!(plain("log", &to, true, "smoke signals", 0).is_err());
     }
 
     /// Everything a component is ever told of it: none has the password, and what is wrong is said so that somebody can put it right.
@@ -140,7 +154,7 @@ mod tests {
             (json!({ "password": "made-up" }), "nobody is named"), (json!({ "user": "reader" }), "no password for \"reader\""), (json!({ "user": "reader", "password": 20261226 }), "needs quotes"),
             (json!({ "user": "reader", "password": "made\0up" }), "no system takes"),
         ] {
-            for no in [scram("log", &to, "SCRAM-SHA-256", "abc", "").unwrap_err(), plain("log", &to, true, "kafka").unwrap_err()] {
+            for no in [scram("log", &to, "SCRAM-SHA-256", "abc", "").unwrap_err(), plain("log", &to, true, "kafka", 0).unwrap_err()] {
                 assert!(no.starts_with("[503]") && no.contains(why) && !no.contains("made") && !no.contains("20261226"), "{no}");
             }
         }

@@ -5,7 +5,8 @@
 // (remembered.ts). When the call is over, its connections are closed.
 //
 // Where the system asks who is there, the component leads that conversation too, and the one step which takes the password is done here
-// (framework/core/src/passwords.rs, ADR 121): it is told a proof, or nothing.
+// (framework/core/src/passwords.rs, ADR 121): it is told a proof, or nothing. A system that wants the password itself has heard nothing of
+// the component by then: what it said before could be the beginning of something that is kept, with the password in the middle of it.
 import { ask } from "./core.ts";
 import type { Step } from "./core.gen.ts";
 import { note, unb64, withSecrets } from "./runtime.ts";
@@ -20,8 +21,9 @@ const WAIT_MS = 8_000, AT_ONCE_MS = 250;
 const AWAY_MS = 5_000;
 const away = new Map<string, number>();
 
-/** `since`: when it was last sent something, or said something. `heard`: it did say something. */
-interface Line { system: string; address: string; tls: boolean; nonce: string; socket: Socket; from: ReadableStreamDefaultReader<Uint8Array>; to: WritableStreamDefaultWriter<Uint8Array>; left: Uint8Array; since: number; heard: boolean; over: Error | null }
+/** `since`: when it was last sent something, or said something. `heard`: it did say something. `told`: how many of the messages with which it is told the password it was sent so far;
+ *  null as soon as the component says something there, which it may before the first of them, or after the last. */
+interface Line { system: string; address: string; tls: boolean; nonce: string; socket: Socket; from: ReadableStreamDefaultReader<Uint8Array>; to: WritableStreamDefaultWriter<Uint8Array>; left: Uint8Array; since: number; heard: boolean; told: number | null; over: Error | null }
 
 export class Lines {
   private all: Line[] = [];
@@ -41,7 +43,7 @@ export class Lines {
       note({ outside: step.system, name: address });
       try {
         const socket = await reached(own ? env.OWN : env.OUTSIDE, step.system, address, tls, own);
-        this.all.push({ system: step.system, address, tls, nonce: crypto.randomUUID(), socket, from: socket.readable.getReader(), to: socket.writable.getWriter(), left: new Uint8Array(0), since: Date.now(), heard: false, over: null });
+        this.all.push({ system: step.system, address, tls, nonce: crypto.randomUUID(), socket, from: socket.readable.getReader(), to: socket.writable.getWriter(), left: new Uint8Array(0), since: Date.now(), heard: false, told: 0, over: null });
         return { line: this.all.length - 1, at: address, user, mechanism };
       } catch (e) { why = e; }
     }
@@ -59,12 +61,25 @@ export class Lines {
     const { system, tls: encrypted, nonce } = on, to = this.systems.get(system);
     switch (op) {
       case "read": return this.read(on, Number(many));
-      case "proof": return Promise.resolve(JSON.stringify({ ok: ask({ op: "passwordProof", system, to, by, nonce, said }) }));
-      default: return this.send(on, unb64(op === "send" ? bytes : ask({ op: "passwordPlain", system, to, encrypted, speaks })));
+      case "proof": this.speaks(on); return Promise.resolve(JSON.stringify({ ok: ask({ op: "passwordProof", system, to, by, nonce, said }) }));
+      case "send": return this.send(on, () => { this.speaks(on); return unb64(bytes); });
+      default: return this.send(on, () => {
+        if (on.told === null) throw new Error(`"${system}" is told the password before anything else is said on a connection, and once: this component said something there already, or it was told`);
+        const { say, last } = ask({ op: "passwordPlain", system, to, encrypted, speaks, nth: on.told });
+        on.told = last ? null : on.told + 1;
+        return unb64(say);
+      });
     }
   }
-  private async send(line: Line, bytes: Uint8Array): Promise<Told> {
+  /** The component says something itself on this connection. */
+  private speaks(line: Line): void {
+    if (line.told) throw new Error(`"${line.system}" is being told the password on this connection: until that is done, this component only reads there`);
+    line.told = null;
+  }
+  /** `says`: what is sent, asked for right before it is, so that nothing comes in between. */
+  private async send(line: Line, says: () => Uint8Array): Promise<Told> {
     await this.may?.();
+    const bytes = says();
     line.since = Date.now();
     await this.waits(line, line.to.write(bytes));
     return `{"ok":null}`;

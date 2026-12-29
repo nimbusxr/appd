@@ -61,6 +61,7 @@ fn say(asked: &Value) -> Result {
 
 fn sign_in(asked: &Value) -> Result {
     let (line, by) = (connect(&text(&asked["system"]), "")?, text(&asked["by"]));
+    if let Some(first) = asked["first"].as_str() { line.send(first.as_bytes())?; }
     if by == "PLAIN" { line.password("kafka")?; return Ok(json!({ "said": "the password" })); }
     let mut told = vec![];
     let ended = line.prove(&by, |said| {
