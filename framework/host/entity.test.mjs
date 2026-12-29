@@ -14,6 +14,8 @@ const DOES = {
   look: (ask) => ask({ op: "state.list" }),
   version: async (ask) => (await ask({ op: "info" })).artifact,
   async add(ask, name) { const had = await ask({ op: "state.get", key: name }); await ask({ op: "state.put", key: name, value: (had ?? 0) + 1 }); return `added ${name}`; },
+  /** It has begun, and goes on once `rested` is. */
+  async rests(ask, name) { await ask({ op: "state.get", key: name }); begun(); await rested; return DOES.add(ask, name); },
   async drop(ask, name) { return `dropped ${await ask({ op: "state.delete", key: name })}`; },
   async clear(ask) { const all = await ask({ op: "state.list" }); for (const { key } of all) await ask({ op: "state.delete", key }); return `cleared ${all.length}`; },
   async fail(ask, name) { await DOES.add(ask, name); throw new Error(`added ${name}, and then failed`); },
@@ -27,10 +29,10 @@ const { Entity } = await side(class {
     try { return { ok: await DOES[method](ask, ...args) }; } catch (e) { return { error: { message: e.message } }; }
   }
 });
-const { EntityHost, Remains } = await load("entity.ts");
+const { EntityHost, Remains, away } = await load(["entity.ts", "again.ts"]);
 
 const says = console.warn;
-let time, applications = 0;
+let time, applications = 0, begun, rested;
 beforeEach(() => { time = clock(); console.warn = () => {}; });
 afterEach(() => { time.stop(); console.warn = says; });
 
@@ -92,6 +94,22 @@ test("the version that runs answers for a record, though its object slept since 
     it.compose({});
     assert.equal(await version(), "loans@1.2.0", stored ? "something is stored in it" : "it was only looked at");
   }
+});
+
+test("whoever is in the middle of something while the component is loaded once more asks again, and it is done once", async () => {
+  const it = record(), begins = new Promise((on) => { begun = on; });
+  let goesOn;
+  rested = new Promise((on) => { goesOn = on; });
+  const slow = it.asks("rests", ["a"], "one");
+  await begins;
+  // It is not there after three seconds (nothing is ever loaded here), and for whoever comes next it is loaded under another name.
+  time.now += 4 * SECOND;
+  assert.equal(await value(it.asks("add", ["b"], "two")), "added b");
+  const { error } = await slow;
+  assert.ok(away(error), `they are told: ${error?.message}`);
+  goesOn();
+  assert.equal(await value(it.asks("rests", ["a"], "one")), "added a");
+  assert.deepEqual(await notes(it), { a: 1, b: 1 });
 });
 
 test("a record is in the form it was stored in until a version stores something, however many look at it", async () => {
