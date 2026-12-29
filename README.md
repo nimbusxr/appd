@@ -52,7 +52,7 @@ mise run serve      # appd on http://127.0.0.1:8787, with the examples published
 | | |
 |---|---|
 | [`framework/`](framework/README.md) | What appd is: what runs on a server, on a device and in a browser, and the `appd` command |
-| [`sdk/`](sdk/README.md) | What people build with: components in Rust, Go or Kotlin, and apps for the web, iOS and Android |
+| [`sdk/`](sdk/README.md) | What people build with: components in Rust, Go or Kotlin, and apps for the web, iOS and Android, also with Flutter or React Native |
 | [`starters/`](starters/README.md) | UI libraries for apps that want them: React, SwiftUI, Jetpack Compose, Flutter, React Native |
 | [`examples/`](examples/README.md) | What was made with it, from a calculator to a small Kubernetes |
 | [`acceptance/`](acceptance/README.md) | What it promises, as scenarios for [axx](https://github.com/nimbusxr/axx), and a cloud to break |

@@ -35,6 +35,7 @@ What Compose has no word for is a program:
 | `meanwhile.mjs` | The words in which a scenario says what happens to a cloud: "wait 3; lose east" |
 | `trade.mjs` | A store trades while something happens to the cloud, and its books are compared afterwards |
 | `crowd.mjs` | Many people at once: how much they are given in a second, who had to wait, and whether what they were told is so. Also while versions are released, or a server is lost |
+| `publish.mjs` | What a new cloud has from the start: the examples and the test components, as they were built last, and the operator's secrets. `compose.yaml` runs it |
 | `holds.mjs` | Where a word is still written: in either region's bucket, with a follower, or on a server's disk |
 | `edge-servers.mjs` | The other end: a building with three servers or one (`framework/server/edge/`), handhelds and a screen that depend on them, and ways to break those |
 

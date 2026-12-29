@@ -13,6 +13,8 @@ lefthook install      # looks for secrets before each commit
 mise run test         # everything that needs no server; what is for Flutter and React Native only where they are there
 ```
 
+On Linux you need Clang as well, which compiles SQLite to WebAssembly.
+
 What each folder is, and how to run it, is in [docs/inside.md](docs/inside.md). The scenarios need
 [axx](https://axx.nimbusxr.us), and a cloud on your machine needs Docker: [acceptance/README.md](acceptance/README.md).
 
@@ -30,7 +32,10 @@ What each folder is, and how to run it, is in [docs/inside.md](docs/inside.md). 
    `mise run types` after one to the building blocks' schema.
 6. **Conventional commits.** Pull requests are squash-merged and the title becomes the commit message, e.g.
    `feat(sdk-go): …` or `fix(edge): …`. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
-   `chore`; add `!` for breaking changes.
+   `chore`, `revert`; add `!` for breaking changes.
+7. **GitHub runs the checks.** For each pull request it runs what the change can have to do with: the parts of `mise run test`,
+   and every scenario that needs no phone. Those on phones, and what is written in Dart and for React Native, run on our own
+   machines: say in the pull request if you could not run them.
 
 [AGENTS.md](AGENTS.md) has the rest of the rules, by what you touch, with the test to run after each.
 
@@ -38,7 +43,7 @@ What each folder is, and how to run it, is in [docs/inside.md](docs/inside.md). 
 
 | Language | Style | What checks it |
 | --- | --- | --- |
-| Rust | As the code around it, and no warnings of the compiler | `mise run test` |
+| Rust | As the code around it, and no warnings of the compiler | You: `mise run test` shows warnings, and does not fail because of them |
 | TypeScript | Strict, with no `any` that is not needed | `mise run check`, and `mise run test` |
 | Go | gofmt | Your editor |
 | Feature files | The one layout `axx fmt` writes | `axx fmt`, before `axx run` |

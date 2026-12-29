@@ -121,6 +121,12 @@ are at `${sys:host.url}`, as anybody's are. `scenes/managing.mjs` signs in every
 | What a component has run after a record was changed: at least once after every change, however many change in one moment and whatever dies meanwhile | `features/appd/after` |
 | An answer that goes on: whoever asked once is told the rest as it happens, at the origin and at a device, cut off or not | `features/appd/follows` |
 | A component is told what it was sent: JSON, a form, or lines of text | `features/appd/bodies` |
+| Whoever only looks can ask what is too long, or too private, for an address | `features/appd/looking` |
+| Whoever is refused hears which part was wrong, however many components are in between | `features/appd/refusals` |
+| An answer is no longer on the way than it has to be | `features/appd/answers` |
+| A component asks a system outside, or is connected to one that does not speak HTTP, and is told no password | `features/appd/connections` |
+| What a component says happened is something others can go by, in Kafka too (`@cloud`, `@kafka`) | `features/appd/events` |
+| A release stops nothing that runs | `features/appd/keeps-running` |
 | In production: processes, a zone and a region are lost, cut off and moved while a store trades, and its books are compared afterwards (`@cloud`) | `features/appd/cloud` |
 | Pickup lifecycle policy | `features/examples/omnichannel/store-pickup` |
 | Nested components (a component installing children) | `features/appd/nested-components` |
@@ -139,6 +145,7 @@ are at `${sys:host.url}`, as anybody's are. `scenes/managing.mjs` signs in every
 | Screens as a contract any shell keeps; the web files a browser is given | `features/appd/screens`, `features/appd/web` |
 | What somebody hears of what they pressed: done, refused and at which field, kept until there is a connection; and in which order it is done | `features/appd/screens/presses.feature` |
 | What is pressed before an answer is there goes out in one request: in its order, each once, also where one is refused, the host dies, the host is an older one, or there is no connection | `features/appd/together` |
+| Somebody agrees to a request on their own device, and another device does it | `features/appd/signed` |
 | The retail store in a real browser: a shop made of each team's panels, changed while it is open | `features/examples/omnichannel/shop/shop.feature` |
 | Who is asking: sessions, opaque ids, a visitor's bag, a closed scope, the assistants somebody let in | `features/examples/omnichannel/shop/identity.feature` |
 | The store's devices: picking by scan on the handheld, the POS and returns on the register | `features/examples/omnichannel/shop/store.feature` |
@@ -161,6 +168,10 @@ are at `${sys:host.url}`, as anybody's are. `scenes/managing.mjs` signs in every
 | The origin's side: a request applied once, a node's word on who made it, settling a claim | `features/appd/offline/replay.feature` |
 | Signing: a team's artifacts, the operator's trust document, a node that checks for itself | `features/appd/offline/trust.feature` |
 | A node answers the app that carries it and whoever is at its machine, and no web page or app besides | `features/appd/offline/strangers.feature` |
+| What somebody did with no connection is theirs, also where several people use one device | `features/appd/offline/whose.feature` |
+| What could not be done when it arrived is carried out again, as whoever made it | `features/appd/offline/again.feature` |
+| What answers in the origin's place, a page to sign in at or a balancer, is not taken for the origin | `features/appd/offline/in-its-place.feature` |
+| An app runs what it kept of its components only as it was, and nobody is signed in on another phone because of a backup | `features/appd/offline/kept.feature`, `features/appd/offline/backup.feature` |
 | The iOS app with no connection (`@ios`), and the Android app | `features/examples/omnichannel/offline/native.feature`, `features/examples/omnichannel/offline/android.feature` |
 | A browser that cannot reach the origin | `features/appd/offline/browser.feature` |
 | A node that asks another before the origin: the machine in a building decides for whoever is in it | `features/appd/offline/first.feature` |
@@ -173,8 +184,8 @@ are at `${sys:host.url}`, as anybody's are. `scenes/managing.mjs` signs in every
 
 ## Watching it
 
-The scenarios tagged `@ios` drive the iOS app in `examples/omnichannel/ios` on a simulator (the
-`mobile-ios` pack; they need a Mac with Xcode, and `axx run` builds the app first).
+The scenarios tagged `@ios` drive an iPhone app on a simulator, Hartwell's (`examples/omnichannel/ios`) or one of the plain ones
+(the `mobile-ios` pack; they need a Mac with Xcode, and `axx run` builds the apps first).
 `axx run --tags "not @ios"` runs everything else. With an `axx host` serving the project, the host starts the simulator: one
 that was started before the `mobile-ios` pack was added has to be restarted once, and asks
 you to approve the app.
@@ -205,7 +216,7 @@ and one sales associate, Maya, over three visits to the store, on the web shop, 
 iPhone, Maya's handheld and the POS on an iPad.
 
 - **Open.** One file composes Hartwell (`compositions/hartwell.yaml`, which is `retail.yaml`
-  with Ada's card): 44 components, each some team's, driving all four apps.
+  with Ada's card): 46 components, each some team's, driving all four apps.
 - **1. Pickup, and a region lost.** Ada orders a backpack on the web to collect. While the
   provider charges her card, every machine in the east is killed (`helper.mjs happens hartwell "lose east"`);
   her page asks again, the west finishes the order, and the provider's dashboard shows one
