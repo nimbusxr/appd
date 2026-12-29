@@ -36,4 +36,5 @@ started, a cask, packages for each Linux, and downloads at our own address,
 - **Nobody is asked a second time.** Merging the release PR, or starting a run with a version, is the yes. We had GitHub ask once more before anything was public, and took it out: it was
   the same person each time, about what they had just said. That is whoever may write to this repository. Only an administrator and the release app can make a release's tag, and the job that has the app's key runs in the environment `release`, which takes no branch but `main`.
 - **Our workerd for servers is built apart**, by `workerd.yml`, under a name for what it is made of: it takes an hour and a half, and changes seldom. By itself that workflow
-  only tries whether it can be built. It keeps one for releases where it is told to.
+  only tries whether it can be built. It keeps one for releases where it is told to, and builds none again that a run on main has built: it takes that
+  from the run itself. Nothing that is published comes out of the repository's cache, which any run on main can write to.

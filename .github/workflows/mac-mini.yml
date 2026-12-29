@@ -7,6 +7,7 @@
 # - What is run is main, a branch of this repository, or a pull request from one. `which` asks GitHub about it, on a machine of GitHub's, and goes by the
 #   commit that GitHub names. Nobody hands in a commit: those of forks can be fetched from this repository too. A bot's is not run before it is on main.
 # - On the Mac mini a job has a token that reads, no secret and no environment.
+# - It could write to main's cache, as whatever is started on main can. So nothing that is published takes anything from there (framework/cli/install.test.mjs).
 name: mac-mini
 
 on:

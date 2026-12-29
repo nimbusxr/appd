@@ -2,13 +2,12 @@
 # Builds workerd with our change to it (framework/relay/workerd), which the servers' image has in it. That takes an hour and a half, most of
 # them for V8, so it is done when the change or workerd's version changes, and not for each release.
 #
-# Run by hand, it only tries: what it built stays in this repository's cache, where nobody finds it who does not look there, and
-# goes when it was not used for a week. A dry run of release.yml builds the image with it.
+# Run by hand, it only tries: what it built stays with its run for thirty days.
 #
 # With `publish` it keeps the program, once it was built, at
 # ghcr.io/nimbusxr/workerd, under a name for what it was made of (`node framework/cli/workerd.mjs named`). A release takes it
 # from there. Where a run on main has built the same already, it is that program, and nothing is built again; whoever wants it built
-# anew deletes the two from the cache first (`gh cache delete`). Where the APPD_PUBLISH repository variable is "true", a push to main that changes any of it does the same.
+# anew deletes that run first (`gh run delete`). Where the APPD_PUBLISH repository variable is "true", a push to main that changes any of it does the same.
 name: workerd
 
 on:
@@ -70,27 +69,26 @@ jobs:
             echo "::notice::ghcr.io/nimbusxr/workerd:$name is there already"
             echo "there=true" >> "$GITHUB_OUTPUT"
           fi
-      # The run that built the same before: one of this workflow, on main, that ended well, and in which both were put into the cache.
-      # Nobody can put another into it under the same name as long as they are there. The name says which workerd and which change to it
-      # that is, but not how it was built: so what builds it has to be the same file in that run as it is now.
+      # The run that built the same before: one of this workflow, on main, that ended well, and has both. What belongs to a run no other can change
+      # (the cache could be written to by whatever runs on main, and a branch that is tried on the Mac mini does). The name says which workerd and
+      # which change to it that is, but not how it was built: so what builds it has to be the same file in that run as it is now.
       - id: built
         if: (github.event_name == 'push' || inputs.publish) && steps.named.outputs.there != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           NAME: ${{ steps.named.outputs.name }}
         run: |
-          saved() { gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=workerd-$NAME-$1" --jq "[.actions_caches[] | select(.key == \"workerd-$NAME-$1\") | .created_at][0] // empty"; }
-          amd64=$(saved amd64) arm64=$(saved arm64)
-          if [[ -n "$amd64" && -n "$arm64" ]]; then
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/workerd.yml/runs?branch=main&status=success&per_page=100" \
-              | jq -r --arg a "$amd64" --arg b "$arm64" '[.workflow_runs[] | select(.run_started_at < $a and .run_started_at < $b and .updated_at > $a and .updated_at > $b) | "\(.html_url) \(.head_sha)"][0] // empty')
-            read -r run from <<< "$run" || true
+          at="repos/$GITHUB_REPOSITORY"
+          while read -r run from; do
+            has=$(gh api "$at/actions/runs/$run/artifacts?per_page=100" | jq --arg name "workerd-$NAME-" '[.artifacts[] | select((.expired | not) and (.name == $name + "amd64" or .name == $name + "arm64"))] | length')
+            [[ "$has" == 2 ]] || continue
             for file in framework/cli/workerd.mjs framework/relay/workerd/Dockerfile; do
-              [[ -z "$run" || "$(gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$from" --jq .sha)" == "$(git rev-parse "HEAD:$file")" ]] || { echo "::notice::$run built it with another $file"; run=""; }
+              [[ "$(gh api "$at/contents/$file?ref=$from" --jq .sha)" == "$(git rev-parse "HEAD:$file")" ]] || { echo "::notice::Run $run built it with another $file"; continue 2; }
             done
             echo "run=$run" >> "$GITHUB_OUTPUT"
-            [[ -z "$run" ]] || echo "::notice::$run built it already ($NAME)"
-          fi
+            echo "::notice::$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run built it already ($NAME)"
+            break
+          done < <(gh api "$at/actions/workflows/workerd.yml/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
 
   build:
     needs: needed
@@ -120,15 +118,9 @@ jobs:
         name: how much room that took
         run: df -h /; docker system df
       - run: docker run --rm --volume "$PWD/.data/workerd:/built:ro" node:26-trixie /built/workerd --version
-      - if: needs.needed.outputs.publish != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: .data/workerd
-          key: workerd-${{ needs.needed.outputs.name }}-${{ matrix.arch }}
-      - if: needs.needed.outputs.publish == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: workerd-${{ matrix.arch }}
+          name: workerd-${{ needs.needed.outputs.name }}-${{ matrix.arch }}
           path: .data/workerd/workerd
           if-no-files-found: error
           retention-days: 30
@@ -143,35 +135,22 @@ jobs:
     environment: release
     timeout-minutes: 15
     permissions:
+      actions: read # what an earlier run built
       contents: read
       packages: write
       id-token: write
       attestations: write
     env:
       IMAGE: ghcr.io/nimbusxr/workerd:${{ needs.needed.outputs.name }}
-      BUILT: ${{ needs.needed.outputs.built || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+      NAME: ${{ needs.needed.outputs.name }}
+      BUILT: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.needed.outputs.built || github.run_id }}
     steps:
-      - if: needs.needed.outputs.built == ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
+          run-id: ${{ needs.needed.outputs.built || github.run_id }}
+          github-token: ${{ github.token }}
+          pattern: workerd-${{ needs.needed.outputs.name }}-*
           path: built
-      # (Both were kept from the same folder, so each is put aside before the next.)
-      - if: needs.needed.outputs.built != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .data/workerd
-          key: workerd-${{ needs.needed.outputs.name }}-amd64
-          fail-on-cache-miss: true
-      - if: needs.needed.outputs.built != ''
-        run: mkdir built && mv .data/workerd built/workerd-amd64
-      - if: needs.needed.outputs.built != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .data/workerd
-          key: workerd-${{ needs.needed.outputs.name }}-arm64
-          fail-on-cache-miss: true
-      - if: needs.needed.outputs.built != ''
-        run: mv .data/workerd built/workerd-arm64
       - run: file built/*/workerd; sha256sum built/*/workerd; echo "built by $BUILT"
       - id: kept
         env:
@@ -179,9 +158,9 @@ jobs:
         run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           for arch in amd64 arm64; do
-            chmod 755 "built/workerd-$arch/workerd" # an artifact does not keep that it is a program
+            chmod 755 "built/workerd-$NAME-$arch/workerd" # an artifact does not keep that it is a program
             printf 'FROM scratch\nLABEL org.opencontainers.image.source=https://github.com/nimbusxr/appd org.opencontainers.image.licenses=Apache-2.0 us.nimbusxr.appd.built-by=%s\nCOPY workerd /workerd\n' "$BUILT" \
-              | docker buildx build --quiet --load --provenance=false --platform "linux/$arch" --tag "$IMAGE-$arch" --file - "built/workerd-$arch"
+              | docker buildx build --quiet --load --provenance=false --platform "linux/$arch" --tag "$IMAGE-$arch" --file - "built/workerd-$NAME-$arch"
             docker push "$IMAGE-$arch"
           done
           docker buildx imagetools create --tag "$IMAGE" "$IMAGE-amd64" "$IMAGE-arm64"

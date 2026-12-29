@@ -327,23 +327,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - id: named
         run: echo "name=$(node framework/cli/workerd.mjs named)" >> "$GITHUB_OUTPUT"
-      # A dry run may have the one that workerd.yml only tried to build. A release never does.
-      - if: env.DRY_RUN == 'true'
-        id: tried
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .data/workerd
-          key: workerd-${{ steps.named.outputs.name }}-${{ matrix.arch }}
       - id: workerd
         env:
           OURS: ghcr.io/nimbusxr/workerd:${{ steps.named.outputs.name }}
           TOKEN: ${{ github.token }}
-          TRIED: ${{ steps.tried.outputs.cache-hit }}
         run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-          if [[ "$TRIED" == true ]]; then
-            echo there=true >> "$GITHUB_OUTPUT"
-          elif docker pull --quiet "$OURS"; then
+          if docker pull --quiet "$OURS"; then
             node framework/cli/workerd.mjs take "$OURS"
             echo there=true >> "$GITHUB_OUTPUT"
           elif [[ "$DRY_RUN" == true ]]; then

@@ -88,3 +88,11 @@ test("neither the script nor the program nor the formula names another place", (
   const strange = files.flatMap((file) => readFileSync(join(HERE, file), "utf8").split("#[cfg(test)]\nmod tests")[0].split("\n").flatMap((line, i) => [...line.matchAll(/https?:\/\/[^\s"'`)<>]+|nimbusxr\.us/g)].map(([it]) => it).filter((it) => !known.some((one) => one.test(it))).map((it) => `${file}:${i + 1} ${it}`)));
   assert.deepEqual(strange, []);
 });
+
+test("what is published was made out of nothing that is in a cache: a run of other code on main could have put it there", () => {
+  for (const name of ["release", "publish", "workerd"]) {
+    const jobs = readFileSync(join(HERE, `../../.github/workflows/${name}.yml`), "utf8").split("\njobs:")[1];
+    assert.doesNotMatch(jobs, /uses: actions\/cache|uses: \.\/\.github\/actions\/(built|browser)\b|^\s+cache: (?!false\b)/m, name);
+    assert.equal(jobs.match(/uses: jdx\/mise-action/g)?.length, jobs.match(/^\s+cache: false\b/gm)?.length, name);
+  }
+});
