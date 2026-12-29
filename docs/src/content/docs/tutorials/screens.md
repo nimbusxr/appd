@@ -427,13 +427,7 @@ The part that `holds` made leaves the page you have open, and its rule goes with
 
 A phone draws the same blocks, with its own text and its own fields. For an iPhone you need a Mac with Xcode 26.6 or newer, for Android a Mac or a Linux machine with Android Studio. There is also a way [with Flutter](#flutter) or [with React Native](#react-native), one app for both. Take one, several or none: nothing after this part rests on it, and you can go on with [Another look](#another-look).
 
-The whole app is one view, `AppdScreens`. It comes with appd, as `@nimbusxr/appd-react` does, and has the same around the blocks: the name at the top, the way back, and the line that says what became of a button. The only thing the app knows of our library is the address.
-
-What draws in an app is in appd's repository. Clone it beside the library, if it is not there already:
-
-```sh
-git clone https://github.com/nimbusxr/appd ../appd
-```
+The whole app is one view, `AppdScreens`. It has the same around the blocks as `@nimbusxr/appd-react`: the name at the top, the way back, and the line that says what became of a button. The only thing the app knows of our library is the address. An app gets `AppdScreens` from where its tools look for any library, under a version that begins as appd's does: `0.1` goes with appd `0.1`.
 
 ### iPhone
 
@@ -464,12 +458,14 @@ let package = Package(
     name: "Library",
     platforms: [.iOS(.v17)],
     dependencies: [
-        .package(name: "AppdUI", path: "../../appd/starters/swiftui"),
+        .package(url: "https://github.com/nimbusxr/appd-swift", .upToNextMinor(from: "0.1.0")),
     ],
     targets: [
         .executableTarget(
             name: "Library",
-            dependencies: ["AppdUI"],
+            dependencies: [
+                .product(name: "AppdUI", package: "appd-swift"),
+            ],
             path: "Sources"
         ),
     ]
@@ -495,7 +491,7 @@ let package = Package(
 </plist>
 ```
 
-In Xcode all this is a new project with the package `appd/starters/swiftui` added to it. Here we build it with commands:
+In Xcode all this is a new project, with the package `https://github.com/nimbusxr/appd-swift` added to it. Here we build it with commands:
 
 ```sh
 (cd ios && xcodebuild -quiet -scheme Library -destination "generic/platform=iOS Simulator" -derivedDataPath build)
@@ -547,18 +543,17 @@ class Library : ComponentActivity() {
 </manifest>
 ```
 
-Three files are for Gradle, which builds Android apps. The first says where appd is, and `dependencies` names the one library that the app needs:
+Three files are for Gradle, which builds Android apps. The first says where libraries come from, and `dependencies` names the one that the app needs:
 
 ```kotlin title="library/android/settings.gradle.kts"
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-apply(from = "../../appd/starters/compose/appd.settings.gradle.kts")
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 ```
 
 ```kotlin title="library/android/build.gradle.kts"
 plugins {
     id("com.android.application") version "9.5.3"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0" apply false
 }
 
 android {
@@ -568,7 +563,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":appd-compose"))
+    implementation("us.nimbusxr.appd:compose:0.1.+")
 }
 ```
 
@@ -577,11 +572,11 @@ android.useAndroidX=true
 org.gradle.jvmargs=-Xmx2g
 ```
 
-We build this one with a command too. appd's repository says which Gradle and which Java go with it, and [mise](https://mise.jdx.dev) fetches them. `ANDROID_HOME` is where Android Studio keeps the Android SDK, on Linux `~/Android/Sdk`:
+We build this one with a command too. [mise](https://mise.jdx.dev) fetches Gradle and the Java that it runs on. `ANDROID_HOME` is where Android Studio keeps the Android SDK, on Linux `~/Android/Sdk`:
 
 ```sh
 export ANDROID_HOME="$HOME/Library/Android/sdk"
-mise -C ../appd exec gradle java -- gradle -q -p ../library/android :assembleDebug
+mise exec gradle@9.9 java@temurin-21 -- gradle -q -p android assembleDebug
 ```
 
 Start an emulator in Android Studio, from its Device Manager. In there, `127.0.0.1` is the emulator itself. The first line makes it this machine, for this one port:
@@ -602,14 +597,13 @@ Flutter makes a project for each phone. `--empty` leaves out its sample, and `--
 flutter create --empty --no-pub --platforms ios,android --org org.example --project-name library_app flutter
 ```
 
-That is one package, and it comes with appd:
+That is one package:
 
 ```diff lang="yaml" title="library/flutter/pubspec.yaml" flutter
  dependencies:
    flutter:
      sdk: flutter
-+  appd_ui:
-+    path: ../../appd/starters/flutter
++  appd_ui: ^0.1.0
 ```
 
 And this is the app:
@@ -681,7 +675,13 @@ xcrun simctl launch booted org.example.libraryApp
 
 ### React Native
 
-This, too, is one app for both phones. React Native needs a project for each of them, with some twenty files that are much the same in every app. One for our library is in the repository you cloned, in `examples/library/react-native`, so there is nothing to write. This is what it does:
+This, too, is one app for both phones. React Native needs a project for each of them, with some twenty files that are much the same in every app. One for our library is in appd's repository, so there is nothing to write. Clone it beside the library, if it is not there already:
+
+```sh react-native
+git clone https://github.com/nimbusxr/appd ../appd
+```
+
+The app is in `examples/library/react-native`, and this is what it does:
 
 ```js title="appd/examples/library/react-native/index.js" react-native
 import { CameraScanner } from "@nimbusxr/appd-react-native-camera";
@@ -721,7 +721,14 @@ xcrun simctl install booted ../appd/examples/library/react-native/ios/build/app/
 xcrun simctl launch booted dev.appd.library
 ```
 
-**If you have an app in React Native already**, it needs the packages that begin with `@nimbusxr/appd-` in that folder's `package.json`, and those of others that are named beside them. Its `metro.config.js` says where appd's packages are, since they lie outside your app. Then `AppdScreens` is one view among yours. This was done with React Native 0.89.
+**If you have an app in React Native already**, this adds what the view needs. All of it is named, because React Native builds in only what your own `package.json` names:
+
+```sh unrun
+npm install @nimbusxr/appd-react-native-ui @nimbusxr/appd-react-native react-native-svg react-native-gesture-handler \
+  react-native-screens react-native-safe-area-context @react-native-menu/menu @react-native-community/datetimepicker
+```
+
+Then `AppdScreens` is one view among yours. For a camera, a map, a view in three dimensions or going on without a connection, add `@nimbusxr/appd-react-native-camera`, `-map`, `-scene` or `-node`. This was done with React Native 0.89.
 
 [Some things](/explanations/limits/#screens) an app in React Native cannot do yet, the same as in Flutter.
 
