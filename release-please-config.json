@@ -4,6 +4,7 @@
   "bump-patch-for-minor-pre-major": true,
   "include-v-in-tag": true,
   "prerelease": true,
+  "bootstrap-sha": "f46ffd77f3c88c8c1092c15a6d3cde8d2585afc1",
   "packages": {
     ".": {
       "release-type": "simple",
@@ -11,6 +12,20 @@
       "initial-version": "0.1.0",
       "include-component-in-tag": false,
       "exclude-paths": ["sdk", "starters", "examples", "acceptance", "docs", ".github"],
+      "changelog-path": "CHANGELOG.md"
+    },
+    "sdk": {
+      "release-type": "simple",
+      "package-name": "appd-sdk",
+      "component": "sdk",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md"
+    },
+    "starters": {
+      "release-type": "simple",
+      "package-name": "appd-starters",
+      "component": "starters",
+      "include-component-in-tag": true,
       "changelog-path": "CHANGELOG.md"
     }
   },

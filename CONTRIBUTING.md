@@ -67,7 +67,6 @@ none to match. When appd moves to another minor, the same release PR releases al
 the parts whose files it changes, and the SDKs too where it changes the edge host or what that is built from (`built-from` in
 `release-please-config.json`), as apps on phones carry it. `.github/release-please` holds the plugin that gives release-please these
 versions, with its tests.
-For now that file names appd alone: the SDKs and the starters join it once there are accounts to publish them with, and are released for the first time then.
 
 **A release of appd** is built, tried and published by `release.yml`: a download for each system, `install.sh`, checksums and an
 attestation on the release, a formula in `nimbusxr/homebrew-tap`, and `ghcr.io/nimbusxr/appd`. Every release begins as a
@@ -75,7 +74,7 @@ pre-release. appd's own stops being one when it was installed from GitHub as any
 stay one.
 
 **A release of the SDKs or the starters** is published by `publish.yml`, which the tag starts (`sdk-v…`, `starters-v…`): to npm, Maven Central,
-pub.dev and `nimbusxr/appd-swift` (a repository that is still to be made), and for Go with a tag of its own. It tries all of it before, as a stranger would, and
+pub.dev and `nimbusxr/appd-swift` (which only a release writes to), and for Go with a tag of its own. It tries all of it before, as a stranger would, and
 the starters wait for the SDKs they lean on. Each change to them is packed and tried in the same way and not published.
 [What is published](sdk/publish/README.md) has the names. The environment `release` holds what Maven Central asks for, as it knows no pass from
 GitHub: `MAVEN_CENTRAL_TOKEN` (`name:password` of a token of central.sonatype.com), `MAVEN_SIGNING_KEY` and `MAVEN_SIGNING_KEY_PASSWORD`. npm

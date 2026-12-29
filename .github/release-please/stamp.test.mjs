@@ -117,8 +117,6 @@ test("release-please takes the components from the versions it counted to appd's
 async function propose(history) {
   register(() => new Date("2026-11-21T10:00:00Z"));
   const config = JSON.parse(readFileSync(new URL("../../release-please-config.json", import.meta.url), "utf8"));
-  // (That file names the SDKs and the starters once there are accounts to publish them with.)
-  for (const component of ["sdk", "starters"]) config.packages[component] ??= { "release-type": "simple", "package-name": `appd-${component}`, component, "include-component-in-tag": true, "changelog-path": "CHANGELOG.md" };
   const commits = history.map((it, i) => (Array.isArray(it) ? { sha: `sha${i}`, message: "chore: release main", files: [".release-please-manifest.json", "CHANGELOG.md", "sdk/CHANGELOG.md", "starters/CHANGELOG.md"], tags: it } : { sha: `sha${i}`, ...it }));
   const releases = commits.flatMap(({ sha, tags = [] }) => tags.map((tagName) => ({ tagName, sha, name: tagName, notes: "", url: "" }))), manifest = {};
   for (const { tagName } of releases) { const { component, version } = TagName.parse(tagName); manifest[component ?? "."] ??= version.toString(); }
