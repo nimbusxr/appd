@@ -30,4 +30,4 @@ serde-saphyr = { version = "3.2", default-features = false, features = ["deseria
 notify = { version = "9.0", default-features = false, features = ["macos_fsevent"] }
 
 [dev-dependencies]
-wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "gc", "gc-drc"] }
+wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "gc", "gc-copying"] }

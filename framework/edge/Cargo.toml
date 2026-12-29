@@ -27,8 +27,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # What follows is for a machine with a system. In a browser and in workerd their own WebAssembly, network
 # and randomness take their place (src/inside), and it is built without them.
 # Components are WebAssembly. Compiled where the program runs; on a phone, which may not make
-# machine code, the same compiler makes code for wasmtime's interpreter (Pulley).
-wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "parallel-compilation", "pulley", "gc", "gc-drc"], optional = true }
+# machine code, the same compiler makes code for wasmtime's interpreter (Pulley). (Of its ways to look after the heap of
+# languages like Kotlin `gc-copying` is its default. With `gc-drc` they take twice as long to compile: ADR 55.)
+wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "parallel-compilation", "pulley", "gc", "gc-copying"], optional = true }
 # The threads wasmtime compiles with, and which of them come last.
 rayon = { version = "1", optional = true }
 libc = { version = "0.2", optional = true }

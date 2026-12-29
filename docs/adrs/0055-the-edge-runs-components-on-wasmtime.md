@@ -105,5 +105,26 @@ whoever wants the very first page sooner begins there.
 would help in one case: an update of the app brings another wasmtime, so that nothing that was compiled counts any more, and the device has no connection just then (with one, the origin
 answers until all is compiled). Then somebody waits those seconds for a page they have seen before. That is seldom, and one more place where what somebody saw lies on a device.
 
+**The heap of a language with a garbage collector** wasmtime can look after in two ways. The older one counts who refers to what, with code at
+each place where a reference is read or written. The newer one copies what is still in use when the heap is full, needs no such code, and is
+wasmtime's default. We had begun with the older, as there was no other then. With it `deals-ui` became 5.9 MB of code for a phone and took one
+processor 6.9 seconds to compile, where a component in Rust that is nearly as large (394 KB) took 0.9. With the newer one it is 3.1 MB and
+3.2 seconds.
+
+A heap that begins with nothing grows step by step in each request, and is cleared up at each step. So it begins with 1 MB, of which the system gives
+what is used. One request to a component in Kotlin, the average of 37 different ones, in milliseconds on a Mac:
+
+| | compiled | interpreted |
+|---|---|---|
+| counting, from nothing (as it was) | 0.95 | 13.1 |
+| counting, from 1 MB | 0.40 | 12.1 |
+| copying, from nothing | 1.79 | 11.0 |
+| copying, from 1 MB (as it is) | 0.40 | 9.4 |
+
+What it costs: half of the heap is kept free to copy to, so on a device such a component holds at most half of its 64 MB at one time. What refers
+to each other in a circle is cleared up now, where it stayed until the request was over.
+
+Building the compiler itself for speed and not for size made it an eighth faster, and a program 0.8 MB larger. We left that.
+
 A call is stopped after 30 seconds, whatever it waits for, and an instance has at most 64 MB. The nodes that
 stand in for phones in the scenarios interpret, as a phone does.

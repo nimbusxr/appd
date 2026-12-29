@@ -38,4 +38,4 @@ wasmparser = { version = "0.264", default-features = false, features = ["std", "
 [dev-dependencies]
 proptest = "1"
 wat = "1"
-wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "gc", "gc-drc"] }
+wasmtime = { version = "51", default-features = false, features = ["std", "runtime", "cranelift", "gc", "gc-copying"] }

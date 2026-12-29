@@ -26,6 +26,10 @@ const TICK: Duration = Duration::from_millis(50);
 /// How much of the thread's stack one instance may use. Components call each other up to
 /// `runtime::DEPTH` deep, on one thread (`http::STACK`).
 const STACK: usize = 512 * 1024;
+/// How large the heap is to begin with that the engine keeps for a component in a language with a garbage collector. From nothing it would grow
+/// step by step in each request and be cleared up at each step, and a request took four times as long. The system gives what is used of it,
+/// and no more. (A composition can give a component as little as this.)
+const HEAP: u64 = 1024 * 1024;
 /// How many compiled components are kept.
 const KEPT: usize = 256;
 
@@ -82,7 +86,7 @@ fn machine(enrolled: bool) -> Result<&'static Machine, String> {
 
 fn start(interpret: bool) -> Result<Machine, Error> {
     let mut config = Config::new();
-    config.wasm_gc(true).wasm_function_references(true).wasm_exceptions(true).epoch_interruption(true).max_wasm_stack(STACK);
+    config.wasm_gc(true).wasm_function_references(true).wasm_exceptions(true).epoch_interruption(true).max_wasm_stack(STACK).gc_heap_initial_size(HEAP);
     if interpret {
         config.target(if cfg!(target_pointer_width = "64") { "pulley64" } else { "pulley32" })?;
         // Nor may an app set aside gigabytes of addresses for each memory, or rely on being
