@@ -77,8 +77,8 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 47 | [An entity's operations do not wait for each other's saves](0047-an-entitys-operations-do-not-wait-for-each-others-disk.md) | accepted |
 | 48 | [What a request counted is stored with the count, and a store's count ends the origin's](0048-what-a-request-counted-is-stored-with-the-count.md) | accepted |
 | 49 | [Not having heard is not a no](0049-not-having-heard-is-not-a-no.md) | accepted |
-| 50 | [A store waits four seconds for the origin, and goes on deciding until the origin knows everything it did](0050-a-store-waits-four-seconds-and-a-change-is-made-by-one-at-a-time.md) | accepted |
-| 51 | [What waited at a node is sent side by side, each after what it has to do with](0051-what-waited-is-sent-side-by-side.md) | accepted |
+| 50 | [A store waits four seconds for the origin, and goes on deciding until the origin knows everything it did](0050-a-store-waits-four-seconds-and-a-change-is-made-by-one-at-a-time.md) | accepted; whether the origin can be told is another question since 151 |
+| 51 | [What waited at a node is sent side by side, each after what it has to do with](0051-what-waited-is-sent-side-by-side.md) | accepted; several in one request since 151 |
 | 52 | [A store's machine asks for copies of what may have changed, not of all it holds](0052-a-store-asks-for-what-may-have-changed.md) | accepted |
 | 53 | [What is done outside is asked under a name that follows from the request, and each component says how to undo what it did](0053-what-is-done-outside-has-a-name-and-an-undoing.md) | accepted |
 | 54 | [A component may be written in any language: what its libraries expect of a system is joined to it](0054-a-component-in-any-language-finds-a-system-that-is-ours.md) | accepted |
@@ -176,3 +176,4 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 146 | [What people build with is named after nimbusxr, and comes from where its tools look](0146-what-people-build-with-is-named-after-nimbusxr-and-comes-from-where-its-tools-look.md) | accepted |
 | 147 | [What is asked together is made of questions an older appd knows](0147-what-is-asked-together-is-made-of-questions-an-older-appd-knows.md) | accepted |
 | 148 | [A component that was given more steps lets others go first while it computes](0148-a-component-that-was-given-more-lets-others-go-first.md) | accepted, supersedes a part of 89 |
+| 151 | [A node tells the origin many changes in one request, and an origin that is slow is told as well](0151-a-node-tells-many-changes-at-once-and-a-slow-origin-too.md) | accepted, changes 50 and 51 |

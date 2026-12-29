@@ -25,28 +25,35 @@ const embedded = (name) => {
     episode: { key: entry, entry, scope: "main", name, family: entry, arm: entry, seq: 1, state: "active", artifact, config: null, view: {}, provides: {}, entities: {}, embed: true } };
 };
 /** An origin with one application, in which these are installed: what a node asks it, and how long it waits for each. */
-function origin(names = [], scopes = ["main"]) {
+/** `route`: one of a component that only the origin has. */
+function origin(names = [], scopes = ["main"], route = null) {
   const installed = names.map(embedded), episodes = Object.fromEntries(installed.map(({ episode }) => [episode.key, episode]));
+  if (route) episodes[route.episode] = { ...embedded(route.episode.split("/")[1]).episode, embed: false };
   const { publicKey, privateKey } = generateKeyPairSync("ed25519"), key = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
-  const payload = JSON.stringify({ app: "library", scopes, generation: 1, snapshot: { episodes, routes: {}, tables: {}, splits: {} }, held: {}, artifacts: installed.map(({ artifact }) => artifact), nodes: [], listed: "" });
+  const payload = JSON.stringify({ app: "library", scopes, generation: 1, snapshot: { episodes, routes: route ? { main: [route] } : {}, tables: {}, splits: {} }, held: {}, artifacts: installed.map(({ artifact }) => artifact), nodes: [], listed: "" });
   const signature = sign(null, Buffer.from(`appd-bundle\n${sha(payload)}`), privateKey).toString("base64");
-  const it = { asked: [], held: null, lets: null };
-  const says = { bundle: (asked) => asked.have === 1 ? { current: true } : { payload, key, signature }, replica: () => ({ generation: 1, entities: [] }) };
+  // `takes`: so many milliseconds for each answer, and those that somebody waits for as long come when the test says so (`due`).
+  const it = { asked: [], held: null, lets: null, takes: 0, due: [] };
+  const says = { told: ({ told }) => ({ became: told.map(() => ({ status: 201, answer: "{}", is: "applied", counted: null, again: false })) }), bundle: (asked) => asked.have === 1 ? { current: true } : { payload, key, signature }, replica: () => ({ generation: 1, entities: [] }) };
   it.fetch = async ({ url }, body, whole, silent) => {
     const what = new URL(url).pathname.split("/").at(-1);
     it.asked.push({ what, whole, silent });
     if (it.held === what) { it.held = null; return new Promise((on) => { it.lets = on; }); }
     // (What somebody presses is answered at once: how many turns the rest takes meanwhile is not what is asked here.)
     if (what !== "holds") await idle();
+    if (it.takes >= silent) { later(silent); return { lost: `nothing came for ${silent / 1000} s`, sent: true }; }
+    if (it.takes) { await new Promise((on) => it.due.push(on)); later(it.takes); }
+    if (what === "_health") return { status: 200, headers: [["x-appd", "1"]], body: encode({ ok: true }) };
+    if (what === "loans") return { status: 201, headers: [["x-appd", "1"], ["x-appd-replay", "applied"]], body: encode({}) };
     const answer = says[what]?.(JSON.parse(new TextDecoder().decode(body) || "{}"));
     return { status: answer ? 200 : 404, headers: [["x-appd", "1"], ["content-type", "application/json"]], body: encode(answer ?? {}) };
   };
   return it;
 }
-async function opened(at) {
+async function opened(at, server = true) {
   const said = [], cannot = () => { throw new Error("nothing runs here"); };
-  const node = await start(module, { name: "desk", server: true, app: "library", origin: "https://library.example", scopes: ["main"] }, none,
-    { apart: true, compile: cannot, forget: cannot, run: cannot, fetch: at.fetch, log: (line) => said.push(line) }, (why) => said.push(`ended: ${why}`));
+  const node = await start(module, { name: "desk", server, app: "library", origin: "https://library.example", ...(server && { scopes: ["main"] }) }, none,
+    { apart: server, compile: cannot, forget: cannot, run: cannot, fetch: at.fetch, log: (line) => said.push(line) }, (why) => said.push(`ended: ${why}`));
   const status = async () => JSON.parse(new TextDecoder().decode((await node.control("GET", null, none)).body));
   return { node, said, status };
 }
@@ -97,6 +104,54 @@ test("an answer that is late is named, and one that never comes keeps the node f
     await node.control("POST", "sync", none);
     assert.deepEqual([(await status()).link, (await status()).problem], ["up", null]);
   }
+});
+
+test("what was kept here is told to the origin in one request, and by itself where there is only one", async () => {
+  const route = { method: "POST", path: "/loans", episode: "main/loans", entrypoint: "Lend", phase: "service", open: true, offline: "queue" };
+  const at = origin([], null, route), { node, said, status } = await opened(at, false), links = (up) => node.control("POST", "link", encode({ up }));
+  const lend = async (n) => (await node.handle({ method: "POST", path: "/library/main/loans", query: "", headers: [["idempotency-key", `loan-${n}`], ["content-type", "application/json"]] }, encode({ n })));
+  await node.tick();
+  for (const [many, asked] of [[3, ["told"]], [1, ["loans"]]]) {
+    await links(false);
+    for (let n = 0; n < many; n++) { const it = await lend(`${many}-${n}`); assert.equal(it.status, 202, new TextDecoder().decode(it.body)); }
+    at.asked.length = 0;
+    await links(true);
+    await node.control("POST", "sync", none);
+    const { outbox, problem } = await status();
+    assert.deepEqual([at.asked.map(({ what }) => what).filter((what) => ["told", "loans"].includes(what)), outbox.pending, problem, said], [asked, 0, null, []]);
+  }
+});
+
+test("an origin that is slower than anybody waits is caught up with beside everything else, and whoever asks is answered here meanwhile", async () => {
+  const at = origin(), { node, said, status } = await opened(at), link = async () => { const { link, problem } = await status(); return [link, problem]; };
+  await node.tick();
+  at.takes = Infinity;
+  const began = Date.now();
+  await node.control("POST", "sync", none);
+  assert.equal((await link())[0], "down");
+  // (It is left alone for as long as it took to fail.)
+  await new Promise((on) => setTimeout(on, Date.now() - began + 5));
+  // It is there again, and each of its answers takes three seconds.
+  at.takes = 3_000; at.asked.length = 0;
+  let over = false;
+  const beside = node.tells().finally(() => { over = true; }), rounds = [];
+  while (!over) {
+    await idle();
+    await node.tick();
+    rounds.push((await node.handle({ method: "GET", path: "/library/main/loans", query: "", headers: [] }, none)).status, (await link())[0]);
+    at.due.shift()?.();
+  }
+  await beside;
+  // (It had waited in vain for as long as it does otherwise, and waits longer now.)
+  const asked = at.asked.filter(({ whole }) => whole !== 2_000).map(({ what, silent }) => [what, silent]);
+  assert.deepEqual(asked, [["_health", 4_000], ["bundle", 30_000], ["enrolment", 30_000], ["replica", 30_000]]);
+  // (Nothing that is installed here could answer: it says so, and does not wait for the origin.)
+  assert.deepEqual([[...new Set(rounds)], await link(), said.filter((line) => line.startsWith("ended"))], [[503, "down"], ["down", null], []]);
+  // And as soon as it is quick again it is asked again.
+  at.takes = 0;
+  await new Promise((on) => setTimeout(on, 1_050));
+  await node.tick();
+  assert.deepEqual(await link(), ["up", null]);
 });
 
 test("whoever asks a server whose node says nothing is told to ask again, and where there is no store the node is waited for", async () => {

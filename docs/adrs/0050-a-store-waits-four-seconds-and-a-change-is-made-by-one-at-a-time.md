@@ -1,6 +1,6 @@
 # ADR 50: A store waits four seconds for the origin, and goes on deciding until the origin knows everything it did
 
-Status: accepted
+Status: accepted; whether the origin can be told is another question since ADR 151
 
 **In the context of** POS terminals that talk to their store's machine, and it to an origin that can go
 silent in the middle of a sale,

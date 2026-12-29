@@ -11,6 +11,7 @@
 //! asked goes by what is left of that, however many they ask in turn.
 use crate::node::Node;
 use crate::os::{self, Instant};
+use appd_core::told::TOLD;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -38,10 +39,16 @@ pub(crate) struct Within {
     since: Option<Instant>,
     /// How long it may take whoever is asked, where they pass it on.
     theirs: Option<[Duration; 2]>,
+    /// Nobody waits here: it is this node that asks (told.rs).
+    pub(crate) by_itself: bool,
+    /// How long it may take until there is a connection, where that is longer than usual. (Inside a JavaScript program nobody says when
+    /// there is one: it is in all the rest.)
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) connects: Option<Duration>,
 }
 impl From<Duration> for Within {
     fn from(whole: Duration) -> Within {
-        Within { whole, silent: whole, since: None, theirs: None }
+        Within { whole, silent: whole, since: None, theirs: None, by_itself: false, connects: None }
     }
 }
 impl Within {
@@ -57,6 +64,12 @@ impl Within {
         let whole = if self.since.is_some() { self.left().whole } else { self.whole + more };
         let theirs = whole.saturating_sub(more);
         Within { whole, silent: whole, theirs: Some([theirs, self.silent.min(theirs)]), ..self }
+    }
+    /// Nobody waits for it but the node itself, for so long at least. `slowly`: and for the connection as well, which takes no
+    /// longer than a moment otherwise, or a line that is dead would keep it from everything else.
+    pub(crate) fn by_itself(self, least: Duration, slowly: bool) -> Within {
+        let silent = self.silent.max(least);
+        Within { whole: self.whole.max(least), silent, by_itself: true, connects: slowly.then_some(silent), ..self }
     }
     /// What is left of it now.
     pub(crate) fn left(self) -> Within {
@@ -96,8 +109,9 @@ impl Drop for Awaits<'_> {
 
 /// What a node asks for by itself, in words. What somebody here asks for has limits of its own, and they are told.
 fn about(path: &str, headers: &[(String, String)]) -> Option<String> {
+    const DONE: &str = "what was done here";
     if headers.iter().any(|(name, _)| name == "x-appd-replay") {
-        return Some("what was done here".into());
+        return Some(DONE.into());
     }
     let what = path.split_once("/_edge/")?.1.split(['/', '?']).next()?;
     let known = match what {
@@ -109,6 +123,7 @@ fn about(path: &str, headers: &[(String, String)]) -> Option<String> {
         "became" => "what became of what was done here",
         "relay" => "what is carried for other nodes",
         "times" => "how long answers took here",
+        TOLD => DONE,
         other => other,
     };
     Some(known.into())

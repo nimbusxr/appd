@@ -72,7 +72,7 @@ impl Wire {
             request = request.header(name.as_str(), value.as_str());
         }
         let request = request.body(body.to_vec()).map_err(|e| here(e.to_string()))?;
-        let mut response = self.agent.run(self.agent.configure_request(request).timeout_global(Some(within.whole)).timeout_per_read(Some(within.silent)).build()).map_err(|e| { let sent = !nobody(&e); Lost::new(why(e), sent) })?;
+        let mut response = self.agent.run(self.agent.configure_request(request).timeout_global(Some(within.whole)).timeout_per_read(Some(within.silent)).timeout_connect(Some(within.connects.unwrap_or(CONNECTS))).build()).map_err(|e| { let sent = !nobody(&e); Lost::new(why(e), sent) })?;
         let headers = response.headers().iter().map(|(n, v)| (n.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
         let body = response.body_mut().with_config().limit(256 * 1024 * 1024).read_to_vec().map_err(|e| Lost::new(why(e), true))?;
         Ok(Answered { status: response.status().as_u16(), headers, body })

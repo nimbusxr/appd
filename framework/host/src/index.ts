@@ -104,7 +104,7 @@ async function answered(sent: Request, env: Env, ctx: ExecutionContext): Promise
     if (parts.length === 3 && !parts[0].startsWith("_") && parts[1] === "_oauth") return await oauth(request, env, ctx, url, parts[0], parts[2], front);
     if (parts.length >= 2 && !parts[0].startsWith("_") && parts[1] === "_steer") return await steering(request, env, url, parts[0], parts.slice(2));
     if (parts.length >= 2 && !parts[0].startsWith("_") && parts[1] === "_edge") {
-      return await edge(request, env, ctx, url, parts[0], parts.slice(2), { serve, business, subjectOf, signedIn, tokenOf, send });
+      return await edge(request, env, ctx, url, parts[0], parts.slice(2), { serve, business, subjectOf, signedIn, tokenOf, send, failed });
     }
     // Several changes at once (together.ts), each as if it had come to its own address.
     if (parts.length === 2 && !parts[0].startsWith("_") && parts[1] === TOGETHER && request.method === "POST") {

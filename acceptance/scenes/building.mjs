@@ -144,7 +144,7 @@ if (["late", "died", "silent"].includes(what)) {
     if (it) a.on("close", () => { way.over = true; });
     if (it || way.silent) return way.unanswered.push(a);
     const r = await fetch(DEFAULT_URL + q.url, { method: q.method, headers, body: body.length ? body : undefined }), said = Buffer.from(await r.arrayBuffer());
-    if (what === "late" && headers["x-appd-replay"]) { way.told = true; await held; }
+    if (what === "late" && (headers["x-appd-replay"] || q.url.endsWith("/_edge/told"))) { way.told = true; await held; }
     a.writeHead(r.status, Object.fromEntries([...r.headers].filter(([name]) => !["content-length", "content-encoding", "transfer-encoding", "connection"].includes(name)))).end(said);
   }); });
   await new Promise((on) => way.server.listen(0, "127.0.0.1", on));

@@ -72,8 +72,11 @@ function tick(): Promise<void> {
     do { again = false; const it = await node(); await it.tick(); await it.keep(); await tell(it); } while (again);
   })().catch((e) => console.warn("[appd]", e)).finally(() => { ticking = null; }));
 }
+/** What goes on beside that: an origin that is slow to answer is waited for in here. */
+let telling: Promise<void> | null = null;
+const tells = (): Promise<void> => (telling ??= (async () => { const it = await node(); await it.tells(); await it.keep(); await tell(it); })().catch((e) => console.warn("[appd]", e)).finally(() => { telling = null; }));
 self.addEventListener("message", (e) => {
-  if (e.data?.appd === "tick") e.waitUntil(tick());
+  if (e.data?.appd === "tick") e.waitUntil(Promise.all([tick(), tells()]));
   // A page of this scope that has no worker yet.
   else if (e.data?.appd === "here") e.waitUntil(self.clients.claim());
 });

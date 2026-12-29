@@ -166,6 +166,11 @@ impl Node {
         !self.reaches() && self.leans().is_some_and(|one| one.alone.load(Ordering::SeqCst))
     }
 
+    /// Whether anybody else is asked before the origin just now, or knows more than it (`ask`).
+    pub(crate) fn asks_others(&self) -> bool {
+        !self.first.read().unwrap().is_empty() && (self.leaning() || self.nobody(NoneSaid::default(), true).owes)
+    }
+
     /// Ask the nodes that are asked first, one after the other. `Err`: none of them could say.
     pub(crate) fn ask_first(&self, method: &str, path: &str, headers: &[(String, String)], body: &[u8], within: Within) -> Result<Answered, NoneSaid> {
         let mut none = NoneSaid::default();

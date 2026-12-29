@@ -18,10 +18,12 @@
 //   POST /{app}/_edge/enrolment        this host's word that a node is one the operator enrolled
 //   POST /{app}/_edge/lease            numbers for an enrolled node to hand out while it is cut off
 //   POST /{app}/_edge/times            how long the answers took an enrolled node gave by itself
+//   POST /{app}/_edge/told             what was decided at a node without this host, several changes in one list (told.ts)
 //   POST /{app}/_edge/relay            requests another node made, carried here sealed by whoever could reach this host
 //
 // All but the last are answered to a node that signed what it asks, and to no one
-// else; and one the operator removed is given this host's word that it was, and nothing more.
+// else; and one the operator removed is given this host's word that it was, and nothing more. (What was
+// done there it may still hand in: it is kept for a person to look at, as it is where it comes by itself.)
 //
 // A node never activates anything. Activation is structural only, so what it produced is data:
 // the published snapshot already holds every registration, route and view. A node takes that,
@@ -50,6 +52,7 @@ import { several } from "./several.ts";
 import type { Contacts } from "./ledger.ts";
 import { deviceIn, deviceOf, fleetOf, holdsOf, onDevice } from "./conditions.ts";
 import { isAssistantToken } from "./tools.ts";
+import { told } from "./told.ts";
 import type { Device } from "./conditions.ts";
 
 /** How long a person may go on working at a node that cannot reach this host, once it has
@@ -66,6 +69,8 @@ interface Deps {
   signedIn(request: Request, env: Env, ctx: ExecutionContext, app: string, scope: string): Promise<Asking>;
   tokenOf(request: Request): string;
   send(answer: Answer): Response;
+  /** What whoever asked is told where it did not come to an answer. */
+  failed(e: unknown): Response;
 }
 
 
@@ -79,6 +84,8 @@ async function sideBySide<T, R>(all: T[], some: number, each: (one: T, i: number
   return out;
 }
 
+const scopeOf = (at: URL): string => decodeURIComponent(at.pathname.split("/").filter(Boolean)[1]);
+
 /** What a node asked: which node it is, what the operator enrolled it as, if they did (somebody's
  *  own is not enrolled), and what it sent. */
 interface Heard { key: string; enrolled: Node | null; device: Device; body: any }
@@ -86,17 +93,21 @@ interface Heard { key: string; enrolled: Node | null; device: Device; body: any 
 /** Read what a node asks. One that did not sign it is told nothing; one the operator removed is
  *  told that, by this host's own word: a node lets go of what it holds for no other reason. */
 async function heard(request: Request, env: Env, app: string, url: URL): Promise<Heard | Response> {
+  const from = await signedBy(request, env, app, url);
+  if (from instanceof Response) return from;
+  const { key, enrolled, gone, text } = from;
+  if (gone) return json({ error: { code: "REMOVED", message: "this node was removed from the application by its operator" }, gone }, 403);
+  let said: any = {};
+  try { said = JSON.parse(text || "{}") ?? {}; } catch { /* it sent nothing this reads */ }
+  return { key, enrolled, device: deviceOf(key, enrolled), body: said };
+}
+/** Which node signed this, and what it sent. `gone`: this host's word that the operator removed it. */
+async function signedBy(request: Request, env: Env, app: string, url: URL) {
   const key = request.headers.get("x-appd-node") ?? "", body = await request.text();
   const asked = { key, time: Number(request.headers.get("x-appd-time") ?? 0), method: request.method, path: url.pathname + url.search, body, signature: request.headers.get("x-appd-signature") ?? "" };
   if (!ask({ op: "nodeSigned", asked, now: Date.now() })) return json({ error: { code: "UNSIGNED", message: "a node signs what it asks: this is not signed by the key it names, or was a while ago" } }, 401);
-  const { nodes, gone } = await fleetOf(env, app), enrolled = nodes.get(key) ?? null;
-  if (gone.has(key)) {
-    const word = ask({ op: "gone", app, node: key, now: Date.now() });
-    return json({ error: { code: "REMOVED", message: "this node was removed from the application by its operator" }, gone: { payload: word.payload, ...(await registry(env).signed(word.message)) } }, 403);
-  }
-  let said: any = {};
-  try { said = JSON.parse(body || "{}") ?? {}; } catch { /* it sent nothing this reads */ }
-  return { key, enrolled, device: deviceOf(key, enrolled), body: said };
+  const { nodes, gone } = await fleetOf(env, app), word = gone.has(key) ? ask({ op: "gone", app, node: key, now: Date.now() }) : null;
+  return { key, enrolled: nodes.get(key) ?? null, text: body, gone: word && { payload: word.payload, ...(await registry(env).signed(word.message)) } };
 }
 
 /** Who a session is, for a node that will have to know without asking: this host's signed word,
@@ -210,6 +221,12 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
   // Requests a node made while it could reach another node and not this host: see below. They
   // are carried by whoever could, and each is signed by the node that made it.
   if (p[0] === "relay" && method === "POST") return relay(request, env, ctx, url, app, deps);
+  if (p[0] === "told" && p.length === 1 && method === "POST") {
+    const from = await signedBy(request, env, app, url);
+    if (from instanceof Response) return from;
+    const outcomes = await told(from.text, url, app, { send: deps.send, does: (one, at) => deps.business(one, env, ctx, at, app, scopeOf(at), within(at)).catch(deps.failed) });
+    return outcomes instanceof Response ? outcomes : json({ became: outcomes, ...(from.gone && { gone: from.gone }) });
+  }
 
   if (method !== "POST" || !["bundle", "grant", "enrolment", "replica", "lease", "times"].includes(p[0])) return json({ error: { code: "NOT_FOUND", message: `no node operation ${method} ${url.pathname}` } }, 404);
   const node = await heard(request, env, app, url);

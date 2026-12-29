@@ -35,6 +35,7 @@ use crate::times::{self, Handed, Measured, Piece, Row, Spread, Times};
 use crate::replay::{self, Closed, Held, Opened, Replayed};
 use crate::sign;
 use crate::together::{self, TogetherCame, TogetherRead};
+use crate::told::{self, Became, ToldRead};
 use crate::assistants::{self, Assistant, Came, LetIn, Pass, Stays};
 use crate::tools::{self, Admitted, Authorizing, Client, Grant, Pending, Tool, Waiting};
 use crate::wellknown::{self, KnownFile, WellKnown};
@@ -61,6 +62,10 @@ pub enum Request {
     /// Several changes in one request (together.rs): which they are, and what comes of one of them.
     Together { body: String },
     TogetherCame { status: u16, headers: BTreeMap<String, String>, answer: String, took: u64 },
+    /// What a node tells this application's origin of what it decided without it (told.rs): which changes these are.
+    Told { app: String, body: String },
+    /// One of them was answered like this. `is`: what became of it, in a word.
+    ToldCame { status: u16, is: Option<String>, headers: BTreeMap<String, String>, answer: String },
 
     // ---- who is asking
     Token { authorization: Option<String> },
@@ -320,6 +325,8 @@ pub struct Results {
     is_host: bool,
     together: TogetherRead,
     together_came: TogetherCame,
+    told: ToldRead,
+    told_came: Became,
     token: String,
     identity: Option<Identity>,
     asking: Asking,
@@ -597,6 +604,8 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::Means { method } => answer(|r| &r.means, method::means(&method)),
         Request::Together { body } => answer(|r| &r.together, together::read(&body)),
         Request::TogetherCame { status, headers, answer: said, took } => answer(|r| &r.together_came, together::came(status, &headers, &said, took)),
+        Request::Told { app, body } => answer(|r| &r.told, told::read(&app, &body)),
+        Request::ToldCame { status, is, headers, answer: said } => answer(|r| &r.told_came, told::came(status, is, &headers, said)),
 
         Request::IsHost { said } => answer(|r| &r.is_host, data::is_host(&said)),
         Request::Browsers => answer(|r| &r.browsers, browsers::SHOWN.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect()),

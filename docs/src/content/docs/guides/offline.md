@@ -196,6 +196,8 @@ A person's own phone sends what is waiting before it asks for anything else, so 
 
 Not everything that answers is the origin. It may be the page where you sign in to a hotel's network, a proxy, or a page that says when everything is back, and such a page often says that all is well. A device goes only by what appd itself answers. What was done waits on it for as long as something else stands there, and the device goes on by itself meanwhile. Its status (`/_edge/nodes/default`) says so: `instead` is the HTTP status that came from something else.
 
+An origin that is there but slow gets everything too. Nobody at the device waits longer than a few seconds for it: they are answered there, and `link` stays `down`. Meanwhile the device hands in what was done, however long each answer takes.
+
 That list holds what everybody did on the device, and is for you, at a terminal. An app is told only of the changes of whoever is signed in to it (`/library/main/_changes`), and the SDKs ask for that by themselves.
 
 A request that is refused afterwards is not thrown away, because something has happened out there: Grace has gone home with the book, and it was promised to Maya. appd keeps it as a claim, until a person has dealt with it:

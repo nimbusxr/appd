@@ -65,10 +65,14 @@ impl Edge {
         }
         let node = Node::open(name, config, self.data.as_deref())?;
         self.nodes.lock().unwrap().insert(name.to_string(), node.clone());
-        let background = node.clone();
+        let (background, beside) = (node.clone(), node.clone());
         let _ = std::thread::Builder::new().stack_size(STACK).spawn(move || loop {
             std::thread::sleep(Duration::from_millis(400));
             background.tick();
+        });
+        let _ = std::thread::Builder::new().stack_size(STACK).spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(1));
+            beside.tells();
         });
         Ok(node)
     }

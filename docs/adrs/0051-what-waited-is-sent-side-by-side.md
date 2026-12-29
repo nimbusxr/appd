@@ -1,6 +1,6 @@
 # ADR 51: What waited at a node is sent side by side, each after what it has to do with
 
-Status: accepted, changes ADR 24
+Status: accepted, changes ADR 24; several in one request since ADR 151
 
 **In the context of** a store that sold alone for hours and whose machine then has thousands of
 requests for the origin,

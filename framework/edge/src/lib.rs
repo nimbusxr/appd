@@ -34,6 +34,7 @@ pub mod runtime;
 pub mod store;
 mod times;
 mod together;
+mod told;
 mod waits;
 
 #[cfg(not(target_arch = "wasm32"))]

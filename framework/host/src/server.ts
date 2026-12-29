@@ -237,19 +237,22 @@ export class EdgeNode extends DurableObject<Env> {
   #beat(): void {
     if (this.#beating) return;
     this.#beating = true; this.#leaves = false;
-    let round: Promise<void> | null = null, last = Date.now();
+    let round: Promise<void> | null = null, beside: Promise<void> | null = null, last = Date.now();
     void (async () => {
       while (await this.#stays()) {
         await rest(LEAVES_MS);
         if (this.#host === null) break;
-        if (!round && Date.now() - last >= TICK_MS) round = this.#round(this.#host).finally(() => { round = null; last = Date.now(); });
+        if (round || Date.now() - last < TICK_MS) continue;
+        round = this.#round(this.#host, (host) => host.tick()).finally(() => { round = null; last = Date.now(); });
+        // (An origin that is slow is waited for in here, and everything else goes on.)
+        beside ??= this.#round(this.#host, (host) => host.tells()).finally(() => { beside = null; });
       }
       await this.#ends();
-      await round;
+      await Promise.all([round, beside]);
     })().finally(() => { this.#beating = false; for (const { over } of this.#watching) over(); });
   }
-  async #round(starts: Promise<Host>): Promise<void> {
-    try { const host = await starts; await host.tick(); await this.#keep(host); await this.#tell(host); }
+  async #round(starts: Promise<Host>, does: (host: Host) => Promise<void>): Promise<void> {
+    try { const host = await starts; await does(host); await this.#keep(host); await this.#tell(host); }
     catch (e) { if (this.#host !== null) says("warn", wrong(e), { node: this.ctx.id.name }); }
   }
 

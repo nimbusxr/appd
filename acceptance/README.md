@@ -174,6 +174,7 @@ are at `${sys:host.url}`, as anybody's are. `scenes/managing.mjs` signs in every
 | An app runs what it kept of its components only as it was, and nobody is signed in on another phone because of a backup | `features/appd/offline/kept.feature`, `features/appd/offline/backup.feature` |
 | The iOS app with no connection (`@ios`), and the Android app | `features/examples/omnichannel/offline/native.feature`, `features/examples/omnichannel/offline/android.feature` |
 | A browser that cannot reach the origin | `features/appd/offline/browser.feature` |
+| An origin that is slow for every answer is told all the same what was decided without it | `features/appd/offline/late.feature` |
 | A node that asks another before the origin: the machine in a building decides for whoever is in it | `features/appd/offline/first.feature` |
 | Three edge servers that are one node, and outlive any of them | `features/appd/buildings/servers.feature` |
 | A single edge server, which loses nothing it confirmed | `features/appd/buildings/one-server.feature` |

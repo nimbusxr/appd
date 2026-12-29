@@ -46,6 +46,7 @@ use crate::runtime::{now_ms, Exec, Inputs, Response};
 use crate::sign::{self, Key};
 use crate::store::{at_once, Counts, Db, Grant, Queued, Shared, Unsent, CARRIED_BYTES, TRIES};
 use crate::times::{Measuring, Served};
+use crate::told::{self, How, THERE};
 use crate::waits::{Awaited, Within, WAITS};
 use crate::machine;
 use crate::os::{self, Condvar, Held, Instant, Mutex, RwLock, Turn};
@@ -64,6 +65,7 @@ use appd_core::method::looks;
 use appd_core::nodes::{self, Enrolled};
 use appd_core::once::{self, Promised};
 use appd_core::together::TOGETHER;
+use appd_core::told::{came, Became, Told};
 use appd_core::{replay, sequence, tools};
 use appd_engine::Snapshot;
 use serde_json::{json, Value};
@@ -88,7 +90,7 @@ pub(crate) const ENROLLED_WAITS: Duration = Duration::from_secs(4);
 pub(crate) const DEVICE_WAITS: Duration = Duration::from_secs(10);
 /// How long somebody at their own device waits for the origin to be told what was done there while it
 /// was out of reach. When it takes longer, the device goes on by itself until that is done.
-const TELLS: Duration = Duration::from_secs(4);
+pub(crate) const TELLS: Duration = Duration::from_secs(4);
 /// How many records an enrolled node asks for again each time though nothing was done to them
 /// here and nobody looked at them, and how many it asks for in one request.
 const ANEW: usize = 20;
@@ -256,6 +258,7 @@ pub struct Node {
     telling: Mutex<Option<Instant>>,
     sent: AtomicU64,
     again: Mutex<Again>,
+    pub(crate) how: How,
     pub(crate) wire: Wire,
     /// The operator removed this node: it answers nothing, and has let go of what it had.
     removed: AtomicBool,
@@ -314,6 +317,18 @@ struct Again {
     after: u64,
     /// Why it was not settled the last time.
     why: Option<String>,
+}
+
+/// What waits here, while it is sent, by the places it has among all that does.
+pub(crate) struct Sending {
+    /// Still to be sent.
+    pub(crate) todo: BTreeSet<usize>,
+    going: usize,
+    /// Those after it wait for it no longer.
+    pub(crate) over: Vec<bool>,
+    /// Why one of them did not become anything, and why nobody knows what became of one: then no other is sent now.
+    why: Option<String>,
+    lost: Option<String>,
 }
 
 /// Whoever has this is the only one working on a change, or on several. Dropped, the next may.
@@ -405,7 +420,7 @@ impl Node {
         let kept = config.caches.as_deref().filter(|_| config.key.is_some()).and_then(|caches| machine::kept(caches, name, &key));
         let node = Arc::new(Node {
             name: name.to_string(), config, db: Arc::new(Held::new(db)), key, kept, exec: RwLock::new(None), forced_down: AtomicBool::new(false), reachable: AtomicBool::new(reachable), instead: Mutex::new(None),
-            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
+            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
         });
         if !removed {
             node.load();
@@ -433,7 +448,7 @@ impl Node {
 
     /// Is this the origin's word that the operator removed this node? Said just now, about this
     /// one: then it lets go of everything at once, but for what was done here and not sent yet.
-    fn told_removed(&self, answer: &Answered) {
+    pub(crate) fn told_removed(&self, answer: &Answered) {
         let said = answer.json();
         let gone = &said["gone"];
         let (Some(payload), Some(origin), Some(signature)) = (gone["payload"].as_str(), gone["key"].as_str(), gone["signature"].as_str()) else { return };
@@ -520,13 +535,29 @@ impl Node {
     // ------------------------------------------------------------------ talking to the origin
 
     pub(crate) fn send(&self, method: &str, path: &str, headers: &[(String, String)], body: &[u8]) -> Result<Answered, String> {
-        self.ask(method, path, headers, body, WAITS.into()).map_err(|lost| lost.why)
+        self.ask(method, path, headers, body, self.by_itself(WAITS)).map_err(|lost| lost.why)
     }
     /// Whether the origin is there for this node's application: asked while it was not, before
     /// anything that takes long. Its own address, so that the process its application lives in
     /// answers, and not any other: while that one is moving, another cell's would say yes.
     fn there(&self) -> bool {
-        self.its(self.wire.request("GET", &format!("{}/{}/_health", self.config.origin, self.config.app), &[], &[], Duration::from_secs(2).into())).is_ok()
+        self.is_there(THERE.into())
+    }
+    pub(crate) fn is_there(&self, within: Within) -> bool {
+        self.its(self.wire.request("GET", &format!("{}/{}/_health", self.config.origin, self.config.app), &[], &[], within)).is_ok()
+    }
+    /// From here on the node answers by itself.
+    pub(crate) fn is_gone(&self) {
+        if self.reachable.swap(false, Ordering::SeqCst) {
+            self.how.anew();
+            self.tell();
+        }
+    }
+    /// The origin can be told again. What this node did meanwhile, and what changed there, is caught up next.
+    pub(crate) fn is_back(&self) {
+        self.put_nothing_off();
+        self.failed.store(0, Ordering::SeqCst);
+        self.dirty.store(true, Ordering::SeqCst);
     }
     /// Whether the origin can be reached, asked now if that is only what was so when something was last asked there: as long as others
     /// answer first, nobody finds out that it has gone. (Once a second, however many want to know.)
@@ -534,8 +565,8 @@ impl Node {
         let now = now_ms();
         if self.reaches() && now.saturating_sub(self.last_probe.load(Ordering::SeqCst)) >= 1_000 {
             self.last_probe.store(now, Ordering::SeqCst);
-            if !self.there() && self.reachable.swap(false, Ordering::SeqCst) {
-                self.tell();
+            if !self.there() {
+                self.is_gone();
             }
         }
         self.reaches()
@@ -573,12 +604,12 @@ impl Node {
         if first && none.owes {
             return Err(Lost { moves, ..Lost::new("the node this one asks first changes hands, and has yet to tell the origin what it decided", heard) });
         }
-        if first && !self.reaches() {
+        if first && !self.reaches() && !(within.by_itself && self.how.slowly()) {
             return Err(Lost { moves, ..Lost::new("neither the origin nor a node this one asks first can be reached", heard) });
         }
         self.ask_origin(method, path, headers, body, within).map_err(|lost| Lost { sent: lost.sent || heard, moves, ..lost })
     }
-    fn ask_origin(&self, method: &str, path: &str, headers: &[(String, String)], body: &[u8], within: Within) -> Result<Answered, Lost> {
+    pub(crate) fn ask_origin(&self, method: &str, path: &str, headers: &[(String, String)], body: &[u8], within: Within) -> Result<Answered, Lost> {
         if self.forced_down.load(Ordering::SeqCst) {
             return Err(Lost::new("this node is cut off from the origin", false));
         }
@@ -586,10 +617,17 @@ impl Node {
         if within.whole.is_zero() {
             return Err(Lost::new("whoever asked this node waits no longer", false));
         }
-        let _awaits = self.awaits("the origin", path, headers);
-        match self.its(self.wire.request(method, &format!("{}{}", self.config.origin, path), headers, body, within)) {
+        let (_awaits, began) = (self.awaits("the origin", path, headers), Instant::now());
+        let answer = self.its(self.wire.request(method, &format!("{}{}", self.config.origin, path), headers, body, within));
+        if within.by_itself && !self.leaves() {
+            self.how.took(within, began.elapsed(), answer.is_ok());
+        }
+        match answer {
             Ok(answer) => {
-                self.reachable.store(true, Ordering::SeqCst);
+                // (One that came later than anybody here waits for it says that the origin can be told, and not that it can be asked.)
+                if !within.by_itself || began.elapsed() < THERE {
+                    self.reachable.store(true, Ordering::SeqCst);
+                }
                 self.answers.fetch_add(1, Ordering::SeqCst);
                 if answer.status == 403 {
                     self.told_removed(&answer);
@@ -600,10 +638,10 @@ impl Node {
             Err(lost) if self.leaves() => Err(lost),
             Err(lost) => {
                 // Something else answered: is that so for all that is asked, or did it only not let this one through?
-                let there = self.instead.lock().unwrap().is_some() && self.there();
-                // From here on the node answers by itself.
-                if !there && self.reachable.swap(false, Ordering::SeqCst) {
-                    self.tell();
+                // (Whoever has time to wait for an answer has it for this one.)
+                let there = self.instead.lock().unwrap().is_some() && self.is_there(if within.by_itself { self.by_itself(THERE) } else { THERE.into() });
+                if !there {
+                    self.is_gone();
                 }
                 Err(Lost { there, ..lost })
             }
@@ -623,7 +661,7 @@ impl Node {
     /// Ask the origin for something as this node: signed, all of it.
     pub(crate) fn asks(&self, path: &str, body: &str, within: impl Into<Within>) -> Result<Answered, String> {
         self.goes_on()?;
-        self.ask("POST", path, &self.as_node(path, body), body.as_bytes(), within.into()).map_err(|lost| lost.why)
+        self.ask("POST", path, &self.as_node(path, body), body.as_bytes(), self.by_itself(within)).map_err(|lost| lost.why)
     }
 
     // ------------------------------------------------------------------ the bundle
@@ -856,7 +894,7 @@ impl Node {
 
     /// Ask the origin who a session is, for later: again before its word runs out. (The first time it
     /// comes with what somebody asked: see `through`.) An error: it did not say, which is not that it is nobody's.
-    pub(crate) fn grant(&self, scope: &str, headers: &Value, within: Duration) -> Result<Option<Grant>, String> {
+    pub(crate) fn grant(&self, scope: &str, headers: &Value, within: impl Into<Within>) -> Result<Option<Grant>, String> {
         let left = self.left.load(Ordering::SeqCst);
         let path = format!("/{}/_edge/grant/{scope}", self.config.app);
         let mut all = self.as_node(&path, "{}");
@@ -1499,7 +1537,7 @@ impl Node {
     /// A waiting request as it is sent to the origin: its path there, and the headers that say
     /// it was made at this node, when, as whom, and with what it was given here. `followed`: the records after whose change
     /// a run was made here that comes later.
-    fn outgoing(&self, q: &Queued, followed: &[String]) -> (String, Vec<(String, String)>) {
+    pub(crate) fn outgoing(&self, q: &Queued, followed: &[String]) -> (String, Vec<(String, String)>) {
         let followed = Some(("x-appd-followed".to_string(), sign::b64(json!(followed).to_string().as_bytes()))).filter(|_| !followed.is_empty());
         // Done at another node and handed to this one: as that one would send it.
         if let Some(made) = q.via.as_ref().map(|via| &via["made"]).filter(|made| made.is_object()) {
@@ -1657,17 +1695,82 @@ impl Node {
         let _one = self.sending.take();
         self.send_waiting(None)
     }
+    /// What was heard of one that was sent, if anything was.
+    fn heard_of(&self, q: &Queued, i: usize, answer: Result<Became, Lost>, sending: &Mutex<Sending>) {
+        let (over, tried, why, lost) = match answer {
+            Ok(said) => {
+                // (Said before it no longer waits: see `pull`.)
+                self.sent.fetch_add(1, Ordering::SeqCst);
+                self.stands(q, said.counted.as_deref());
+                let over = self.settled(q, said.is.as_deref(), said.status, &said.answer);
+                // (One that is still being carried out there, say, says when to ask again.)
+                (over, !over && !said.again, (!over).then(|| format!("the origin could not do it yet (HTTP {})", said.status)), None)
+            }
+            Err(Lost { there: true, why, .. }) => (false, true, Some(why), None),
+            Err(lost) => (false, false, None, Some(lost.why)),
+        };
+        if tried {
+            self.db.lock().tried(&q.id);
+        }
+        let mut now = sending.lock().unwrap();
+        now.over[i] = over || q.attempts + u32::from(tried) >= TRIES;
+        now.why = why.or(now.why.take());
+        now.lost = now.lost.take().or(lost);
+    }
     /// `since`: somebody has been waiting since then, and what is not on its way soon is left for later.
     fn send_waiting(&self, since: Option<Instant>) -> Result<(), String> {
         let waiting = self.to_send();
         let followed = self.followed(&waiting);
         let after = replay::behind(&waiting.iter().map(|q| q.touched.clone()).collect::<Vec<_>>());
         let left_alone = self.left_alone();
-        // `over`: those after it wait for it no longer.
-        struct Sending { todo: BTreeSet<usize>, going: usize, over: Vec<bool>, why: Option<String>, lost: Option<String> }
         let (todo, over) = ((0..waiting.len()).filter(|i| waiting[*i].seq > left_alone).collect(), waiting.iter().map(|q| q.seq <= left_alone && q.attempts >= TRIES).collect());
         let (sending, changed) = (Mutex::new(Sending { todo, going: 0, over, why: None, lost: None }), Condvar::new());
         let in_time = || self.goes_on().is_ok() && since.is_none_or(|since| since.elapsed() < TELLS);
+        let one = |i: usize| {
+            let q = &waiting[i];
+            let (path, headers) = self.outgoing(q, &followed[i]);
+            let answer = self.ask(&q.method, &path, &headers, q.body.as_bytes(), told::waits(self, since)).map(|answer| {
+                // With what the other wrote, before anything is taken back here.
+                self.take_sent(&answer);
+                came(answer.status, answer.header("x-appd-replay").map(str::to_string), &answer.headers.iter().cloned().collect(), String::from_utf8_lossy(&answer.body).into_owned())
+            });
+            self.heard_of(q, i, answer, &sending);
+        };
+        // Several in one request, and the next when the answer is in: for as long as the origin knows how, and there are several.
+        let mut made = BTreeMap::new();
+        while in_time() {
+            // (As it is now: the database is asked for what goes into the list, and nothing is held meanwhile.)
+            let (todo, over) = {
+                let now = sending.lock().unwrap();
+                if now.lost.is_some() {
+                    break;
+                }
+                (now.todo.clone(), now.over.clone())
+            };
+            let Some(lot) = self.next_lot(&waiting, &followed, &after, (&todo, &over), &mut made).filter(|lot| !lot.is_empty()) else { break };
+            {
+                let mut now = sending.lock().unwrap();
+                now.todo.retain(|i| lot.binary_search(i).is_err());
+            }
+            if let [i] = lot[..] {
+                one(i);
+                continue;
+            }
+            let told = {
+                let now = sending.lock().unwrap();
+                lot.iter().filter_map(|i| made.remove(i).map(|(told, _)| Told { after: after[*i].iter().filter(|before| !now.over[**before]).filter_map(|before| lot.binary_search(before).ok()).collect(), ..told })).collect()
+            };
+            match self.tell_these(told, since) {
+                Ok(became) => for (&i, became) in lot.iter().zip(became) {
+                    match became {
+                        Some(became) => self.heard_of(&waiting[i], i, Ok(became), &sending),
+                        None => { sending.lock().unwrap().todo.insert(i); }
+                    }
+                },
+                Err(Some(lost)) => sending.lock().unwrap().lost = Some(lost),
+                Err(None) => sending.lock().unwrap().todo.extend(lot),
+            }
+        }
         let send = || {
             let mut now = sending.lock().unwrap();
             while now.lost.is_none() && !now.todo.is_empty() && in_time() {
@@ -1683,32 +1786,9 @@ impl Node {
                 now.todo.remove(&i);
                 now.going += 1;
                 drop(now);
-                let q = &waiting[i];
-                let (path, headers) = self.outgoing(q, &followed[i]);
-                let waits = since.map_or(WAITS, |since| DEVICE_WAITS.saturating_sub(since.elapsed()));
-                let answer = self.ask(&q.method, &path, &headers, q.body.as_bytes(), waits.into());
-                let became = answer.as_ref().is_ok_and(|answer| {
-                    // (Said before it no longer waits: see `pull`.)
-                    self.sent.fetch_add(1, Ordering::SeqCst);
-                    // With what the other wrote, before anything is taken back here.
-                    self.take_sent(answer);
-                    self.stands(q, answer.header("x-appd-counted"));
-                    self.settled(q, answer.header("x-appd-replay"), answer.status, &String::from_utf8_lossy(&answer.body))
-                });
-                // (One that is still being carried out there, say, says when to ask again.)
-                let tried = !became && answer.as_ref().map_or_else(|lost| lost.there, |answer| answer.header("retry-after").is_none());
-                if tried {
-                    self.db.lock().tried(&q.id);
-                }
+                one(i);
                 now = sending.lock().unwrap();
                 now.going -= 1;
-                now.over[i] = became || q.attempts + u32::from(tried) >= TRIES;
-                match answer {
-                    Err(lost) if !lost.there => now.lost = now.lost.take().or(Some(lost.why)),
-                    Err(lost) => now.why = Some(lost.why),
-                    Ok(answer) if !became => now.why = Some(format!("the origin could not do it yet (HTTP {})", answer.status)),
-                    Ok(_) => {}
-                }
                 changed.notify_all();
             }
         };
@@ -2235,6 +2315,9 @@ impl Node {
         if out.is_err() {
             self.dirty.store(true, Ordering::SeqCst);
         }
+        if out.is_ok() {
+            self.how.caught_up();
+        }
         *self.problem.lock().unwrap() = out.clone().err();
         self.tell();
         out
@@ -2249,7 +2332,7 @@ impl Node {
         let asks: Vec<(&String, &Value)> = used.map(|(scope, headers)| (scope, headers)).chain(relies.iter().map(|scope| (scope, &nobody))).collect();
         let _ = several(&asks, |(scope, headers)| {
             self.goes_on()?;
-            let _ = self.grant(scope, headers, WAITS);
+            let _ = self.grant(scope, headers, self.by_itself(WAITS));
             Ok(())
         });
     }
@@ -2339,22 +2422,32 @@ impl Node {
         if !self.reachable.load(Ordering::SeqCst) && !self.forced_down.load(Ordering::SeqCst) && now.saturating_sub(self.last_probe.load(Ordering::SeqCst)) >= 1_000 {
             self.last_probe.store(now, Ordering::SeqCst);
             if self.there() && !self.reachable.swap(true, Ordering::SeqCst) {
-                // Back: what it did meanwhile, and what changed at the origin, is caught up next.
-                self.put_nothing_off();
-                self.failed.store(0, Ordering::SeqCst);
-                self.dirty.store(true, Ordering::SeqCst);
+                self.is_back();
                 self.tell();
             }
         }
         self.tell_first(false);
-        if now < self.rests.load(Ordering::SeqCst) || !self.online() {
+        // (Where it caught up with an origin that was slow it may still wait for that: `tells`. Nothing else does.)
+        if self.put_off() || !self.online() || self.catching_up.is_taken() {
             return;
         }
-        let waiting = self.owes();
-        let stale = now_ms().saturating_sub(self.last_sync.load(Ordering::SeqCst)) > os::fresh_ms();
-        if self.dirty.load(Ordering::SeqCst) || waiting || stale || self.exec.read().unwrap().is_none() {
+        if self.is_behind() {
             let _ = self.sync();
         }
+    }
+    /// Whether there is something to catch up on, and whether the origin is left alone for now.
+    pub(crate) fn is_behind(&self) -> bool {
+        self.owes() || self.dirty.load(Ordering::SeqCst) || self.exec.read().unwrap().is_none() || now_ms().saturating_sub(self.last_sync.load(Ordering::SeqCst)) > os::fresh_ms()
+    }
+    pub(crate) fn put_off(&self) -> bool {
+        now_ms() < self.rests.load(Ordering::SeqCst)
+    }
+    pub(crate) fn is_cut_off(&self) -> bool {
+        self.forced_down.load(Ordering::SeqCst)
+    }
+    /// How often somebody answered what this node asked by now.
+    pub(crate) fn times_answered(&self) -> u64 {
+        self.answers.load(Ordering::SeqCst)
     }
 
     /// Run what the components here asked to have run every so often (`every`), while this node
@@ -2684,6 +2777,10 @@ mod tests {
         let (heard, is) = (Arc::new(Mutex::new(Vec::new())), stopped.clone());
         let hears = heard.clone();
         let node = node(&answers(move |asked| {
+            // (It knows no lists, so that there is more than one request.)
+            if asked.contains("/_edge/told") {
+                return (404, ITS, r#"{"error":{"code":"NOT_FOUND"}}"#);
+            }
             hears.lock().unwrap().push(asked.split(' ').nth(1).unwrap_or_default().to_string());
             if let Some(node) = is.lock().unwrap().as_ref() {
                 node.stops();

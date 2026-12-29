@@ -24,6 +24,7 @@
 //!   present    what one device shows another with no connection between them
 //!   once       a change that happens once however often it is asked for
 //!   together   several changes in one request, done one after the other
+//!   told       what a node decided without the origin, several changes in one request
 //!   merge      records settled by merge: how copies written apart come together
 //!   nodes      what the origin gives a node, and to which node
 //!   registry   what is checked before an artifact or a trust document is kept
@@ -74,6 +75,7 @@ pub mod sign;
 pub mod steer;
 pub mod times;
 pub mod together;
+pub mod told;
 pub mod tools;
 pub mod wellknown;
 

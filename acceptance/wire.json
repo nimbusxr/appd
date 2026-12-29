@@ -76,5 +76,11 @@
     "listen": "0.0.0.0:8811",
     "upstream": "host.docker.internal:8787",
     "enabled": true
+  },
+  {
+    "name": "late-line",
+    "listen": "0.0.0.0:8812",
+    "upstream": "host.docker.internal:8787",
+    "enabled": true
   }
 ]

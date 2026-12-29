@@ -247,6 +247,15 @@ pub extern "C" fn tick() {
     os::what_was_left_for_later();
 }
 
+/// What goes on beside that, and may take long (`Node::tells`). One at a time as well.
+#[no_mangle]
+pub extern "C" fn tells() {
+    begin();
+    if let Some(node) = node() {
+        node.tells();
+    }
+}
+
 /// The server was told to stop: that round ends with what is under way (`Node::stops`).
 #[no_mangle]
 pub extern "C" fn stops() {

@@ -123,6 +123,7 @@ Feature: What answers in the origin's place is not the origin
       | a balancer with nobody behind it         | way-nobody   | 503    |
 
   Scenario: A firewall that does not let one request through keeps none of the others back
+    What was done is told in one request. The firewall lets that through no more than the one it minds, so each is told by itself.
     Given a PUT request to /_admin/apps/way-one/composition
     And a request payload using an application/json empty content template
     And the request payload properties are:
@@ -164,11 +165,11 @@ Feature: What answers in the origin's place is not the origin
     And a POST request to /__admin/mappings on way
     And a request payload using an application/json empty content template for request on way
     And the request payload properties for request on way are:
-      | priority               | 1                                   |
-      | request.method         | PUT                                 |
-      | request.urlPathPattern | /way-one/main/cloakroom/hook/one/.* |
-      | response.status        | 403                                 |
-      | response.body          | <h1>Blocked</h1>                    |
+      | priority               | 1                                                 |
+      | request.method         | ANY                                               |
+      | request.urlPathPattern | /way-one/(_edge/told\|main/cloakroom/hook/one/.*) |
+      | response.status        | 403                                               |
+      | response.body          | <h1>Blocked</h1>                                  |
     And the request is executed on way
     And a 8th ordered POST request to /_edge/nodes/way-one/link on edge
     And a request payload using an application/json empty content template for 8th ordered request on edge

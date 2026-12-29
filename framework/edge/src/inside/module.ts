@@ -61,6 +61,8 @@ export interface Host {
   mesh(method: string, body: Uint8Array): Promise<Answer>;
   /** Catch up with the origin, if there is something to catch up on. */
   tick(): Promise<void>;
+  /** What goes on beside that, and may take long: whether an origin that is slow can be told what was decided without it, and that. One at a time. */
+  tells(): Promise<void>;
   /** This process is to leave: that ends with what is under way, and another process goes on with the node. */
   stops(): void;
   status(): Maybe<{ status: any; said: string[] }>;
@@ -183,7 +185,7 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
   if (problem) throw new NoNode(code, problem);
 
   part = waits("part");
-  const handle = waits("handle"), begins = waits("goes_on"), control = waits("control"), mesh = waits("mesh"), tick = waits("tick");
+  const handle = waits("handle"), begins = waits("goes_on"), control = waits("control"), mesh = waits("mesh"), tick = waits("tick"), tells = waits("tells");
   return {
     carries: (path) => now(() => json(host.carries(...into(encode(path))))),
     means: (method) => now(() => json(host.means(...into(encode(method))))),
@@ -193,7 +195,7 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
     ends: (n) => { if (!broken) now(() => host.ends(n)); },
     control: async (method, what, body) => answer(await control(...into(parcel({ method, what }, body)))),
     mesh: async (method, body) => answer(await mesh(...into(parcel({ method }, body)))),
-    tick: async () => { await tick(); }, stops: () => now(() => host.stops()),
+    tick: async () => { await tick(); }, tells: async () => { await tells(); }, stops: () => now(() => host.stops()),
     status: looks("status", json), said: looks("said", json),
     unkept: looks("unkept", (at) => {
       const all = given(at);

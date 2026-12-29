@@ -26,7 +26,7 @@ async function imageOf(db: IDBDatabase): Promise<Uint8Array> {
   return all;
 }
 
-export interface Node extends Pick<Host, "means" | "handle" | "control" | "tick"> {
+export interface Node extends Pick<Host, "means" | "handle" | "control" | "tick" | "tells"> {
   /** Write down what changed. Once this is over, it is there however the worker ends. */
   keep(): Promise<void>;
   /** How it is, and whether it said meanwhile that what a page shows may be stale. */
@@ -81,7 +81,7 @@ export async function startNode(name: string, wasm: Response, about: { origin: s
     all.oncomplete = () => ok(); all.onabort = all.onerror = () => no(all.error ?? new Error("this browser keeps nothing more"));
   });
   return {
-    means: host.means, handle: host.handle, control: host.control, tick: host.tick,
+    means: host.means, handle: host.handle, control: host.control, tick: host.tick, tells: host.tells,
     keep: () => {
       const fresh = host.unkept() as { length: number; pieces: [number, Uint8Array][] } | null;
       if (!fresh?.pieces.length) return writing;

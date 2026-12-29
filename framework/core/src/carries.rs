@@ -5,6 +5,7 @@
 //! nor sets anything aside because it is told how much will come. It is the same with no connection: what a
 //! device takes there, the origin takes from it afterwards.
 use crate::data::Answer;
+use crate::told::TOLD;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -35,8 +36,11 @@ pub struct Carries {
 /// For a request to this address, as it was sent.
 pub fn carries(path: &str) -> Carries {
     let mut parts = path.split('/').filter(|part| !part.is_empty());
-    let most = match (parts.next(), parts.next()) {
-        (Some("_mesh" | "_admin"), _) | (_, Some("_edge")) => TELLS,
+    let most = match (parts.next(), parts.next(), parts.next()) {
+        (Some("_mesh" | "_admin"), ..) => TELLS,
+        // (Changes, several in one list: no more than one of them may be by itself, and a node makes none that is longer.)
+        (_, Some("_edge"), Some(TOLD)) => CARRIES,
+        (_, Some("_edge"), _) => TELLS,
         _ => CARRIES,
     };
     Carries { most, passes: PASSES, refusal: Answer::error(413, "TOO_LARGE", format!("a request to this address carries at most {} MB", most / MB)) }
@@ -60,7 +64,7 @@ mod tests {
             assert_eq!(carries(path).most, TELLS, "{path}");
         }
         // What is written in another way is held to less, never to more.
-        for path in ["/shop/main/orders", "/shop/%5Fedge/replica", "/shop/main/_edge", "/shop", "/", ""] {
+        for path in ["/shop/main/orders", "/shop/%5Fedge/replica", "/shop/main/_edge", "/shop", "/", "", "/shop/_edge/told"] {
             assert_eq!(carries(path).most, CARRIES, "{path}");
         }
         let refusal = carries("/shop/main/orders").refusal;
