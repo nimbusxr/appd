@@ -30,7 +30,7 @@ struct Built { says: Vec<(String, i32)>, wrong: Vec<String>, said: String, left:
 fn built(dirs: &[&str]) -> Built {
     let heard = Mutex::new((String::new(), vec![]));
     let dirs: Vec<PathBuf> = dirs.iter().map(PathBuf::from).collect();
-    let (all, failed) = build(&dirs, &|told| match told { Told::Text(text) => heard.lock().unwrap().0 += text, Told::Left(left) => heard.lock().unwrap().1.push(left) }).unwrap();
+    let (all, failed) = build(&dirs, false, &|told| match told { Told::Text(text) => heard.lock().unwrap().0 += text, Told::Left(left) => heard.lock().unwrap().1.push(left) }).unwrap();
     let modules: Vec<Vec<u8>> = all.iter().map(|one| fs::read(&one.file).unwrap()).collect();
     let (said, left) = heard.into_inner().unwrap();
     Built { says: all.iter().zip(&modules).map(|(one, module)| (format!("{}@{}", one.name, one.version), says(module))).collect(), wrong: not_built(&failed), said, left, modules }
