@@ -1,15 +1,28 @@
-# Kafka Connect with this connector in it, and with what of Debezium makes its messages, as Debezium ships it (debezium/connect 3.8.0.Final).
-FROM quay.io/debezium/connect:3.8.0.Final@sha256:269e1be6a99f5a76a9e9d8519334c16c3ef03d54128a2ba01f3b65f6d7a280b0 AS made
-COPY src /tmp/src
-# (That image has Java's compiler, though no program of that name, and nothing that makes a jar but Python.)
-RUN mkdir /tmp/made /tmp/plugin && cd /tmp/made \
- && java -m jdk.compiler/com.sun.tools.javac.Main -Xlint:all,-serial -proc:none -Werror -cp "$(echo /kafka/libs/*.jar | tr ' ' :)" -d . /tmp/src/appd/events/*.java \
- && cp -r /tmp/src/META-INF . && python3 -m zipfile -c /tmp/plugin/appd-events.jar appd META-INF \
- && cp /kafka/connect/debezium-connector-postgres/debezium-*.jar /tmp/plugin && rm /tmp/plugin/debezium-connector-postgres-*.jar
+# Kafka Connect with this connector in it, and with what of Debezium makes its messages, as Debezium ships it (3.8.0.Final).
+#
+# Its files come from Maven Central, where what was released stays as it is. (Debezium's own image is made anew every night under the same
+# name, and the one of the day before is deleted: whoever named one exactly had it for a day.)
+FROM scratch AS debezium
+ARG DEBEZIUM=https://repo1.maven.org/maven2/io/debezium
+ADD --chmod=644 --checksum=sha256:a2320d76df4a9fcc89409de1d0370ccb6b5c94f1235ebf22cd21360f0ee9277c $DEBEZIUM/debezium-api/3.8.0.Final/debezium-api-3.8.0.Final.jar /
+ADD --chmod=644 --checksum=sha256:0c18e43a0d1ed9a9af0dd175c8c37219e475900c63c70205abc3f24156ae6ae2 $DEBEZIUM/debezium-config/3.8.0.Final/debezium-config-3.8.0.Final.jar /
+ADD --chmod=644 --checksum=sha256:e2bab9ed517f60f4a7c78c68c16cc1643693e36ebdd30e277e175aaf21414c48 $DEBEZIUM/debezium-connect-plugins/3.8.0.Final/debezium-connect-plugins-3.8.0.Final.jar /
+ADD --chmod=644 --checksum=sha256:ce65fae9014eb913e4098b945af548f720bf6643a97f49af8db002a0a81613ab $DEBEZIUM/debezium-connector-common/3.8.0.Final/debezium-connector-common-3.8.0.Final.jar /
+ADD --chmod=644 --checksum=sha256:b7ab30bb285a0a6acc0851037fc2b5df432924501bcfa4e17d0467e56e8966f1 $DEBEZIUM/debezium-openlineage-api/3.8.0.Final/debezium-openlineage-api-3.8.0.Final.jar /
+ADD --chmod=644 --checksum=sha256:82fc4087842181971a5b219310cbadfd7c0d148d4fa0eb09620b8fb110d609c7 $DEBEZIUM/debezium-storage-api/3.8.0.Final/debezium-storage-api-3.8.0.Final.jar /
+ADD --chmod=644 --checksum=sha256:7bc8dc42e2a1c91f40d2df812098773fd2627ac11d9da267cd07da353fc551f2 $DEBEZIUM/debezium-util/3.8.0.Final/debezium-util-3.8.0.Final.jar /
+
+FROM eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d AS made
+COPY --from=apache/kafka:4.4.0 /opt/kafka/libs /libs
+COPY src /src
+RUN mkdir /made /plugin && cd /made \
+ && javac --release 21 -Xlint:all,-serial -proc:none -Werror -cp "/libs/*" -d . /src/appd/events/*.java \
+ && cp -r /src/META-INF . && jar --create --file /plugin/appd-events.jar appd META-INF
 
 # What came of it, a few files: whoever has them already hands them in (`--build-context plugin=<folder>`), and nothing of the above is fetched.
 FROM scratch AS plugin
-COPY --from=made /tmp/plugin /
+COPY --from=debezium / /
+COPY --from=made /plugin /
 
 FROM apache/kafka:4.4.0
 COPY --from=plugin / /plugins/appd-events
