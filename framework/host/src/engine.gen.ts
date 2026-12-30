@@ -386,7 +386,8 @@ export type Lifecycle = "inactive" | "reloading" | "active" | "unloading";
  */
 export type Limits = { 
 /**
- * How many steps, in millions; a step is about one instruction.
+ * How long it may compute, in millions of steps. A step is about one instruction of its compiled code, such as adding two
+ * numbers: 2,000 million of them take about a tenth of a second. What it waits for is not counted.
  */
 steps?: number, 
 /**

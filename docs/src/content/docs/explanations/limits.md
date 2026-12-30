@@ -9,7 +9,7 @@ appd is in beta and moves fast. This page is for looking things up.
 
 | | By default | When you need more |
 |---|---|---|
-| Computing for one request | 2,000 million steps, about a tenth of a second | [Set it](/references/composition/#limits) for the component |
+| Computing for one request | About a tenth of a second. Waiting does not count | [Set it](/references/composition/#limits) for the component |
 | Memory for one component | 64 MB | [Set it](/references/composition/#limits) for the component |
 | What a request carries | 4 MB | Put larger files into a store beside the application |
 | Changes to one record | 600 to 1,600 a second | [Divide the work](/guides/records/#how-much-one-record-can-do) among more records |

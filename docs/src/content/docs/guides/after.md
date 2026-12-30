@@ -126,7 +126,7 @@ If a machine dies in the middle, appd goes on with the same run, and `outside` a
 
 Work that takes minutes is done in the same way, in short parts. A record says what is left to do. Each run does the next part, notes how far it got, and says `again(1)` while there is more. In between, a machine may be replaced, and a new version of the component does the next part. To pause it, write into the record that it is paused: the next run sees that, and does not ask for another.
 
-A run has as much time and as many steps as any request. [What a component may take](/references/composition/#limits) says how much that is.
+A run may compute for as long as any request. [What a component may take](/references/composition/#limits) says how long that is.
 
 ## Which one to take
 
