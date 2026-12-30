@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+// (Said here because this file is built where no tsconfig.json counts: in node_modules.)
 // UI components in React for the face of an appd application.
 //
 // They say what things look like and nothing else. Which screens there are, where they are and

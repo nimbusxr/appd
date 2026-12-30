@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+// (Said here because this file is built where no tsconfig.json counts: in node_modules.)
 // Blocks in a React page: what a component draws itself (@nimbusxr/appd-web/blocks), among the pieces this library draws, and the other way round.
 import { useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";

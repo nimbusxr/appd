@@ -95,6 +95,15 @@ export async function buildProgram() {
 const its = createRequire(import.meta.url);
 export const workerd = () => its("workerd").default;
 
+/** The packages that whoever builds a web app has from us, in this `node_modules`. What is in one is built there as it is, by an esbuild that goes by no
+ *  tsconfig.json in such a folder: a file of theirs says itself what it needs. */
+export function packages(modules) {
+  // (Nothing that only their own tests and development need.)
+  const NOT = /(^|\/)(node_modules|test|dist|worker|README\.md|tsconfig\.json|[^/]+\.test\.mjs)$/;
+  for (const name of ["@nimbusxr/appd-web", "@nimbusxr/appd-pieces", "@nimbusxr/appd-react"]) { const from = realpathSync(join(ROOT, "node_modules", name)); cpSync(from, join(modules, name), { recursive: true, filter: (path) => !NOT.test(path.slice(from.length)) }); }
+  for (const name of ["react", "react-dom", "scheduler"]) cpSync(join(ROOT, "node_modules", name), join(modules, name), { recursive: true });
+}
+
 /** What somebody downloads: the program, and in `lib` what it uses that is a program of others (workerd, and esbuild for whoever builds a web app), and the SDK
  *  for web apps with what draws in React. */
 export async function lay(to) {
@@ -106,10 +115,7 @@ export async function lay(to) {
   put(workerd(), join(lib, "workerd"));
   put(createRequire(its.resolve("esbuild/package.json")).resolve(`@esbuild/${process.platform}-${process.arch}/bin/esbuild`), join(lib, "bin/esbuild"));
   for (const file of ["LICENSE", "NOTICE", "README.md"]) copyFileSync(join(ROOT, file), join(to, file));
-  // (Nothing that only their own tests and development need.)
-  const NOT = /(^|\/)(node_modules|test|dist|worker|README\.md|tsconfig\.json|[^/]+\.test\.mjs)$/;
-  for (const name of ["@nimbusxr/appd-web", "@nimbusxr/appd-pieces", "@nimbusxr/appd-react"]) { const from = realpathSync(join(ROOT, "node_modules", name)); cpSync(from, join(modules, name), { recursive: true, filter: (path) => !NOT.test(path.slice(from.length)) }); }
-  for (const name of ["react", "react-dom", "scheduler"]) cpSync(join(ROOT, "node_modules", name), join(modules, name), { recursive: true });
+  packages(modules);
 }
 
 if (process.argv[1] === import.meta.filename) {
