@@ -512,7 +512,7 @@ xcrun simctl launch booted org.example.library
 mkdir -p android/src/main/kotlin
 ```
 
-```kotlin title="library/android/src/main/kotlin/Library.kt"
+```kotlin title="library/android/src/main/kotlin/Library.kt" app
 package org.example.library
 
 import android.os.Bundle
@@ -553,12 +553,12 @@ The library on your machine answers without encryption, and Android lets no app 
 
 Three files are for Gradle, which builds Android apps. The first says where libraries come from, and `dependencies` names the one that the app needs:
 
-```kotlin title="library/android/settings.gradle.kts"
+```kotlin title="library/android/settings.gradle.kts" app
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 ```
 
-```kotlin title="library/android/build.gradle.kts"
+```kotlin title="library/android/build.gradle.kts" app
 plugins {
     id("com.android.application") version "9.5.3"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
@@ -629,7 +629,7 @@ void main() => runApp(const AppdScreens(at: at));
 
 **For Android**, appd wants Android 11 or newer, which is number 30:
 
-```diff lang="kotlin" title="library/flutter/android/app/build.gradle.kts" flutter
+```diff lang="kotlin" title="library/flutter/android/app/build.gradle.kts" app flutter
 -        minSdk = flutter.minSdkVersion
 +        minSdk = 30
 ```

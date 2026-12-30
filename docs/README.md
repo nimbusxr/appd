@@ -9,11 +9,12 @@ cd docs
 npm ci                      # once
 npm run dev                 # the site on http://localhost:4321, as it is written
 npm run build               # into dist/; it fails where a link leads nowhere
-npm test                    # builds it, and checks that every page can be found, that a scenario shows each thing the page on
-                            # security says appd does, and that nothing is loaded from anywhere else. Part of `mise run test`
+npm test                    # builds it, and checks that every page can be found and is whole in each language, that a scenario shows each thing
+                            # the page on security says appd does, and that nothing is loaded from anywhere else. Part of `mise run test`
 npm run check:commands      # follows the tutorial and each guide word for word, from an empty folder, with a release made out of this checkout:
                             # some minutes, and what is appd's own it takes from this checkout and not from GitHub
 npm run check:commands -- --in <folder> guides/records   # one guide only: some seconds, once the tutorial was followed in that folder
+npm run check:commands -- --language go                  # only as whoever picked Go reads them (rust, go or kotlin; without it, one after the other)
 npm run check:commands -- guides/servers                 # one of the two that start containers (guides/events is the other), which are followed only when they are named
 APPD_SIMULATOR=<id of an iPhone that runs> ANDROID_SERIAL=<an emulator, as adb lists it> npm run check:commands -- tutorials/screens   # what is for the phones as well (what is for Flutter it does wherever there is one, and what is for React Native where this checkout has it)
 ```
@@ -24,6 +25,28 @@ APPD_SIMULATOR=<id of an iPhone that runs> ANDROID_SERIAL=<an emulator, as adb l
 | `index.mdx` | The front page. It speaks of appd and names no single kind of application as what it is for. Its drawings are in `src/components/front/`, how it is laid out in `src/styles/front.css` |
 | `guides/install.md` | How appd is installed. As long as `.release-please-manifest.json` names no release, every page with `needs:` at its top says how to build it instead: `src/lib/release.mjs` decides, and the first release turns it |
 | `references/` | Made by `scripts/gen.mjs` out of the source: what `appd` prints about itself (`framework/cli/src/usage.txt`), the comments in `framework/engine/src/types.rs`, in the shell and in the SDKs for Rust, Go, Kotlin and the web, and what the schema of the building blocks says. Correct it there |
+
+**Rust, Go and Kotlin.** Whoever reads picks the language of the components once, in the header or in a phone's menu, and every page shows that one: Rust, where nothing was picked or the
+browser runs no scripts. No block has tabs, but for the one on the front page, and those follow it. What a page has of one language it has for all three, one after the other in this order, and it says so like this:
+
+````md
+```rust title="library/loans/src/lib.rs"      a block in Rust, Go or Kotlin is of that language, a `diff` with its `lang="go"` too, and so is a Cargo.toml.
+```                                           (Kotlin that is an app's own says `app` behind the title)
+
+```sh go                                      any other block names it
+```
+
+:::kotlin                                     words, with the blocks between them
+A Kotlin project needs a `build.gradle.kts`:
+:::
+
+It is kept with :rust[`state::put`]:go[`Put`]:kotlin[`state`].      a few words in a sentence. There is no `]` in them, so no link
+````
+
+Everything else is for everybody: `component.json`, `library.yaml`, what is typed and what is printed. A heading is always the same, so "On this page", the search and a link to it hold for each. Keep a line of code to
+71 characters, a tab counted as two: that is what fits beside the menu. `check:languages` (in `npm test`) fails where one of the three is missing or a heading is of one language. The pages that are in Rust only so far are in
+`RUST_ONLY` in `src/lib/languages.mjs`: they show their Rust to everybody, and tell whoever picked another. To write one in all three, take it off that list, let `npm run check:languages` say what is missing, and follow it
+with `check:commands`, which has a folder of its own for each language. A guide can come off only after the page it goes on from.
 
 **How it looks** follows from the logo (`src/components/Mark.astro`, `public/favicon.svg`): its dark, its gray and its blue, flat blocks, and one thin gap between them. The colors are in
 `src/styles/custom.css`, light and dark, and what is drawn is put together from the blocks in `src/lib/blocks.ts`. Blue is what comes, goes or changes, or can be pressed. The

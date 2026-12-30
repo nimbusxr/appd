@@ -281,16 +281,16 @@ const GROUPS = [
 const SDKS = {
 	rust: {
 		title: 'Rust', read: rust, from: ['sdk/rust/src/lib.rs', 'sdk/rust/src/screens.rs', 'sdk/rust/src/blocks.rs'], is: 'the crate `appd`, in `sdk/rust`', screens: 'the module `appd::screens`', blocks: 'the module `appd::blocks`',
-		lead: 'This is `holds` from the [tutorial](/tutorials/first-app/), a complete component:', example: () => code('rust', 'src/lib.rs', shown('tutorials/first-app', 'library/holds/src/lib.rs').text),
+		example: () => code('rust', 'src/lib.rs', shown('tutorials/first-app', 'library/holds/src/lib.rs').text),
 		json: '`json!`, `Value` and `Map` are those of `serde_json`.',
 	},
 	go: {
 		title: 'Go', read: go, from: ['sdk/go/appd.go', 'sdk/go/screens/screens.go', 'sdk/go/screens/blocks.go'], is: 'the package `github.com/nimbusxr/appd/sdk/go`, which is called `appd`', screens: 'the package `github.com/nimbusxr/appd/sdk/go/screens`', blocks: 'the package `github.com/nimbusxr/appd/sdk/go/screens`',
-		lead: 'This is a complete component, a counter:', example: () => code('go', 'main.go', read('examples/languages/go/main.go').trim()),
+		example: () => code('go', 'main.go', shown('tutorials/first-app', 'library/holds/main.go').text),
 	},
 	kotlin: {
 		title: 'Kotlin', read: kotlin, from: ['sdk/kotlin/src/wasmWasiMain/kotlin/appd/Appd.kt', 'sdk/kotlin/src/wasmWasiMain/kotlin/appd/screens/Screens.kt', 'sdk/kotlin/src/wasmWasiMain/kotlin/appd/blocks/Building.kt'], is: 'the package `appd`, in `sdk/kotlin`', screens: 'the package `appd.screens`', blocks: 'the package `appd.blocks`',
-		lead: 'This is a complete component, a counter:', example: () => code('kotlin', 'Tally.kt', read('examples/languages/kotlin/src/wasmWasiMain/kotlin/Tally.kt').trim()),
+		example: () => code('kotlin', 'Holds.kt', shown('tutorials/first-app', 'library/holds/src/wasmWasiMain/kotlin/Holds.kt').text),
 		json: 'Any part of a JSON value can be asked for a name, a place or its text, also where there is none: `r.http.body["book"].text`.',
 	},
 };
@@ -319,7 +319,7 @@ for (const [lang, sdk] of Object.entries(SDKS)) {
 	page(`sdk-${lang}`, `The SDK for ${sdk.title}`, `Everything a component in ${sdk.title} can use.`, `
 A component in ${sdk.title} uses ${sdk.is}. Whatever it wants, it asks the **host** for: the program that runs it, which is appd, or a device that has no connection. It can do nothing else. ${others} have the same.
 
-${sdk.lead}
+This is \`holds\` from the [tutorial](/tutorials/first-app/), a complete component:
 
 ${sdk.example()}
 

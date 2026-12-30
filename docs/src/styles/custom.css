@@ -93,6 +93,9 @@ h1, h2, h3, h4 { letter-spacing: -0.022em; text-wrap: balance; }
 .expressive-code .ec-line.del { opacity: 0.6; }
 .expressive-code .title { font-family: var(--sl-font-mono); }
 
+/* What of a page is of one language is there for whoever picked it, and Rust where nothing was picked (src/lib/languages.mjs). */
+:root:not([data-code='go'], [data-code='kotlin']) :is(.in-go, .in-kotlin), :root[data-code='go'] :is(.in-rust, .in-kotlin), :root[data-code='kotlin'] :is(.in-rust, .in-go), .between { display: none; }
+
 /* The menu is a block beside the page. The page one is on has the blue one. */
 @media (min-width: 50rem) { .sidebar-pane { inset-block-end: var(--gap) !important; margin-inline-start: var(--gap); background: var(--pane) !important; } }
 .sidebar-content { padding-top: 1.75rem !important; }
