@@ -23,7 +23,7 @@ releases=${releases%/}
 case "$(uname -s)" in
   Darwin) os=darwin ;;
   Linux) os=linux ;;
-  MINGW* | MSYS* | CYGWIN*) die "appd is not there for Windows yet. Nobody has tried it in the Windows Subsystem for Linux, which has what it needs" ;;
+  MINGW* | MSYS* | CYGWIN*) die "on Windows, appd runs in WSL. Install it with: wsl --install -d Ubuntu-24.04. Then run this again in Ubuntu" ;;
   *) die "appd is not there for $(uname -s): it is for macOS and Linux" ;;
 esac
 case "$(uname -m)" in

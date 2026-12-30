@@ -61,7 +61,7 @@ test("what somebody else put there is not touched", () => {
 });
 test("where appd is not there for a system, it says so and fetches nothing", () => {
   const at = home(), none = { APPD_RELEASES: "file:///nowhere" };
-  assert.match(install(at, none, instead("uname", "echo MINGW64_NT-10.0")).said, /not there for Windows yet/);
+  assert.match(install(at, none, instead("uname", "echo MINGW64_NT-10.0")).said, /on Windows, appd runs in WSL/);
   assert.match(install(at, none, instead("uname", 'if [ "$1" = -s ]; then echo Linux; else echo riscv64; fi')).said, /not there for riscv64/);
   assert.match(install(at, none, instead("uname", 'if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi'), instead("getconf", "exit 1")).said, /needs a Linux with glibc/);
   assert.deepEqual(readdirSync(at), []);
