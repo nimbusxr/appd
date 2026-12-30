@@ -7,6 +7,25 @@ import kotlin.wasm.WasmExport
 private fun why(e: Refused) = obj("message" to e.message, "status" to e.status, "offline" to e.offline, "fields" to e.fields, "why" to e.why)
 private fun orWhy(ask: () -> Any?): Any? = try { ask() } catch (e: Refused) { why(e) }
 
+/** What is said to a system that does not speak HTTP. (The bytes that come have no text in them.) */
+private fun lines(): Any {
+    val line = connect("log")
+    val quiet = connect("quiet", "quiet-2.example:5432")
+    val every = ByteArray(256) { it.toByte() }
+    for (many in listOf(0, 1, 2, 3, 256)) line.send(every.copyOf(many))
+    val told = mutableListOf<String>()
+    fun hands(answer: String) = { said: String -> told += "$answer $said"; if (said.startsWith("n,,")) "r=abcd,s=c2FsdA==,i=4096" else answer }
+    fun done(ask: () -> Unit) = orWhy { ask(); "done" }
+    fun read(line: Line, many: Int) = orWhy { line.read(many).map { it.toInt() and 255 } }
+    return ok(obj(
+        "lines" to listOf(line, quiet).map { listOf(it.at, it.user, it.mechanism) },
+        "read" to listOf(read(line, 0), read(line, 5), read(line, 256), read(line, 1001), read(quiet, 5)),
+        "proved" to listOf(done { line.prove("SCRAM-SHA-256", hands("v=ok")) }, done { line.prove("SCRAM-SHA-512", hands("v=no")) }, done { line.prove("SCRAM-SHA-256") { refuse(502, "it hung up") } }, done { quiet.prove("SCRAM-SHA-256", hands("v=ok")) }),
+        "password" to listOf(done { line.password() }, done { quiet.password() }), "told" to told,
+        "sent" to done { quiet.send("x".encodeToByteArray()) }, "away" to done { connect("away") }, "nowhere" to done { connect("nowhere") },
+    ))
+}
+
 private fun hosts(): Any {
     val entry = entries("board", "note")[0]
     val offered = tools("shop.ui")
@@ -89,6 +108,7 @@ fun run() = component { r ->
         "Screens" -> screen()
         "Asked" -> asked(r)
         "Needs" -> needs(r.http)
+        "Lines" -> lines()
         "Holds" -> holds(r.condition.subject != null)
         "Book" -> book().json
         "Blocks" -> allBlocks()

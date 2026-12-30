@@ -21,6 +21,7 @@ package appd
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.*
+import kotlin.io.encoding.Base64
 
 /** A refusal or a failure: throw it. All of it travels across components, and reaches whoever asked a route: the
  *  status becomes the HTTP status there. `fields` says which parts of what was sent are wrong, and `why` is the
@@ -431,6 +432,58 @@ fun outsideHttp(method: String, system: String, path: String, body: Any? = null)
  *  answers, this component is told so (504). appd cannot know whether something changes there, and
  *  believes this component. If something does, it happens as often as somebody looks. */
 fun outsideHttpLook(method: String, system: String, path: String, body: Any? = null): JsonElement = host("outside", "method" to method, "system" to system, "path" to path, "body" to body, "looks" to true)
+
+/** A connection to a system outside that does not speak HTTP: a database, a broker. It is there for as long as this
+ *  component handles its request. */
+class Line internal constructor(raw: JsonElement) {
+    private val line = raw["line"].int
+    /** Where it goes to. */
+    val at = raw["at"].text
+    /** Whom to sign in as there, if the composition says so, and in which way if it says that too: see [prove]. */
+    val user = raw["user"].text.ifEmpty { null }
+    val mechanism = raw["mechanism"].text.ifEmpty { null }
+
+    /** Sends these bytes. */
+    fun send(bytes: ByteArray) { host("send", "line" to line, "bytes" to Base64.encode(bytes)) }
+    /** Waits for so many bytes, no fewer and no more, for some seconds at most. */
+    fun read(many: Int): ByteArray = bytes(obj("op" to "read", "line" to line, "many" to many))
+    /** Signs in with a system that has both sides prove that they know the password: `by` SCRAM-SHA-256 or
+     *  SCRAM-SHA-512. `hands` gives it what is said to it, as it wants to have that, and answers with what it says to
+     *  it. The host works out the proof, and this component sees that. */
+    fun prove(by: String, hands: (String) -> String) {
+        fun proof(said: String) = host("proof", "line" to line, "by" to by, "said" to said)
+        val last = proof(hands(proof("")["say"].text))
+        if (hands(last["say"].text) != last["expects"].text) refuse(502, "$at does not know the password itself: it is not who it should be")
+    }
+    /** Has the host tell the system the password itself, where it wants to be told that (PLAIN), over an encrypted
+     *  connection only. All that the system hears until then is in the composition (`"says"`, beside `"user"` and
+     *  `"password"`): each call sends the next message of it, and the answer to that is this component's to read. It is told
+     *  no message, and has no say in any.
+     *
+     *  Do it before anything else: once this component has sent something on a connection itself, no password is told
+     *  there any more, and until the last of these messages is sent it can send nothing. */
+    fun password() { host("password", "line" to line) }
+}
+
+/** Connect to a system outside that speaks a protocol of its own. Where it is, the composition says
+ *  (`"outside": { "<system>": { "tcp": "log-1.example:9092", "tls": true } }`). `at` is empty, or another address that the
+ *  system named, as the members of a cluster do of each other: the composition says which are allowed
+ *  (`"hosts": ["*.example:9092"]`). It also says who signs in there, where somebody has to (`"user"`, `"password"`): this
+ *  component is told the name, and not the password.
+ *
+ *  What is said there is known to this component only. So a request that only looks may connect too, and is not to
+ *  change anything; and what a change says there is said again if the change has to be run again, unless this component
+ *  makes sure that it is not. Nobody can connect where the application is cut off: that is refused (`offline`), as when
+ *  nobody answers. */
+fun connect(system: String, at: String = ""): Line = Line(host("connect", "system" to system, "at" to at))
+
+/** What the host answers with bytes: they come as they are, after a 0, with which no JSON begins. */
+private fun bytes(question: JsonObject): ByteArray {
+    val answer = exchanged(question.toString())
+    if (answer.firstOrNull() == 0.toByte()) return answer.copyOfRange(1, answer.size)
+    read(answer.decodeToString())
+    throw Refused("the host sent no bytes")
+}
 
 /** What to do should the request being handled come to nothing after all: the host calls this
  *  component's `entrypoint`, the last thing promised first, until it is done. Say in `args` what was done by

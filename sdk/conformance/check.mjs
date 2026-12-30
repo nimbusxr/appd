@@ -26,6 +26,12 @@ const host = (kept) => ({
   presented: () => ({ id: "p1", subject: "ada", scope: "shop", for: { scope: "main", method: "POST", path: "/returns", body: { a: 1 } }, records: ["a/b/c/d"] }),
   outside: (q) => ({ status: 200, body: q.body }),
   tool: (q) => ({ find: { status: 200, body: { hits: 1 } }, refuse: { status: 403, body: { error: { code: "REFUSED", message: "not yours", ...MORE } } }, wordless: { status: 422, body: null } })[q.name],
+  // (Two systems that do not speak HTTP. On the way to the second nothing goes as it should.)
+  connect: (q) => ({ away: () => refuse('[503] offline: only the origin asks "away" anything'), nowhere: () => refuse('[504] "nowhere" does not answer at db.example:5432'), quiet: () => ({ line: 1, at: q.at, user: null, mechanism: null }) }[q.system] ?? (() => ({ line: 0, at: "log-1.example:9092", user: "reader", mechanism: "SCRAM-SHA-256" })))(),
+  send: (q) => (q.line ? refuse('[504] "quiet" does not answer at quiet-2.example:5432: the connection was lost') : null),
+  read: (q) => (q.line ? null : q.many > 1000 ? refuse(`[502] ${q.many} bytes of "log" are more than are read at once (1000)`) : Uint8Array.from({ length: q.many }, (_, i) => 255 - i)),
+  proof: (q) => (q.line ? refuse('[503] nobody is named to sign in to "quiet": the composition says who, in "user"') : q.said ? { say: `c=biws,${q.said.split(",")[0]},p=cHJvb2Y=`, expects: "v=ok" } : { say: "n,,n=reader,r=abc", expects: "" }),
+  password: (q) => (q.line ? refuse('"quiet" is told the password before anything else is said on a connection, and once') : null),
   assistants: () => [{ id: "q1", name: "Helper", address: "https://helper.example/client.json", shell: "desk", acts: true, since: 1766440000123, used: 1766440600123, ends: 1797976000123 }],
   cutOff: (q) => q.id === "q1",
   "state.get": (q) => kept.get(q.key) ?? null, "state.put": (q) => void kept.set(q.key, q.value), "state.delete": (q) => void kept.delete(q.key),
@@ -43,7 +49,8 @@ function talk(module, request) {
     call: (at, length) => {
       const question = read(at, length);
       said.push(question);
-      try { result = bytes({ ok: answers[question.op]?.(question) ?? null }); } catch (e) { result = bytes({ error: { message: e.message, ...e.more } }); }
+      // (Bytes that were read from a connection come as they are, after a 0.)
+      try { const heard = answers[question.op]?.(question) ?? null; result = heard instanceof Uint8Array ? Uint8Array.of(0, ...heard) : bytes({ ok: heard }); } catch (e) { result = bytes({ error: { message: e.message, ...e.more } }); }
       return result.length;
     },
   } });
@@ -59,6 +66,7 @@ const route = (entrypoint) => ({ ...call(entrypoint, http), method: "fetch" });
 const REQUESTS = {
   activation: { kind: "activate", entrypoint: "Start", method: "activate", args: [] },
   "everything a host can be asked": call("Hosts"), "a part of a screen": call("Screens"),
+  "what is said to a system that does not speak HTTP": call("Lines"),
   "what is asked": call("Asked", { ...http, condition: "is-editor", scope: "main", session: "s", subject: "ada", device: { key: "k", name: "tablet", registered: true } }, { screen: "product", id: "tee", params: { sku: "tee" }, scope: "main", place: { lat: 1.5, lng: -2.25 } }),
   // (By a host from before it said `under`.)
   "asked of nobody": call("Asked", { ...http, params: { "*": "a/b" }, under: undefined, type: null, accept: "application/json", follows: null, condition: "is-editor", scope: "main", session: null, subject: null, device: null }, { screen: "home" }),

@@ -26,6 +26,7 @@ package appd
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -394,11 +395,16 @@ func To[T any](question map[string]any) (value T, err error) {
 	if err != nil {
 		return value, err
 	}
+	return heard[T](exchange(q))
+}
+
+// heard is what the host answered, or why it did not.
+func heard[T any](answer []byte) (value T, err error) {
 	var said struct {
 		OK    json.RawMessage `json:"ok"`
 		Error *Error          `json:"error"`
 	}
-	if err = json.Unmarshal(exchange(q), &said); err != nil {
+	if err = json.Unmarshal(answer, &said); err != nil {
 		return value, err
 	}
 	if said.Error != nil {
@@ -757,6 +763,98 @@ func OutsideHTTP(method, system, path string, body any) (Reply, error) {
 func OutsideHTTPLook(method, system, path string, body any) (Reply, error) {
 	return To[Reply](ask{"op": "outside", "method": method, "system": system, "path": path, "body": body, "looks": true})
 }
+
+// Line is a connection to a system outside that does not speak HTTP: a database, a broker. It is there
+// for as long as this component handles its request.
+type Line struct {
+	line int64
+	// Where it goes to.
+	At string
+	// Whom to sign in as there, if the composition says so, and in which way if it says that too: see
+	// Prove. Empty where it does not.
+	User      string
+	Mechanism string
+}
+
+// Connect connects this component to a system outside that speaks a protocol of its own. Where it is, the
+// composition says ("outside": { "<system>": { "tcp": "log-1.example:9092", "tls": true } }). `at` is empty, or
+// another address that the system named, as the members of a cluster do of each other: the composition says
+// which are allowed ("hosts": ["*.example:9092"]). It also says who signs in there, where somebody has to
+// ("user", "password"): this component is told the name, and not the password.
+//
+// What is said there is known to this component only. So a request that only looks may connect too, and is
+// not to change anything; and what a change says there is said again if the change has to be run again,
+// unless this component makes sure that it is not. Nobody can connect where the application is cut off: that
+// is an error (Offline), as when nobody answers.
+func Connect(system, at string) (*Line, error) {
+	line, err := To[struct {
+		Line                int64
+		At, User, Mechanism string
+	}](ask{"op": "connect", "system": system, "at": at})
+	if err != nil {
+		return nil, err
+	}
+	return &Line{line: line.Line, At: line.At, User: line.User, Mechanism: line.Mechanism}, nil
+}
+
+// Send sends these bytes.
+func (l *Line) Send(bytes []byte) error {
+	return tell(ask{"op": "send", "line": l.line, "bytes": base64.StdEncoding.EncodeToString(bytes)})
+}
+
+// Read waits for so many bytes, no fewer and no more, for some seconds at most.
+func (l *Line) Read(many int) ([]byte, error) {
+	q, err := written(ask{"op": "read", "line": l.line, "many": many})
+	if err != nil {
+		return nil, err
+	}
+	// (They come as they are, after a 0, with which no JSON begins.)
+	answer := exchange(q)
+	if len(answer) > 0 && answer[0] == 0 {
+		return answer[1:], nil
+	}
+	if _, err = heard[json.RawMessage](answer); err == nil {
+		err = &Error{Message: "the host sent no bytes"}
+	}
+	return nil, err
+}
+
+// Prove signs in with a system that has both sides prove that they know the password: `by` SCRAM-SHA-256 or
+// SCRAM-SHA-512. `hands` gives it what is said to it, as it wants to have that, and answers with what it says
+// to it. The host works out the proof, and this component sees that.
+func (l *Line) Prove(by string, hands func(said string) (string, error)) error {
+	type proof struct{ Say, Expects string }
+	proves := func(said string) (proof, error) {
+		return To[proof](ask{"op": "proof", "line": l.line, "by": by, "said": said})
+	}
+	it, err := proves("")
+	if err != nil {
+		return err
+	}
+	said, err := hands(it.Say)
+	if err != nil {
+		return err
+	}
+	if it, err = proves(said); err != nil {
+		return err
+	}
+	if said, err = hands(it.Say); err != nil {
+		return err
+	}
+	if said != it.Expects {
+		return Refuse(502, "%s does not know the password itself: it is not who it should be", l.At)
+	}
+	return nil
+}
+
+// Password has the host tell the system the password itself, where it wants to be told that (PLAIN), over an
+// encrypted connection only. All that the system hears until then is in the composition ("says", beside "user"
+// and "password"): each call sends the next message of it, and the answer to that is this component's to read. It
+// is told no message, and has no say in any.
+//
+// Do it before anything else: once this component has sent something on a connection itself, no password is told
+// there any more, and until the last of these messages is sent it can send nothing.
+func (l *Line) Password() error { return tell(ask{"op": "password", "line": l.line}) }
 
 // Undo says what to do should the request being handled come to nothing after all: the host calls
 // this component's `entrypoint`, the last thing promised first, until it is done. Say in `args` what was

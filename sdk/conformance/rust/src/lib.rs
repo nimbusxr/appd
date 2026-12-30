@@ -49,6 +49,25 @@ fn hosts() -> Result {
     }))
 }
 
+/// What is said to a system that does not speak HTTP. (The bytes that come have no text in them.)
+fn lines() -> Result {
+    let (line, quiet) = (connect("log", "")?, connect("quiet", "quiet-2.example:5432")?);
+    let both = [&line, &quiet].map(|l| json!([l.at, l.user, l.mechanism]));
+    let every: Vec<u8> = (0..=255).collect();
+    for many in [0, 1, 2, 3, 256] { line.send(&every[..many])?; }
+    let told = std::cell::RefCell::new(vec![]);
+    let hands = |answer: &'static str| { let told = &told; move |said: &str| { told.borrow_mut().push(format!("{answer} {said}")); Ok(if said.starts_with("n,,") { "r=abcd,s=c2FsdA==,i=4096" } else { answer }.to_string()) } };
+    let done = |answer: Result<()>| or_why(answer.map(|_| json!("done")));
+    let read = |line: &Line, many| or_why(line.read(many).map(Value::from));
+    ok(json!({
+        "lines": both,
+        "read": [read(&line, 0), read(&line, 5), read(&line, 256), read(&line, 1001), read(&quiet, 5)],
+        "proved": [done(line.prove("SCRAM-SHA-256", hands("v=ok"))), done(line.prove("SCRAM-SHA-512", hands("v=no"))), done(line.prove("SCRAM-SHA-256", |_| refuse(502, "it hung up"))), done(quiet.prove("SCRAM-SHA-256", hands("v=ok")))],
+        "password": [done(line.password()), done(quiet.password())], "told": told.take(),
+        "sent": done(quiet.send(b"x")), "away": or_why(connect("away", "").map(|_| Value::Null)), "nowhere": or_why(connect("nowhere", "").map(|_| Value::Null)),
+    }))
+}
+
 fn screens() -> Result {
     use screens::*;
     const FACE: Face = Face { shell: "shop.ui", team: "Tests" };
@@ -101,6 +120,7 @@ fn handle(r: &Request) -> Result {
         ("Screens", _) => screens(),
         ("Asked", _) => asked(r),
         ("Needs", _) => needs(r),
+        ("Lines", _) => lines(),
         ("Holds", _) => holds(r.condition().subject.is_some()),
         ("Book", _) => Ok(json!(book::page())),
         ("Blocks", _) => book::all(),

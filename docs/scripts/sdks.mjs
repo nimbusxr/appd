@@ -58,7 +58,7 @@ export function go(source) {
 			items.push(item);
 			if (other[1] === 'type' && lines[i].endsWith('struct {')) {
 				const end = lines.indexOf('}', i);
-				item.parts = fields(lines.slice(i + 1, end).map((line) => line.replace(/\s*`json:.*`$/, '')), /^\t\/\/ ?(.*)$/, /^\t(\w+)\s+(.*)$/);
+				item.parts = fields(lines.slice(i + 1, end).map((line) => line.replace(/\s*`json:.*`$/, '')), /^\t\/\/ ?(.*)$/, /^\t([A-Z]\w*)\s+(.*)$/);
 				i = end;
 			}
 		}

@@ -254,8 +254,8 @@ const GROUPS = [
 	}],
 	['Systems outside', '`outside` asks another system and waits for it. With `event` a component says what happened, and [others hear of it](/guides/events/) without anybody waiting.', {
 		rust: 'event outside outside_look outside_http outside_http_look undo address connect Line Line::send Line::read Line::prove Line::password',
-		go: 'Event Outside OutsideLook OutsideHTTP OutsideHTTPLook Reply Reply.Read Undo Address',
-		kotlin: 'event outside outsideLook outsideHttp outsideHttpLook undo address',
+		go: 'Event Outside OutsideLook OutsideHTTP OutsideHTTPLook Reply Reply.Read Undo Address Connect Line Line.Send Line.Read Line.Prove Line.Password',
+		kotlin: 'event outside outsideLook outsideHttp outsideHttpLook undo address connect Line',
 	}],
 	['The component itself', '', {
 		rust: 'config scope installed_as info',

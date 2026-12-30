@@ -4,6 +4,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 
 	appd "github.com/nimbusxr/appd/sdk/go"
 	. "github.com/nimbusxr/appd/sdk/go/screens"
@@ -64,6 +65,54 @@ func found(method string, args ...any) any {
 		return nil
 	}
 	return said
+}
+
+// What is said to a system that does not speak HTTP. (The bytes that come have no text in them.)
+func lines() (any, error) {
+	line, quiet := must(appd.Connect("log", "")), must(appd.Connect("quiet", "quiet-2.example:5432"))
+	every := make([]byte, 256)
+	for i := range every {
+		every[i] = byte(i)
+	}
+	for _, many := range []int{0, 1, 2, 3, 256} {
+		done(line.Send(every[:many]))
+	}
+	told := list{}
+	hands := func(answer string) func(string) (string, error) {
+		return func(said string) (string, error) {
+			told = append(told, answer+" "+said)
+			if strings.HasPrefix(said, "n,,") {
+				return "r=abcd,s=c2FsdA==,i=4096", nil
+			}
+			return answer, nil
+		}
+	}
+	did := func(err error) any {
+		if err != nil {
+			return why(err)
+		}
+		return "done"
+	}
+	read := func(line *appd.Line, many int) any {
+		heard, err := line.Read(many)
+		if err != nil {
+			return why(err)
+		}
+		all := list{}
+		for _, one := range heard {
+			all = append(all, one)
+		}
+		return all
+	}
+	connects := func(system string) any { _, err := appd.Connect(system, ""); return did(err) }
+	hungUp := func(string) (string, error) { return "", appd.Refuse(502, "it hung up") }
+	return appd.OK(with{
+		"lines":    list{list{line.At, orNull(line.User), orNull(line.Mechanism)}, list{quiet.At, orNull(quiet.User), orNull(quiet.Mechanism)}},
+		"read":     list{read(line, 0), read(line, 5), read(line, 256), read(line, 1001), read(quiet, 5)},
+		"proved":   list{did(line.Prove("SCRAM-SHA-256", hands("v=ok"))), did(line.Prove("SCRAM-SHA-512", hands("v=no"))), did(line.Prove("SCRAM-SHA-256", hungUp)), did(quiet.Prove("SCRAM-SHA-256", hands("v=ok")))},
+		"password": list{did(line.Password()), did(quiet.Password())}, "told": told,
+		"sent": did(quiet.Send([]byte("x"))), "away": connects("away"), "nowhere": connects("nowhere"),
+	})
 }
 
 func hosts() (any, error) {
@@ -179,6 +228,8 @@ func handle(r *appd.Request) (any, error) {
 		return asked(r)
 	case "Needs":
 		return needs(r)
+	case "Lines":
+		return lines()
 	case "Holds":
 		return appd.Holds(r.Condition().Subject != "")
 	case "Book":

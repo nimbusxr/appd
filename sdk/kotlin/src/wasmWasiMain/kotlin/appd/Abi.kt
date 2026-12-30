@@ -13,10 +13,10 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
 @WasmImport("appd", "call") private external fun hostCall(at: Int, length: Int): Int
 @WasmImport("appd", "result_read") private external fun resultRead(at: Int)
 
-private fun read(length: Int, from: (Int) -> Unit): String = if (length == 0) "" else withScopedMemoryAllocator { memory ->
+private fun read(length: Int, from: (Int) -> Unit): ByteArray = if (length == 0) ByteArray(0) else withScopedMemoryAllocator { memory ->
     val at = memory.allocate(length)
     from(at.address.toInt())
-    ByteArray(length) { (at + it).loadByte() }.decodeToString()
+    ByteArray(length) { (at + it).loadByte() }
 }
 
 private fun <T> written(text: String, to: (Int, Int) -> T): T = withScopedMemoryAllocator { memory ->
@@ -26,6 +26,8 @@ private fun <T> written(text: String, to: (Int, Int) -> T): T = withScopedMemory
     to(at.address.toInt(), bytes.size)
 }
 
-internal fun input(): String = read(inputLen(), ::inputRead)
+internal fun input(): String = read(inputLen(), ::inputRead).decodeToString()
 internal fun output(text: String) = written(text, ::output)
-internal fun exchange(question: String): String = read(written(question, ::hostCall), ::resultRead)
+internal fun exchange(question: String): String = exchanged(question).decodeToString()
+/** The same, for an answer that may be no text. */
+internal fun exchanged(question: String): ByteArray = read(written(question, ::hostCall), ::resultRead)
