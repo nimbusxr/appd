@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.2026123001](https://github.com/nimbusxr/appd/compare/sdk-v0.1.2026122903...sdk-v0.1.2026123001) (2026-12-30)
+
+
+### Features
+
+* A server in a building, and a device, may ask systems outside ([#37](https://github.com/nimbusxr/appd/issues/37)) ([74aada9](https://github.com/nimbusxr/appd/commit/74aada9112748b6cc5d4319c8f8508692a2cf8ef))
+* **sdk:** A component can tell that nobody knows whether something was done outside ([#35](https://github.com/nimbusxr/appd/issues/35)) ([d1bda99](https://github.com/nimbusxr/appd/commit/d1bda99d1222a3a11f5aea25ccb6a21628d6542b))
+* **sdk:** A component in Go or Kotlin is connected to a system that does not speak HTTP ([#29](https://github.com/nimbusxr/appd/issues/29)) ([110b047](https://github.com/nimbusxr/appd/commit/110b047d0223902954fda7d39eeca034c599de90))
+* **sdk:** Go has what Rust and Kotlin have for a press that is signed ([#34](https://github.com/nimbusxr/appd/issues/34)) ([6bfd896](https://github.com/nimbusxr/appd/commit/6bfd89651c8b2e2bc6c9740ade2b072550bd6a55))
+* **starters:** The pieces in building blocks for components in Go and Kotlin ([#30](https://github.com/nimbusxr/appd/issues/30)) ([9097a96](https://github.com/nimbusxr/appd/commit/9097a96e74bc4d4bb2c23ac5d149e5a33cfacc18))
+
+
+### Bug Fixes
+
+* **edge:** A change that the origin was slow to answer is at a node once ([#23](https://github.com/nimbusxr/appd/issues/23)) ([e398218](https://github.com/nimbusxr/appd/commit/e398218e6626decc1ff2267d0101b810d54bd50c))
+* **edge:** What the origin counted too is there once, whoever brings its copy ([#36](https://github.com/nimbusxr/appd/issues/36)) ([07afa46](https://github.com/nimbusxr/appd/commit/07afa46fd321ae8d75d09879ec8e1db4e6f66436))
+* No key is in a composition, and none reaches a device ([#25](https://github.com/nimbusxr/appd/issues/25)) ([e404afd](https://github.com/nimbusxr/appd/commit/e404afd27406a270d99f3402a24af3ebcc57414c))
+
 ## [0.1.2026122903](https://github.com/nimbusxr/appd/compare/sdk-v0.1.2026122902...sdk-v0.1.2026122903) (2026-12-29)
 
 
