@@ -85,8 +85,8 @@ Feature: Pieces of the app's own among what a component draws
     And the desk app is opened with the "appd-starter://open?at=${sys:host.url}/piece-phone-starter/main/desk/view" link
     And the "The left box" button is shown in the desk app
     When the "The left box" button is tapped in the desk app
-    Then the desk app shows "It is the left one"
-    And the desk app shows "You took the left box"
+    Then the desk app shows "You took the left box"
+    And the desk app shows "It is the left one"
     And the desk app shows "Without that piece"
 
   @ios
@@ -103,8 +103,8 @@ Feature: Pieces of the app's own among what a component draws
     And the desk app is opened with the "appd-plain://open?at=${sys:host.url}/piece-touch/main/desk/view" link
     And the "The left box" button is shown in the desk app
     When the "The left box" button is tapped in the desk app
-    Then the desk app shows "It is the left one"
-    And the desk app shows "You took the left box"
+    Then the desk app shows "You took the left box"
+    And the desk app shows "It is the left one"
     And the desk app does not show "It is the right one"
 
   @android
@@ -122,8 +122,8 @@ Feature: Pieces of the app's own among what a component draws
     And the desk app is opened with the "appd-starter://open?at=http://localhost:8787/piece-droid-starter/main/desk/view" link
     And the "The left box" button is shown in the desk app
     When the "The left box" button is tapped in the desk app
-    Then the desk app shows "It is the left one"
-    And the desk app shows "You took the left box"
+    Then the desk app shows "You took the left box"
+    And the desk app shows "It is the left one"
     And the desk app shows "Without that piece"
 
   @android
@@ -157,6 +157,6 @@ Feature: Pieces of the app's own among what a component draws
     And the desk app is opened with the "appd-plain://open?at=http://localhost:8787/piece-droid-touch/main/desk/view" link
     And the "The left box" button is shown in the desk app
     When the "The left box" button is tapped in the desk app
-    Then the desk app shows "It is the left one"
-    And the desk app shows "You took the left box"
+    Then the desk app shows "You took the left box"
+    And the desk app shows "It is the left one"
     And the desk app does not show "It is the right one"

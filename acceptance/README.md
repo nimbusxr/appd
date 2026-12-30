@@ -103,6 +103,9 @@ One that kills a host in the middle of a request does so once it can be seen tha
 handled, and not after a while (`node acceptance/helper.mjs interrupt <request> --once <address>:<name>=<value>`), and checks that
 something was killed and came back. Without that check it passes on a busy machine although nothing died.
 
+What goes by itself, as the message does that says what became of a press, is looked at first, and what stays after it: reading
+a phone's screen takes a second or more, and the message is there for a few.
+
 What stands around the host is one service of `axx.yaml` (`around`), and `compose.yaml` says what is in it. Whatever else a
 scenario needs beside the host goes in there, and not into a script.
 

@@ -22,8 +22,8 @@ Feature: A Flutter app shows what components draw
     And the desk app is opened with the "appd-flutter://open?at=http://localhost:8787/flutter-droid/main/desk/view" link
     And the "The left box" button is shown in the desk app
     When the "The left box" button is tapped in the desk app
-    Then the desk app shows "It is the left one"
-    And the desk app shows "You took the left box"
+    Then the desk app shows "You took the left box"
+    And the desk app shows "It is the left one"
     And the desk app shows "Without that piece"
 
   @ios
@@ -40,8 +40,8 @@ Feature: A Flutter app shows what components draw
     And the desk app is opened with the "appd-flutter://open?at=${sys:host.url}/flutter-phone/main/desk/view" link
     And the "The left box" button is shown in the desk app
     When the "The left box" button is tapped in the desk app
-    Then the desk app shows "It is the left one"
-    And the desk app shows "You took the left box"
+    Then the desk app shows "You took the left box"
+    And the desk app shows "It is the left one"
     And the desk app shows "Without that piece"
 
   @android

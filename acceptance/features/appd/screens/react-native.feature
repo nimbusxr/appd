@@ -177,8 +177,8 @@ Feature: An app in React Native shows what components draw
     And the library app is opened with the "appd-library://open?at=http://localhost:8787/react-solid/main/desk/view" link
     And the "The left box" button is shown in the library app
     When the "The left box" button is tapped in the library app
-    Then the library app shows "It is the left one"
-    And the library app shows "You took the left box"
+    Then the library app shows "You took the left box"
+    And the library app shows "It is the left one"
     And the library app shows "Over the left one"
     And the library app shows "Without that piece"
 
@@ -196,7 +196,7 @@ Feature: An app in React Native shows what components draw
     And the library app is opened with the "appd-library://open?at=${sys:host.url}/react-solids/main/desk/view" link
     And the "The left box" button is shown in the library app
     When the "The left box" button is tapped in the library app
-    Then the library app shows "It is the left one"
-    And the library app shows "You took the left box"
+    Then the library app shows "You took the left box"
+    And the library app shows "It is the left one"
     And the library app shows "Over the left one"
     And the library app shows "Without that piece"
