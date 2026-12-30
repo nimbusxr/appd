@@ -243,7 +243,7 @@ curl -X POST http://127.0.0.1:8787/library/main/holds -H 'x-subject: emil' -d '{
 
 ## Or take it back
 
-If it was a bad idea, write the old version there instead, and apply the file. Whoever had the new one gets the old one with their next request, and what the variant had added to others goes with it. What it stored stays:
+If it was a bad idea, write the old version there instead, and apply the file. Every version you published is still there. If the new one stores its records in another form, [release it in two steps](/guides/records/#so-that-you-can-go-back), and this works as well. Whoever had the new one gets the old one with their next request, and what the variant had added to others goes with it. What it stored stays:
 
 ```yaml title="library/live/library.yaml"
 application: library

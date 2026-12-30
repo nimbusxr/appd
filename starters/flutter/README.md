@@ -2,7 +2,7 @@
 
 `AppdScreens(at: 'https://…')` is a whole app for one application, and the only line such an app needs: the application's name at the top,
 the way back, the ways along the bottom, a line for what became of a press, and the screens, drawn by `appd_blocks` of
-[`sdk/dart`](../../sdk/dart/README.md). A trial: it draws building blocks, and none of the larger pieces that the libraries beside it know.
+[`sdk/dart`](../../sdk/dart/README.md). Experimental, as its interface may still change. It draws building blocks, and none of the larger pieces that the libraries beside it know.
 
 - `pieces:` what the app draws itself, by name: a map, a camera. `code`, which holds a text up as a QR code for another device, is there already.
 - `words:` what it says by itself, for an app in another language.

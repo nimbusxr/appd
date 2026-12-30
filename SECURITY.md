@@ -1,6 +1,6 @@
 # Security Policy
 
-appd is in beta and experimental. Do not trust it with anything you cannot afford to lose or to have read.
+Thank you for looking at how appd holds up. This page says how to tell us what you found, and what counts.
 
 ## Supported versions
 
@@ -30,7 +30,7 @@ to hear of any way around one of them. For example:
 
 These are known, and are no vulnerabilities by themselves:
 
-- All components in a process are kept apart by V8 and WebAssembly only. For components you do not trust, run the image in gVisor.
+- Components in one process are kept apart by WebAssembly and V8. Whoever runs components by strangers puts gVisor around the image as well.
 - Whoever holds the operator's key may do everything.
 - The examples are samples. Their sign-in, payment provider and keys are made up, and the private keys in `acceptance/keys/` and
   `examples/kafka/keys/` are for tests: never use them anywhere.

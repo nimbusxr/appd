@@ -1,13 +1,22 @@
 ---
 title: Security
-description: What appd takes care of, what is left to whoever builds or runs an application, and what nobody takes care of yet.
+description: How components are kept apart, what appd takes care of, and what is left to whoever builds or runs an application.
 ---
 
-This page is in three parts: what appd takes care of, what is left to you, and what nobody takes care of yet. The third part is as important as the first. appd is in beta, and nobody outside the project has reviewed any of this.
+## The sandbox
 
-The numbers are requirements of [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en), a public list of what a secure application has to do. For each one here there is at least one test, tagged with its number. OWASP certifies nobody, and this page is no certificate either.
+Every component runs in V8, the engine that keeps the pages of the web apart in Chrome.
+
+- **Its code is WebAssembly**, which reaches only the memory it was given. appd runs no JavaScript that a component's author wrote.
+- **Each component has an isolate of its own.** It sees nothing of another component: not its memory, and not its records.
+- **Nothing else is in there.** No files, no network and no clock. A component can only ask appd, through five functions, and appd gives it what its manifest and the composition say.
+- **On a server there is a wall around all of that.** The process has only the files and the system calls it needs, and can start no other program.
+
+If you want to run components that strangers wrote, put one more wall around the image: gVisor, with `runtimeClassName: gvisor` on Kubernetes or `--runtime=runsc` with Docker. The authors of workerd advise that for such code. Your application stays as it is, and a change takes about three times the processor time.
 
 ## What appd takes care of
+
+The numbers are requirements of [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en), a public list of what a secure application has to do. For each one here there is at least one test, tagged with its number, which you can read and run. These are our own tests, and not an audit by somebody else.
 
 ### Requests and answers
 
@@ -77,9 +86,8 @@ These are programs that somebody lets in to act for them, over MCP.
 - **Whom you trust.** What a trusted team signs is run. The limits are there for mistakes: a component that is slow on purpose can still hold up its process for most of a minute.
 - **The log.** It goes to the output of the process. Collect it somewhere else.
 
-## What nobody takes care of yet
+## What to keep in mind
 
-- **Code by people you don't trust.** Components are kept apart from each other, but inside one process.
 - **Whether a device is what it says.** appd knows a device by its key. Whether somebody changed the app on it, it cannot tell. That is why the origin decides everything again.
 - **Everything else on the machine.** Where a device is a program with a port of its own, as in a building, any other program on that machine can talk to it, and cut it off. Inside an app, only the app can.
 - **A building's server that somebody has taken over.** It can tell the people there anything. To the origin it is a device like any other, so the damage ends with what its scopes were given.

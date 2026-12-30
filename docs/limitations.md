@@ -36,8 +36,8 @@ What this does **not** establish:
 
 ## Limitations
 
-What somebody who builds or runs an application would run into is on the website, on the page
-[What appd does not do yet](src/content/docs/explanations/limits.md), and only there. This is what else we know: the details behind it, what
+The numbers and what is not there yet are on the website, on the page [Limits](src/content/docs/explanations/limits.md), and what
+matters while one does something is in the guide about it. This is what else we know: the details behind it, what
 was measured, and what concerns only those who work on appd.
 
 **Substrate**

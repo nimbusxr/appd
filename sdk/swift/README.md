@@ -2,7 +2,7 @@
 
 For an app in SwiftUI that shows the screens which components make. The SDK asks for the screens and sends what is pressed.
 It draws nothing: the views, the texts in the fields and the way back are the app's. (`AppdBlocks`, another product of this package,
-is a trial that does draw: `Blocks(piece["blocks"], in: panel)` shows what a component made of rows, letters and lines itself, and
+does draw: `Blocks(piece["blocks"], in: panel)` shows what a component made of rows, letters and lines itself, and
 `BlockScreen(screen)` a whole screen of that.)
 
 ```swift
