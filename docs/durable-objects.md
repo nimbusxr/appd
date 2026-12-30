@@ -30,7 +30,7 @@ It is their advice that we take, and none of their services: appd runs on [worke
 
 ## Where appd does not do what is recommended
 
-- **Our own tables have no numbered versions.** Nobody runs appd yet: another version of it begins with nothing stored. Before somebody does, they need them.
+- **Our own tables have no numbered versions.** No release has changed one so far. The first that does has to bring what is stored into the new form by itself, and needs them.
 - **How many parts there are is fixed.** Another number would mean moving what is there.
 
 ## The rest of the host

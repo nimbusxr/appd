@@ -1,6 +1,6 @@
-# The SDK for React Native (a trial)
+# The SDK for React Native
 
-For an app in React Native, on iPhone and on Android, whose screens the components of an application say. It draws **building blocks**
+Experimental, as its interface may still change. For an app in React Native, on iPhone and on Android, whose screens the components of an application say. It draws **building blocks**
 ([`schemas/blocks.schema.json`](../schemas/blocks.schema.json)), so that the app need not be built again for a screen or a look that nobody
 had thought of. It has no words, no colors of its own and no way back: a library has those ([`starters/react-native`](../../starters/README.md)), or your app.
 

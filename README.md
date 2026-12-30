@@ -23,10 +23,9 @@ It is an implementation of *spatiotemporal composability* ([arXiv:2608.25512](ht
 **Using appd?** Everything is at **[appd.nimbusxr.us](https://appd.nimbusxr.us)**: a tutorial, the guides, and how it works.
 [Installing it](https://appd.nimbusxr.us/guides/install/) is one command, with Homebrew or a script, and on a server a container image.
 
-> [!WARNING]
-> **appd is an experiment, in beta.** Nobody runs it in production. Manifests, SDKs, commands and what is stored may change
-> from one release to the next, without a way back. Try it, break it, tell us, and keep nothing in it that you cannot lose.
-> [What it does not do yet](https://appd.nimbusxr.us/explanations/limits/).
+> [!NOTE]
+> **appd is in beta, and moves fast.** Build something with it, break it, and [tell us](https://github.com/nimbusxr/appd/issues)
+> what happened. While it is `0.x`, a release may change manifests, SDKs, commands and what is stored, and its notes say so.
 
 ## What it rests on
 

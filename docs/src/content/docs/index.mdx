@@ -135,7 +135,7 @@ import { tally } from '../../lib/tally.mjs';
 
 <section class="pane">
 <h2>What there is today</h2>
-<p><b>Supported</b>: automated tests show it working, and we fix what breaks. <b>Experimental</b>: it works, but it may still change a lot, or go. appd as a whole is in beta, and nobody runs a business on it yet.</p>
+<p><b>Supported</b>: automated tests show it working, and we fix what breaks. <b>Experimental</b>: it works, but it may still change a lot, or go. appd as a whole is in beta and moves fast.</p>
 </section>
 
 <dl class="state">
@@ -143,30 +143,31 @@ import { tally } from '../../lib/tally.mjs';
 <div><dt>Records</dt><dd>Each an object with its own storage</dd><span class="is">Supported</span><span class="read"><a href="/guides/records/">Choosing your records</a></span></div>
 <div><dt>Releases</dt><dd>To everybody, or to some people first</dd><span class="is">Supported</span><span class="read"><a href="/guides/rollout/">Releasing to some first</a></span></div>
 <div><dt>Without a connection</dt><dd>On phones, in browsers and on a building’s servers</dd><span class="is">Supported</span><span class="read"><a href="/guides/offline/">Working offline</a></span></div>
-<div><dt>Web, iPhone and Android</dt><dd>With starter packages for React, SwiftUI and Compose</dd><span class="is">Supported</span><span class="read"><a href="/tutorials/screens/">Your first screens</a></span></div>
+<div><dt>Web, iPhone and Android</dt><dd>With UI libraries for React, SwiftUI and Compose</dd><span class="is">Supported</span><span class="read"><a href="/tutorials/screens/">Your first screens</a></span></div>
 <div><dt>Several machines</dt><dd>In two regions, with an S3-compatible bucket each</dd><span class="is experimental">Experimental</span><span class="read"><a href="/guides/servers/">On your own servers</a></span></div>
 <div><dt>Building blocks</dt><dd>Screens that components draw</dd><span class="is experimental">Experimental</span><span class="read"><a href="/references/blocks/">The building blocks</a></span></div>
 <div><dt>Flutter and React Native</dt><dd>Both phones from one app</dd><span class="is experimental">Experimental</span><span class="read"><a href="/tutorials/screens/">Your first screens</a></span></div>
-<div><dt>An installer</dt><dd>With Homebrew, a script or a container image, for macOS and Linux</dd><span class={version ? 'is' : 'is planned'}>{version ? 'Supported' : 'Planned'}</span><span class="read"><a href="/guides/install/">Installing appd</a></span></div>
+<div><dt>An installer</dt><dd>With Homebrew, a script or a container image, for macOS, Linux and Windows with WSL</dd><span class={version ? 'is' : 'is planned'}>{version ? 'Supported' : 'Planned'}</span><span class="read"><a href="/guides/install/">Installing appd</a></span></div>
 </dl>
 
 <section class="tiles four">
 <a class="which" href="/tutorials/first-app/"><Kind of="tutorials" /><div><h3>Tutorials</h3><p>Build a small application from an empty folder, step by step.</p></div></a>
 <a class="which" href="/guides/records/"><Kind of="guides" /><div><h3>Guides</h3><p>Get one thing done, once you know your way around.</p></div></a>
 <a class="which" href="/references/cli/"><Kind of="references" /><div><h3>References</h3><p>Look up a command, a manifest or a function.</p></div></a>
-<a class="which" href="/explanations/how-it-works/"><Kind of="explanations" /><div><h3>Explanations</h3><p>Understand how it works, what is safe and what is missing.</p></div></a>
+<a class="which" href="/explanations/how-it-works/"><Kind of="explanations" /><div><h3>Explanations</h3><p>Understand how it works, and how it is kept safe.</p></div></a>
 </section>
 
 <section class="two">
 <div class="pane">
-<h2>When to take something else</h2>
+<h2>Bleeding edge, and open</h2>
 <ul class="list">
-<li><b>One small team, one release.</b> A web framework and a database are less to learn.</li>
-<li><b>Questions across all the data.</b> There are no tables to join and no search. Reports belong in a store made for them.</li>
-<li><b>Code from people you do not trust.</b> Components are kept apart, but in one process.</li>
+<li><b>It is new ground.</b> appd builds on the newest parts of workerd, and changes quickly. Each release says what is different.</li>
+<li><b>Everything is in the open.</b> The code, the tests, and why we decided what we did. Break something, and tell us how.</li>
+<li><b>It is yours.</b> Apache 2.0, on your own machines, with no account anywhere.</li>
 </ul>
+<div class="acts"><a class="b" href="https://github.com/nimbusxr/appd">See it on GitHub</a></div>
 </div>
-<div class="pane end"><Mark /><h2>Put two components together, and take one away again.</h2><p>The tutorial begins with an empty folder. You need a Mac or a Linux machine.</p><div class="acts"><a class="b main" href="/tutorials/first-app/">Start the tutorial</a></div></div>
+<div class="pane end"><Mark /><h2>Put two components together, and take one away again.</h2><p>The tutorial begins with an empty folder. You need a Mac, a Linux machine, or Windows with WSL.</p><div class="acts"><a class="b main" href="/tutorials/first-app/">Start the tutorial</a></div></div>
 </section>
 
 </div>

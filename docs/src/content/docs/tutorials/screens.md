@@ -679,8 +679,6 @@ xcrun simctl install booted flutter/build/ios/iphonesimulator/Runner.app
 xcrun simctl launch booted org.example.libraryApp
 ```
 
-[Some things](/explanations/limits/#screens) an app in Flutter cannot do yet. The library needs none of them.
-
 ### React Native
 
 This, too, is one app for both phones. React Native needs a project for each of them, with some twenty files that are much the same in every app. One for our library is in appd's repository, so there is nothing to write. Clone it beside the library, if it is not there already:
@@ -737,8 +735,6 @@ npm install @nimbusxr/appd-react-native-ui @nimbusxr/appd-react-native react-nat
 ```
 
 Then `AppdScreens` is one view among yours. For a camera, a map, a view in three dimensions or going on without a connection, add `@nimbusxr/appd-react-native-camera`, `-map`, `-scene` or `-node`. This was done with React Native 0.89.
-
-[Some things](/explanations/limits/#screens) an app in React Native cannot do yet, the same as in Flutter.
 
 ### Lend a book there
 

@@ -301,7 +301,7 @@ Whatever you choose, tell people what they are looking at. An answer that a devi
 
 Here a program of its own was the device. An app that people open can carry the same inside it, and nothing about your components or their screens is different then. None of your components is in the app when you build it: it fetches them the first time it has a connection, and what you release later as well.
 
-- **A web app** says `"offline": true` in its `web.json`. The browser gets what it needs with the page.
+- **A web app** says `"offline": true` in its `web.json`. The browser gets what it needs with the page, about two megabytes, once. This takes Chrome 137, Firefox 153, Safari 27 or newer. Safari deletes what a page keeps after seven days without a visit, unless the page is on the home screen.
 - **An app for iPhone** names the product `AppdNode` beside `AppdUI`, `.product(name: "AppdNode", package: "appd-swift")`, and hands over `node: .linked`: `AppdScreens(at: "…", node: .linked)`.
 - **An app for Android** names the library beside the other, `implementation("us.nimbusxr.appd:android-node:0.1.+")`. The SDK finds it there, so nothing is said in the code.
 - **An app in Flutter** names the package `appd_node: ^0.1.0`, and hands over `linked` from it: `AppdScreens(at: '…', node: linked)`.

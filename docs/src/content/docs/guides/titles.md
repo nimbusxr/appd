@@ -124,7 +124,7 @@ appd hands them out as they are. A name ends with `.json`, `.txt` or nothing, an
 
 A name is one part of the address. What a certificate authority looks for under `/.well-known/acme-challenge/` is two, and is for whoever gets your certificate to answer: the balancer.
 
-The files say nothing without the apps, which have to name the domain too. For iOS that is `applinks:library.example` among the app's associated domains. For Android it is an intent filter for `https://library.example` with `android:autoVerify="true"`. Then a link comes into the app like any other. (The SDKs' own tests cover what an app does with such a link. We have not seen a phone hand one over, which takes a real domain and a signed app.) The starter packages for SwiftUI, Compose, Flutter and React Native pass it on by themselves. (With React Native, the iPhone app itself hands links to it, in two lines: `appd/examples/library/react-native/ios/Library/App.swift` has them.) If you draw the screens yourself, give it to `app.open(link:)` in Swift, `app.open(link)` in Kotlin, `app.follow(FromLink(link, development: false))` in Dart, or `led(link, at)` in React Native, where `at` is the address that your app shows: you get the place it leads to. It has to be one of the application that is open, and nothing else in the link counts, since anybody can send one.
+The files say nothing without the apps, which have to name the domain too. For iOS that is `applinks:library.example` among the app's associated domains. For Android it is an intent filter for `https://library.example` with `android:autoVerify="true"`. Then a link comes into the app like any other. The starter packages for SwiftUI, Compose, Flutter and React Native pass it on by themselves. (With React Native, the iPhone app itself hands links to it, in two lines: `appd/examples/library/react-native/ios/Library/App.swift` has them.) If you draw the screens yourself, give it to `app.open(link:)` in Swift, `app.open(link)` in Kotlin, `app.follow(FromLink(link, development: false))` in Dart, or `led(link, at)` in React Native, where `at` is the address that your app shows: you get the place it leads to. It has to be one of the application that is open, and nothing else in the link counts, since anybody can send one.
 
 ### Several applications at one address
 
@@ -141,9 +141,9 @@ wellKnown:
 
 Only whoever operates appd can say this. A team that releases its own components cannot, because the file speaks for the whole domain.
 
-### Before you rely on it
+### Try it on your domain
 
-Phones check the real domain, over HTTPS and without redirects, so this cannot be tried on your own machine from end to end.
+Phones check the real domain, over HTTPS and without redirects, so try this where your application is, and not on your own machine.
 
 An iPhone does not ask your domain itself. It asks a server of Apple's, which fetches your file within 24 hours, and it looks for a newer one about once a week. So have the file in place before the app is out. While you develop, `applinks:library.example?mode=developer` has the phone ask your domain directly. That only works for an app signed for development, on a phone whose owner has allowed it.
 
