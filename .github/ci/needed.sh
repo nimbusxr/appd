@@ -17,7 +17,7 @@ case "${1:-}" in
       case "$file" in
         "") ;;
         # What only people read, the website, and what runs against a host that is up (the scenarios).
-        *.md | docs/* | LICENSE | NOTICE | acceptance/features/* | acceptance/demos/* | .github/ISSUE_TEMPLATE/* | .github/*.svg | .github/*.jpg) ;;
+        *.md | docs/* | LICENSE | NOTICE | osv-scanner.toml | acceptance/features/* | acceptance/demos/* | .github/ISSUE_TEMPLATE/* | .github/*.svg | .github/*.jpg) ;;
         sdk/swift/*) apple=true ;;
         # The host's types are made from Rust, and Rust's tests read these.
         framework/host/src/*.gen.ts | framework/host/src/edge.ts) rust=true web=true ;;
@@ -30,7 +30,7 @@ case "${1:-}" in
         # The image is started with this page's compose.yaml.
         docs/src/content/docs/guides/servers.md) download=true ;;
         # What is in no download and in no image, and builds none. Here too, what no line knows needs it. (README.md is in each: as a text it breaks nothing.)
-        "" | *.md | docs/* | acceptance/* | examples/* | lefthook.yml) ;;
+        "" | *.md | docs/* | acceptance/* | examples/* | lefthook.yml | osv-scanner.toml) ;;
         sdk/go/* | sdk/kotlin/* | sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/* | sdk/publish/*) ;;
         starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/* | starters/pieces/go/* | starters/pieces/kotlin/*) ;;
         # What release-please goes by: release.yml tries that each time.
@@ -41,7 +41,7 @@ case "${1:-}" in
       esac
       case "$file" in
         # What is in none of the scenarios that need no phone: the website, the videos, the phones, and what only other workflows go by.
-        "" | *.md | docs/* | LICENSE | NOTICE | lefthook.yml | .gitignore) ;;
+        "" | *.md | docs/* | LICENSE | NOTICE | lefthook.yml | osv-scanner.toml | .gitignore) ;;
         sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/* | starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/*) ;;
         starters/pieces/go/* | starters/pieces/kotlin/*) ;;
         acceptance/demos/* | acceptance/test-ios/* | acceptance/test-android/* | acceptance/test-flutter/* | */ios/* | */android/* | */flutter/* | examples/library/react-native/*) ;;

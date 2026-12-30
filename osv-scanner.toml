@@ -1,0 +1,15 @@
+# Notices about packages in Cargo.lock that are nothing to act on, for whoever scans this repository (OpenSSF Scorecard and
+# osv-scanner read this file). A new one goes in here only with the reason why it does no harm.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2023-0057"
+reason = "It is about the crate inventory from crates.io, which is not used here. Ours is a component of an example (examples/omnichannel/components/inventory) that has the same name."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2023-0058"
+reason = "It is about the crate inventory from crates.io, which is not used here. Ours is a component of an example (examples/omnichannel/components/inventory) that has the same name."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-04-01
+reason = "It says that nobody looks after chrono any more, and of no fault in it. It comes with object_store, which framework/relay reaches the buckets with. Look again whether object_store has another one by then."
