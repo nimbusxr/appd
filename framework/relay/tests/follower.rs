@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use appd_relay::copy::{Bucket, copy, log_key, snapshot_key};
 use appd_relay::gone::{Left, gone, who_is_left};
-use appd_relay::key::{May, may_start};
+use appd_relay::key::{Alike, May, may_start};
 use appd_relay::room::may_leave;
 use appd_relay::relay::{Begin, Relay};
 use appd_relay::rules::{Alarm, Answer, Place, first_epoch};
@@ -485,25 +485,77 @@ async fn one_that_leaves_waits_for_nobody_only_where_nobody_else_is_signed_in() 
 #[tokio::test]
 async fn whoever_has_another_key_does_not_start_beside_others_and_may_once_they_are_gone() {
     let here = region("here");
-    let may = async |address, key: &str, now| may_start(&here, address, key.as_bytes(), now).await.unwrap();
+    let may = async |address, key: &str, now| may_start(&here, address, key.as_bytes(), None, now).await.unwrap();
     let (first, second) = ("10.0.0.1:7000", "10.0.0.2:7000");
     assert_eq!(may(first, "one", 100_000).await, May::Start, "nobody ever was here");
-    assert_eq!(may(second, "another", 101_000).await, May::NotYet, "the first is not signed in yet");
+    assert_eq!(may(second, "another", 101_000).await, May::NotYet(Alike::Key), "the first is not signed in yet");
     assert_eq!(may(second, "one", 101_000).await, May::Start);
     here.create("nodes/a.json", node("a", first, 200_000, 1)).await.unwrap();
-    assert_eq!(may(second, "another", 150_000).await, May::NotBeside(vec![first.into()]));
+    assert_eq!(may(second, "another", 150_000).await, May::NotBeside(Alike::Key, vec![first.into()]));
     assert_eq!(may(second, "one", 150_000).await, May::Start);
     // That one never came, and the first is gone for good, without a word: its lease is over.
     assert_eq!(may(second, "another", 200_001).await, May::Start);
-    assert_eq!(may(first, "one", 200_002).await, May::NotYet, "now it is the other way round");
+    assert_eq!(may(first, "one", 200_002).await, May::NotYet(Alike::Key), "now it is the other way round");
     let said = String::from_utf8(read(&here, "key.json").await.unwrap()).unwrap();
     assert!(!said.contains("another"), "the bucket has a fingerprint, not the key: {said}");
 }
 
 #[tokio::test]
+async fn whoever_asks_other_systems_outside_does_not_start_beside_others_either() {
+    let here = region("here");
+    let may = async |address, asks: Option<&str>, now| may_start(&here, address, b"one", asks, now).await.unwrap();
+    let (first, second) = ("10.0.0.1:7000", "10.0.0.2:7000");
+    let (printer, moved) = (r#"{"printer":{"url":"http://10.0.0.7:9100"}}"#, r#"{"printer":{"key":"made-up-1","url":"https://printer.example"}}"#);
+    assert_eq!(may(first, Some(printer), 100_000).await, May::Start);
+    assert_eq!([may(second, Some(moved), 101_000).await, may(second, None, 101_000).await], [May::NotYet(Alike::Outside), May::NotYet(Alike::Outside)]);
+    assert_eq!(may(second, Some(printer), 101_000).await, May::Start);
+    here.create("nodes/a.json", node("a", first, 200_000, 1)).await.unwrap();
+    for asks in [Some(moved), None] {
+        assert_eq!(may(second, asks, 150_000).await, May::NotBeside(Alike::Outside, vec![first.into()]));
+    }
+    // A key that is another one is said first: with that nothing else can be compared.
+    assert_eq!(may_start(&here, second, b"another", Some(printer), 150_000).await.unwrap(), May::NotBeside(Alike::Key, vec![first.into()]));
+    // All were stopped to change it.
+    assert_eq!(may(second, Some(moved), 200_001).await, May::Start);
+    let said = String::from_utf8(read(&here, "key.json").await.unwrap()).unwrap();
+    assert!(!["printer", "http", "made-up"].iter().any(|word| said.contains(word)), "the bucket has a fingerprint and no more: {said}");
+    // One without any starts beside those of an earlier appd, which say nothing of it; and leaves nothing that they would not have written.
+    assert_eq!(may(first, None, 300_000).await, May::Start);
+    assert!(!String::from_utf8(read(&here, "key.json").await.unwrap()).unwrap().contains("outside"));
+}
+
+/// A file with this in it, which these may read.
+fn file(name: &str, text: &str, mode: u32) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let at = std::env::temp_dir().join(format!("appd-outside-{}-{name}.json", std::process::id()));
+    std::fs::write(&at, text).unwrap();
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode)).unwrap();
+    at.display().to_string()
+}
+
+#[test]
+fn the_file_with_the_systems_outside_is_read_by_nobody_else_and_no_key_in_it_is_said() {
+    let fine = r#"{ "printer": { "url": "http://10.0.0.7:9100" }, "payments": { "url": "https://api.payments.example", "key": "made-up-1" } }"#;
+    let read = |name: &str, text: &str, mode: u32| { let at = file(name, text, mode); let said = appd_relay::outside::read(&at); std::fs::remove_file(at).unwrap(); said };
+    let said = read("fine", fine, 0o600).unwrap();
+    assert!(said.is_some());
+    // It says the same in whatever order it is written.
+    assert_eq!(read("turned", r#"{"payments":{"key":"made-up-1","url":"https://api.payments.example"},"printer":{"url":"http://10.0.0.7:9100"}}"#, 0o440).unwrap(), said);
+    for (name, text, mode, says) in [
+        ("everybody", fine, 0o644, "everybody on this machine"), ("written", fine, 0o602, "everybody on this machine"), ("broken", "{ \"payments\": { \"key\": \"made-up-1\" ", 0o600, "is no JSON"), ("bare", "made-up-1", 0o600, "is no JSON"),
+        ("clear", r#"{ "payments": { "url": "http://10.0.0.8", "key": "made-up-1" } }"#, 0o600, "its address is not https"),
+    ] {
+        let why = read(name, text, mode).unwrap_err();
+        assert!(why.contains(says) && why.contains(&format!("{name}.json")) && !why.contains("made-up"), "{name}: {why}");
+    }
+    // There need not be one, nor anything in it.
+    assert_eq!([appd_relay::outside::read("/nowhere/outside.json").unwrap(), read("empty", "{}", 0o600).unwrap()], [None, None]);
+}
+
+#[tokio::test]
 async fn of_several_with_different_keys_that_start_at_once_one_key_wins() {
     let here = region("here");
-    let all = futures::future::join_all([("10.0.0.1:7000", "one"), ("10.0.0.2:7000", "two"), ("10.0.0.3:7000", "three")].map(|(address, key)| may_start(&here, address, key.as_bytes(), 100_000))).await;
+    let all = futures::future::join_all([("10.0.0.1:7000", "one"), ("10.0.0.2:7000", "two"), ("10.0.0.3:7000", "three")].map(|(address, key)| may_start(&here, address, key.as_bytes(), None, 100_000))).await;
     assert_eq!(all.into_iter().filter(|may| *may.as_ref().unwrap() == May::Start).count(), 1);
 }
 
@@ -514,7 +566,7 @@ async fn where_the_machine_is_short_of_memory_one_leaves_after_another() {
     let may = async |address, now| may_leave(&here, address, now).await.unwrap();
     let signed_in = async |name: &str, address: &str, until| here.create(&format!("nodes/{name}.json"), node(name, address, until, 1)).await.unwrap();
     assert!(!may(first, 100_000).await, "nobody said that it started here");
-    assert_eq!(may_start(&here, first, b"one", 100_000).await.unwrap(), May::Start);
+    assert_eq!(may_start(&here, first, b"one", None, 100_000).await.unwrap(), May::Start);
     assert!(!may(second, 159_999).await, "somebody started a moment ago");
     // All of them at once, and one goes.
     let all = futures::future::join_all([first, second, third].map(|address| may_leave(&here, address, 160_000))).await;
@@ -525,7 +577,7 @@ async fn where_the_machine_is_short_of_memory_one_leaves_after_another() {
     // Its place is still empty. Another one that starts meanwhile is not the one that is waited for.
     signed_in("other", others[0], 900_000).await;
     assert!(!may(others[0], 220_000).await);
-    assert_eq!(may_start(&here, others[0], b"one", 230_000).await.unwrap(), May::Start);
+    assert_eq!(may_start(&here, others[0], b"one", None, 230_000).await.unwrap(), May::Start);
     assert!(!may(others[1], 300_000).await);
     signed_in("back", &left, 900_000).await;
     assert!(may(others[1], 300_000).await);

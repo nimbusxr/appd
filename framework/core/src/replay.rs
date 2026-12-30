@@ -7,8 +7,9 @@
 use crate::after;
 use crate::counts::{self, Arms};
 use crate::data::{ask_again, identity, line, params, parts, Answer, Asking, Published, EVERY};
-use crate::nodes::{self, NodeAsked};
+use crate::nodes::{self, Enrolled, NodeAsked};
 use crate::once;
+use crate::outside::AskedOutside;
 use crate::sign;
 use appd_engine::Json;
 use serde::{Deserialize, Serialize};
@@ -108,9 +109,17 @@ pub struct Opened {
     pub after: Option<(String, String)>,
     /// It says that somebody showed who they are to a node the operator did not enrol for this scope, or no longer does.
     pub disbelieved: bool,
+    /// It asked a system outside to change something that the node was not enrolled to ask, or no longer is: which one.
+    #[serde(default)]
+    #[ts(optional)]
+    pub strayed: Option<String>,
+    /// It came to nothing there, after it had asked a system outside to change something: why a person has to look (`outside::unsettled`).
+    #[serde(default)]
+    #[ts(optional)]
+    pub unsettled: Option<String>,
 }
 
-pub fn open(r: &Replayed, app: &str, scope: &str, origin: &str, enrolled: Option<&[String]>) -> Result<Opened, Answer> {
+pub fn open(r: &Replayed, app: &str, scope: &str, origin: &str, enrolled: Option<&Enrolled>) -> Result<Opened, Answer> {
     if !once::made_at_a_node(&r.id) {
         return Err(Answer::error(400, "BAD_REPLAY", "a request made at a node has an id as nodes make them"));
     }
@@ -119,7 +128,7 @@ pub fn open(r: &Replayed, app: &str, scope: &str, origin: &str, enrolled: Option
     if !signed {
         return Err(Answer::error(400, "BAD_REPLAY", "a request made at a node is signed by that node"));
     }
-    let here = enrolled.is_some_and(|scopes| scopes.iter().any(|s| s == scope));
+    let here = enrolled.is_some_and(|node| node.scopes.iter().any(|s| s == scope));
     // An enrolled node wakes its components itself while it is cut off, and runs what follows a change. Nobody's own device does.
     let within = r.path.splitn(4, '/').nth(3).map(|path| format!("/{path}")).unwrap_or_default();
     let after = after::asked(&within);
@@ -128,7 +137,21 @@ pub fn open(r: &Replayed, app: &str, scope: &str, origin: &str, enrolled: Option
     }
     let followed = sign::unb64(&r.followed).filter(|_| here).and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     let disbelieved = !r.presented.is_empty() && !here;
-    let inputs = (!given.is_empty() && here).then(|| serde_json::from_str::<Value>(&given).ok()).flatten();
+    let mut inputs = (!given.is_empty() && here).then(|| serde_json::from_str::<Value>(&given).ok()).flatten();
+    // What it says a system outside told it is believed of those that it was enrolled to ask. What only looked is asked again here;
+    // what may have changed something there is for a person to look at.
+    let said = serde_json::from_str::<Value>(&given).ok().and_then(|given| given.get("outside").cloned()).unwrap_or_else(|| json!([]));
+    let read = serde_json::from_value::<Vec<AskedOutside>>(said).map_err(|_| "a system outside".to_string());
+    let (known, others): (Vec<AskedOutside>, Vec<AskedOutside>) = read.clone().unwrap_or_default().into_iter().partition(|asked| here && enrolled.is_some_and(|node| node.asks.contains(&asked.system)));
+    let strayed = read.err().or(others.into_iter().find(|asked| asked.changes).map(|asked| asked.system));
+    let mut unsettled = None;
+    if let Some(inputs) = inputs.as_mut().and_then(Value::as_object_mut) {
+        unsettled = inputs.remove("unsettled").and_then(|why| why.as_str().map(str::to_string));
+        inputs.remove("outside");
+        if !known.is_empty() {
+            inputs.insert("outside".into(), json!(known));
+        }
+    }
     let arms = serde_json::from_str::<Value>(&given).ok().and_then(|given| counts::said(&given));
     // Who the node says made it: the origin's own grant, for that node.
     let grant = sign::unb64(&r.grant).and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).and_then(|envelope| {
@@ -137,10 +160,10 @@ pub fn open(r: &Replayed, app: &str, scope: &str, origin: &str, enrolled: Option
     });
     let claimed = r.claimed.clone().filter(|c| !c.is_empty());
     let counted = inputs.as_ref().and_then(|given| given["counted"].as_str().map(str::to_string).or(r.node.clone()));
-    let carried = if inputs.is_some() { enrolled.unwrap_or_default().to_vec() } else { Vec::new() };
+    let carried = enrolled.filter(|_| inputs.is_some()).map(|node| node.scopes.clone()).unwrap_or_default();
     Ok(match grant {
-        Some(grant) => Opened { inputs, vouched: true, granted: true, made_as: grant["subject"].as_str().map(str::to_string), carried, arms, counted, followed, after, disbelieved },
-        None => Opened { inputs, vouched: claimed.is_some(), granted: false, made_as: claimed, carried, arms, counted, followed, after, disbelieved },
+        Some(grant) => Opened { inputs, vouched: true, granted: true, made_as: grant["subject"].as_str().map(str::to_string), carried, arms, counted, followed, after, disbelieved, strayed, unsettled },
+        None => Opened { inputs, vouched: claimed.is_some(), granted: false, made_as: claimed, carried, arms, counted, followed, after, disbelieved, strayed, unsettled },
     })
 }
 
@@ -178,6 +201,13 @@ pub fn held(opened: &Opened, asking: &Asking) -> Option<Held> {
     if opened.disbelieved {
         let reason = "only a machine the operator enrolled for this scope can be shown who someone is";
         return Some(Held { state: "refused".into(), status: 403, answer: Answer::error(403, "NOT_ENROLLED", reason).body, reason: reason.into() });
+    }
+    if let Some(system) = &opened.strayed {
+        let reason = format!("\"{system}\" was asked to change something there, by a machine that the operator did not enroll to ask it: look what was done");
+        return Some(Held { state: "refused".into(), status: 403, answer: Answer::error(403, "NOT_ENROLLED", &reason).body, reason });
+    }
+    if let Some(why) = &opened.unsettled {
+        return Some(Held { state: "refused".into(), status: 409, answer: Answer::error(409, "UNSETTLED", why).body, reason: why.clone() });
     }
     if asking.untold {
         let answer = ask_again();
@@ -253,6 +283,9 @@ mod tests {
     use crate::sign::Key;
 
     const ID: &str = "0d6b1f1e-5a55-4c1b-9a53-3f5f7f2f9b11";
+    fn enrolled(scope: &str, asks: &[&str]) -> Enrolled {
+        Enrolled { name: "box".into(), key: "k".into(), scopes: vec![scope.into()], alone: None, asks: asks.iter().map(|one| one.to_string()).collect() }
+    }
     fn replayed(node: &Key, body: &str, inputs: &str) -> Replayed {
         let signature = node.sign(&sign::replay_message(ID, 5, "POST", "/app/shop/x", body, inputs, ""));
         Replayed { id: ID.into(), node: Some(node.public()), made_at: 5, method: "POST".into(), path: "/app/shop/x".into(), body: body.into(), signature, inputs: sign::b64(inputs.as_bytes()), presented: String::new(), grant: String::new(), claimed: Some("ada".into()), followed: String::new() }
@@ -273,7 +306,7 @@ mod tests {
     fn a_request_is_signed_by_its_node_and_inputs_count_only_from_an_enrolled_one() {
         let node = Key::from_seed([1; 32]);
         let r = replayed(&node, "{}", r#"{"now":[1]}"#);
-        let scopes = vec!["shop".to_string()];
+        let scopes = enrolled("shop", &[]);
         assert_eq!(open(&r, "app", "shop", "origin", Some(&scopes)).unwrap().inputs, Some(json!({ "now": [1] })));
         assert_eq!(open(&r, "app", "shop", "origin", None).unwrap().inputs, None);
         // Whose count stands: the one it names, or its own. Nobody else's device is asked.
@@ -294,8 +327,36 @@ mod tests {
     }
 
     #[test]
+    fn what_a_system_outside_said_is_believed_of_whoever_was_enrolled_to_ask_it() {
+        let asked = |system: &str, changes: bool| json!({ "by": "shop/slips", "system": system, "print": "p", "changes": changes, "name": "n", "heard": { "is": "answer", "value": { "status": 200, "body": null } } });
+        let of = |outside: Value, node: Option<&Enrolled>| open(&replayed(&Key::from_seed([1; 32]), "{}", &json!({ "now": [1], "outside": outside }).to_string()), "app", "shop", "origin", node).unwrap();
+        let ada = Asking { subject: Some("ada".into()), closed: true, ..Asking::default() };
+        let printer = enrolled("shop", &["printer"]);
+        // Another system's answer is not believed. One that only looked is asked again at the origin.
+        let opened = of(json!([asked("printer", true), asked("weather", false)]), Some(&printer));
+        assert_eq!((&opened.inputs, held(&opened, &ada).is_none()), (&Some(json!({ "now": [1], "outside": [asked("printer", true)] })), true));
+        assert_eq!(of(json!([asked("weather", false)]), Some(&printer)).inputs, Some(json!({ "now": [1] })));
+        // What may have been done there is not done again, and a person hears of it: also where the machine was enrolled for something else since, or was
+        // nobody's, and where it says so in words that are not known here.
+        for (outside, node) in [(json!([asked("pay", true)]), Some(&printer)), (json!([asked("printer", true)]), Some(&enrolled("other", &["printer"]))), (json!([asked("printer", true)]), None), (json!([{ "of": "printer" }]), Some(&printer))] {
+            let became = held(&of(outside, node), &ada).unwrap();
+            assert_eq!((became.state.as_str(), became.status), ("refused", 403), "{became:?}");
+        }
+    }
+
+    /// The line to the printer broke, say. The node answered no, and has nothing to be done here: somebody looks what the printer did.
+    #[test]
+    fn what_came_to_nothing_at_a_node_though_something_may_have_been_done_outside_is_a_claim() {
+        let brings = |node: Option<&Enrolled>| open(&replayed(&Key::from_seed([1; 32]), "{}", &json!({ "outside": [], "unsettled": "\"printer\" was asked, and nobody knows whether it did it" }).to_string()), "app", "shop", "origin", node).unwrap();
+        let became = held(&brings(Some(&enrolled("shop", &["printer"]))), &Asking { subject: Some("ada".into()), closed: true, ..Asking::default() }).unwrap();
+        assert_eq!((became.state.as_str(), became.status, became.reason.as_str()), ("refused", 409, "\"printer\" was asked, and nobody knows whether it did it"));
+        // Whose word counts for nothing here says nothing with it either.
+        assert_eq!(brings(None).unsettled, None);
+    }
+
+    #[test]
     fn what_a_node_ran_by_itself_is_taken_from_an_enrolled_one_only() {
-        let (node, scopes) = (Key::from_seed([1; 32]), vec!["shop".to_string()]);
+        let (node, scopes) = (Key::from_seed([1; 32]), enrolled("shop", &[]));
         let at = |path: &str| {
             let signature = node.sign(&sign::replay_message(ID, 5, "POST", path, "", "", ""));
             Replayed { path: path.into(), signature, body: String::new(), followed: sign::b64(br#"["app/shop/cart/ada"]"#), ..replayed(&node, "", "") }
@@ -306,7 +367,7 @@ mod tests {
         assert_eq!(open(&every, "app", "shop", "origin", Some(&scopes)).unwrap().after, None);
         for own in [&after, &every] {
             assert_eq!(open(own, "app", "shop", "origin", None).unwrap_err().status, 403);
-            assert_eq!(open(own, "app", "shop", "origin", Some(&["other".to_string()])).unwrap_err().status, 403);
+            assert_eq!(open(own, "app", "shop", "origin", Some(&enrolled("other", &[]))).unwrap_err().status, 403);
         }
         // What comes next is heard from an enrolled one only, too.
         assert!(open(&cart, "app", "shop", "origin", None).unwrap().followed.is_empty());
@@ -318,14 +379,14 @@ mod tests {
         let mut r = replayed(&node, "{}", "");
         r.presented = "shown".into();
         // Added on the way: the node did not sign it.
-        let scopes = vec!["shop".to_string()];
+        let scopes = enrolled("shop", &[]);
         assert_eq!(open(&r, "app", "shop", "origin", Some(&scopes)).unwrap_err().status, 400);
         r.signature = node.sign(&sign::replay_message(ID, 5, "POST", "/app/shop/x", "{}", "", "shown"));
         let ada = Asking { subject: Some("ada".into()), closed: true, ..Asking::default() };
-        let became = |enrolled: Option<&[String]>| held(&open(&r, "app", "shop", "origin", enrolled).unwrap(), &ada).map(|held| (held.state, held.status));
+        let became = |enrolled: Option<&Enrolled>| held(&open(&r, "app", "shop", "origin", enrolled).unwrap(), &ada).map(|held| (held.state, held.status));
         assert_eq!(became(Some(&scopes)), None);
         // Also from a machine that was enrolled for it when it was shown that: what was done there is kept for a person.
-        assert_eq!([became(None), became(Some(&["other".to_string()]))], [Some(("refused".into(), 403)), Some(("refused".into(), 403))]);
+        assert_eq!([became(None), became(Some(&enrolled("other", &[])))], [Some(("refused".into(), 403)), Some(("refused".into(), 403))]);
     }
 
     #[test]

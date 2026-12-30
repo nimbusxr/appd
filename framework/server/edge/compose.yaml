@@ -47,8 +47,9 @@ services:
       WORKERD_CLUSTER_KEY: ${SERVERS_KEY:?}
       BUCKET: appd
       LIMIT_MB: "3000"
-    # What a process has on its own disk is a copy. The store has it all.
-    volumes: ["state-1:/state"]
+    # What a process has on its own disk is a copy. The store has it all. Beside it, the addresses and keys of the systems outside that it asks by itself:
+    # `outside.json` in that folder, which may be missing. A file, since anybody who may ask Docker is shown what is in here.
+    volumes: ["state-1:/state", "${OUTSIDE:-./outside}:/outside:ro"]
     ports: ["127.0.0.1:${PORT_1:-0}:8787"]
     # The cloud, where it runs on this machine too.
     extra_hosts: ["host.docker.internal:host-gateway"]

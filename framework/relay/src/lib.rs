@@ -7,6 +7,7 @@ pub mod gone;
 pub mod home;
 pub mod http;
 pub mod key;
+pub mod outside;
 pub mod relay;
 pub mod room;
 pub mod rules;

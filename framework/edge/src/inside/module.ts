@@ -38,8 +38,11 @@ export interface Around {
   /** Run it once, in so many million steps (limits.js); what it asks of its host is handed to `asked`. */
   run(module: any, input: Uint8Array, asked: (request: Uint8Array) => Maybe<Uint8Array>, steps: number): Maybe<Uint8Array>;
   /** One request, and all of its answer; or why there is none, and whether it may have been heard. All of it is to be
-   *  there in `whole` milliseconds, and something of it every `silent` (waits.ts beside this). */
-  fetch(asked: { method: string; url: string; headers: [string, string][] }, body: Uint8Array, whole: number, silent: number): Promise<Answer | { lost: string; sent: boolean }>;
+   *  there in `whole` milliseconds, and something of it every `silent` (waits.ts beside this). `stays`: something is done
+   *  there, and nobody could say afterwards whether it was, so a server that is told to leave lets this come to its end. */
+  fetch(asked: { method: string; url: string; headers: [string, string][]; stays?: boolean }, body: Uint8Array, whole: number, silent: number): Promise<Answer | { lost: string; sent: boolean }>;
+  /** Over when what changed up to now is kept (`Host.unkept`): asked for before a system outside is asked to do something. */
+  keep?(): Promise<void>;
   /** Sign with a key that whoever runs this keeps. Without it the module has a key of its own. */
   sign?(message: Uint8Array): Promise<Uint8Array>;
   log(line: string): void;
@@ -63,6 +66,8 @@ export interface Host {
   tick(): Promise<void>;
   /** What goes on beside that, and may take long: whether an origin that is slow can be told what was decided without it, and that. One at a time. */
   tells(): Promise<void>;
+  /** What waits for systems outside that the node asks by itself, and for the origin to have it ask one. Several at a time. */
+  errands(): Promise<void>;
   /** This process is to leave: that ends with what is under way, and another process goes on with the node. */
   stops(): void;
   status(): Maybe<{ status: any; said: string[] }>;
@@ -114,13 +119,21 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
   let last = 0;
   const put = (bytes: Uint8Array): number => { things.set(++last, bytes); return last; };
   const refused = (e: unknown): number => -put(encode(e instanceof Error ? e.message : String(e)));
+  /** It broke in one call. The others that were put aside end there as well, at once: what they would go on with is no use, and none of it is kept. */
+  const under = new Set<(why: unknown) => void>();
+  const breaks = (e: unknown): void => { if (broken) return; broken = e ?? new Error("it broke"); for (const ends of [...under]) ends(broken); };
+  const aside = <A extends any[], T>(does: (...of: A) => Promise<T>) => new Suspending((...of: A) => new Promise<T>((on, off) => {
+    if (broken) return off(broken);
+    under.add(off);
+    does(...of).then(on, off).finally(() => { under.delete(off); });
+  }));
 
   /** What a component that runs for a call asks: on that call's stack, below what it has there. */
   const asks = (call: number, stack: number) => (request: Uint8Array): Maybe<Uint8Array> => {
     if (broken) throw broken;
     host.__stack_pointer.value = stack;
-    if (!around.apart) try { return given(host.asked(call, ...into(request))); } catch (e) { broken = e; throw e; }
-    return asked(call, ...into(request)).then(given, (e: unknown) => { broken ??= e; throw e; });
+    if (!around.apart) try { return given(host.asked(call, ...into(request))); } catch (e) { breaks(e); throw e; }
+    return asked(call, ...into(request)).then(given, (e: unknown) => { breaks(e); throw e; });
   };
   const wrong = (e: unknown): number => { if (broken) throw broken; return refused(`component trapped: ${(e as Error)?.message ?? e}`); };
   const run = around.apart
@@ -140,12 +153,13 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
     compile: (name: number, named: number, at: number, length: number) => { try { modules.set(++last, around.compile(decode(copy(name, named)), copy(at, length))); return last; } catch (e) { return refused(e); } },
     forget: (n: number) => { around.forget(modules.get(n)); modules.delete(n); },
     run_module: run,
-    nap: new Suspending((ms: number) => new Promise((on) => setTimeout(on, ms))),
-    freed: new Suspending(() => new Promise<void>((on) => waiting.push(on))),
+    nap: aside((ms: number) => new Promise((on) => setTimeout(on, ms))),
+    kept: aside(async () => { await around.keep?.(); }),
+    freed: aside(() => new Promise<void>((on) => waiting.push(on))),
     free: () => { const all = waiting; waiting = []; for (const on of all) on(); },
-    together_of: new Suspending((times: number, work: number) => Promise.all(Array.from({ length: times }, () => part(work)))),
-    sign: new Suspending(async (at: number, length: number, to: number) => { const made = await around.sign!(copy(at, length)); memory().set(made, to >>> 0); }),
-    fetch: new Suspending(async (at: number, length: number, whole: number, silent: number) => {
+    together_of: aside((times: number, work: number) => Promise.all(Array.from({ length: times }, () => part(work)))),
+    sign: aside(async (at: number, length: number, to: number) => { const made = await around.sign!(copy(at, length)); memory().set(made, to >>> 0); }),
+    fetch: aside(async (at: number, length: number, whole: number, silent: number) => {
       const [asked, body] = opened(copy(at, length)), said = await around.fetch(asked, body, whole, silent);
       return put("lost" in said ? parcel(said, none) : parcel({ status: said.status, headers: said.headers }, said.body));
     }),
@@ -158,7 +172,7 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
   let stopped = false;
   const stop = (why: unknown): never => { if (!stopped) { stopped = true; failed(why); } throw why; };
   /** A call that waits for nothing. */
-  const now = <T>(call: () => T): T => { if (broken) throw broken; host.__stack_pointer.value = own; try { return call(); } catch (e) { broken = e; return stop(e); } };
+  const now = <T>(call: () => T): T => { if (broken) throw broken; host.__stack_pointer.value = own; try { return call(); } catch (e) { breaks(e); return stop(e); } };
   /** One that may, on a stack of its own; a mark at its end says whether it was long enough. */
   async function going<T>(call: () => Promise<T>): Promise<T> {
     const end = spare.pop() ?? now(() => (host.room(STACK + 16) + 15) & ~15);
@@ -171,7 +185,7 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
       if (new DataView(host.memory.buffer).getUint32(end, true) !== MARK) throw new Error("a call needed more stack than it had");
       spare.push(end);
       return out;
-    } catch (e) { broken ??= e; return stop(e); }
+    } catch (e) { breaks(e); return stop(e); }
   }
   const waits = (name: string) => { const it = promising(host[name]); return (...of: unknown[]): Promise<number> => going(() => it(...of)); };
   /** What only looks may have to wait for the database where a component that runs has it. */
@@ -185,7 +199,7 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
   if (problem) throw new NoNode(code, problem);
 
   part = waits("part");
-  const handle = waits("handle"), begins = waits("goes_on"), control = waits("control"), mesh = waits("mesh"), tick = waits("tick"), tells = waits("tells");
+  const handle = waits("handle"), begins = waits("goes_on"), control = waits("control"), mesh = waits("mesh"), tick = waits("tick"), tells = waits("tells"), errands = waits("errands");
   return {
     carries: (path) => now(() => json(host.carries(...into(encode(path))))),
     means: (method) => now(() => json(host.means(...into(encode(method))))),
@@ -195,7 +209,7 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
     ends: (n) => { if (!broken) now(() => host.ends(n)); },
     control: async (method, what, body) => answer(await control(...into(parcel({ method, what }, body)))),
     mesh: async (method, body) => answer(await mesh(...into(parcel({ method }, body)))),
-    tick: async () => { await tick(); }, tells: async () => { await tells(); }, stops: () => now(() => host.stops()),
+    tick: async () => { await tick(); }, tells: async () => { await tells(); }, errands: async () => { await errands(); }, stops: () => now(() => host.stops()),
     status: looks("status", json), said: looks("said", json),
     unkept: looks("unkept", (at) => {
       const all = given(at);

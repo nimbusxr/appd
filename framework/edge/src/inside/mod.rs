@@ -256,6 +256,15 @@ pub extern "C" fn tells() {
     }
 }
 
+/// What waits for systems outside that this node asks by itself (`Node::errands`). Several at a time.
+#[no_mangle]
+pub extern "C" fn errands() {
+    begin();
+    if let Some(node) = node() {
+        node.errands();
+    }
+}
+
 /// The server was told to stop: that round ends with what is under way (`Node::stops`).
 #[no_mangle]
 pub extern "C" fn stops() {

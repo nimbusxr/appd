@@ -14,9 +14,10 @@
 //!   appd-relay last <host:port> <bucket>
 //!                      whoever runs at that address leaves: this ends well once it has signed out, if it was the only one, and
 //!                      fails at once if somebody else is signed in (gone.rs)
-//!   appd-relay key <host:port> <bucket>
-//!                      whether one may start at that address with this WORKERD_CLUSTER_KEY (key.rs). If not it ends with 3, and
-//!                      says why
+//!   appd-relay key <host:port> <bucket> [<file>]
+//!                      whether one may start at that address with this WORKERD_CLUSTER_KEY, and with this file of systems outside (key.rs).
+//!                      If not it ends with 3, and says why. The file may be missing, and nobody starts with one that is not in order
+//!                      (outside.rs)
 //!   appd-relay room <host:port> <bucket> <MB> <MB at first> <seconds>
 //!                      whether whoever runs at that address, holds that much, held that much right after its start and has run for so
 //!                      long is to leave now, because the machine is short of memory (room.rs). This ends well for one at a time
@@ -28,7 +29,8 @@ use std::time::{Duration, SystemTime};
 use appd_relay::gone::{Left, gone, who_is_left};
 use appd_relay::home::{Cell, Where};
 use appd_relay::http::{Follower, serve, signature};
-use appd_relay::key::{May, may_start};
+use appd_relay::key::{Alike, May, may_start};
+use appd_relay::outside;
 use appd_relay::relay::Relay;
 use appd_relay::room::{Process, may_leave, would_help};
 use appd_relay::upload::{self, Placed, Region};
@@ -127,14 +129,18 @@ const NOT: i32 = 3;
 async fn same_key() -> Result<(), Any> {
     let (address, bucket) = meant()?;
     let key = need("WORKERD_CLUSTER_KEY")?;
-    let asked = tokio::time::timeout(SOON, may_start(&bucket, &address, key.as_bytes(), now()?)).await;
-    let why = match asked.map_err(|_| "the bucket did not answer: whether the others have the same WORKERD_CLUSTER_KEY is not known")?? {
-        May::Start => return Ok(()),
-        May::NotYet => "another one with another WORKERD_CLUSTER_KEY started a moment ago. All in one place need the same".to_owned(),
-        May::NotBeside(others) => format!("not started: whoever runs at {} has another WORKERD_CLUSTER_KEY. Give this one the same, or stop all the others first to change it", others.join(", ")),
+    let not = |why: String| -> ! {
+        println!("{why}");
+        std::process::exit(NOT)
     };
-    println!("{why}");
-    std::process::exit(NOT)
+    let asks = std::env::args().nth(4).and_then(|file| outside::read(&file).unwrap_or_else(|why| not(format!("not started: {why}"))));
+    let asked = tokio::time::timeout(SOON, may_start(&bucket, &address, key.as_bytes(), asks.as_deref(), now()?)).await;
+    let what = |other| match other { Alike::Key => "another WORKERD_CLUSTER_KEY", Alike::Outside => "another outside.json, or one of the two has none" };
+    not(match asked.map_err(|_| "the bucket did not answer: whether the others have the same WORKERD_CLUSTER_KEY is not known")?? {
+        May::Start => return Ok(()),
+        May::NotYet(other) => format!("one started a moment ago that has {}. All in one place need the same", what(other)),
+        May::NotBeside(other, others) => format!("not started: whoever runs at {} has {}. Give this one the same, or stop all the others first to change it", others.join(", "), what(other)),
+    })
 }
 
 async fn room() -> Result<(), Any> {

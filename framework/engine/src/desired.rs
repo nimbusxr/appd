@@ -8,6 +8,7 @@
 use crate::calculus::{self as calc, FiberSpec};
 use crate::semver::{parse_version, satisfies, valid_range};
 use crate::types::*;
+use crate::views::Keyed;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,6 +53,8 @@ pub struct EffectiveEntry {
     pub signature: String,
     /// Where its component is embedded. A variant is embedded where its component is.
     pub embed: Embedding,
+    /// The systems outside that devices may ask by themselves, and which devices.
+    pub outside: BTreeMap<String, Allow>,
 }
 
 /// Whether a component is copied to devices, and what must hold for one to be given it. The
@@ -64,6 +67,8 @@ pub struct Embedding {
     pub may: Option<Allow>,
     /// Why the first is less than the second: "composition", "secret" or "key".
     pub held: Option<&'static str>,
+    /// Where it is embedded all the same, although keys are named in its configuration.
+    pub keyed: Option<Keyed>,
 }
 
 /// The scopes a scope inherits from, most distant ancestor first, itself last.
@@ -161,7 +166,8 @@ pub fn effective_entries(desired: &Desired) -> Res<Entries> {
                 }
                 let signature = stable(&identity);
                 let id = format!("{scope}/{name}");
-                out.insert(id.clone(), EffectiveEntry { entry: id, family: family.clone(), scope: scope.clone(), name, spec, requires, provides, when, signature, embed: embed.clone() });
+                let outside = asked_by_devices(scope, &family[scope.len() + 1..], &spec, &|c| realm_of(desired, scope, c))?;
+                out.insert(id.clone(), EffectiveEntry { entry: id, family: family.clone(), scope: scope.clone(), name, spec, requires, provides, when, signature, embed: embed.clone(), outside });
             }
         }
     }
@@ -185,8 +191,9 @@ fn manifests(entry: &EntrySpec) -> impl Iterator<Item = &Manifest> {
 /// Whether an entry is embedded. A device is given its code if every version of it that runs
 /// here says it may be, and every condition any of them names holds, and every condition the
 /// composition adds. The composition can only take away: `false`, or more conditions. And a
-/// component whose configuration names a secret is not embedded at all: a secret is resolved
-/// at the origin and never leaves it.
+/// component whose configuration names a secret is embedded on no device: a secret is resolved
+/// at the origin and never leaves it. Where it names them only for systems outside, it may run on a machine that was enrolled
+/// to ask each of these, with a key that was given to that machine and not by the origin ([`Keyed`]).
 fn embedding(scope: &str, name: &str, entry: &EntrySpec, realm_of: &dyn Fn(&str) -> Res<String>) -> Res<Embedding> {
     let mut keys: Vec<String> = Vec::new();
     for m in manifests(entry) {
@@ -196,12 +203,12 @@ fn embedding(scope: &str, name: &str, entry: &EntrySpec, realm_of: &dyn Fn(&str)
         }
     }
     let may = Some(Allow::of(keys.clone()));
-    if std::iter::once(&entry.config).chain(entry.variants.values().map(|v| &v.config)).any(names_a_secret) {
-        return Ok(Embedding { does: None, may, held: Some("secret") });
+    if configs(entry).any(names_a_secret_inside) {
+        return Ok(Embedding { may, held: Some("secret"), ..Default::default() });
     }
     // (One that was applied before anybody looked for this, or whose new version may be embedded and whose last one might not.)
-    if std::iter::once(&entry.config).chain(entry.variants.values().map(|v| &v.config)).any(|config| typed_key(config).is_some()) {
-        return Ok(Embedding { does: None, may, held: Some("key") });
+    if configs(entry).any(|config| typed_key(config).is_some()) {
+        return Ok(Embedding { may, held: Some("key"), ..Default::default() });
     }
     let does = match &entry.embed {
         None => may.clone(),
@@ -215,8 +222,62 @@ fn embedding(scope: &str, name: &str, entry: &EntrySpec, realm_of: &dyn Fn(&str)
             }
         },
     };
+    let systems = || configs(entry).filter_map(|config| config["outside"].as_object()).flatten().filter(|(_, to)| names_a_secret(to));
+    if systems().next().is_some() {
+        // (Only the origin connects to what does not speak HTTP.)
+        let elsewhere = does.filter(|_| systems().all(|(_, to)| to["tcp"].is_null()));
+        let keyed = elsewhere.map(|embed| Keyed { embed, systems: systems().map(|(system, _)| system.clone()).collect::<BTreeSet<_>>().into_iter().collect() });
+        return Ok(Embedding { may, held: Some("secret"), keyed, ..Default::default() });
+    }
     let held = (does != may).then_some("composition");
-    Ok(Embedding { does, may, held })
+    Ok(Embedding { does, may, held, keyed: None })
+}
+
+/// The configurations of a component and of its variants.
+fn configs(entry: &EntrySpec) -> impl Iterator<Item = &Json> {
+    std::iter::once(&entry.config).chain(entry.variants.values().map(|v| &v.config))
+}
+
+/// Of the systems outside that a component asks, those that devices may ask by themselves, each with the conditions that must hold for one.
+/// (What is wrong with how a composition says that is refused when it is applied. Where it was not, no device is told of it.)
+fn asked_by_devices(scope: &str, name: &str, spec: &EntrySpec, realm_of: &dyn Fn(&str) -> Res<String>) -> Res<BTreeMap<String, Allow>> {
+    let mut out = BTreeMap::new();
+    for (system, to) in spec.config["outside"].as_object().into_iter().flatten() {
+        let Ok(Some(allow)) = off_origin(to) else { continue };
+        let keys = allow.conditions().unwrap_or_default().iter().map(|condition| calc::condition_key(scope, name, &spec.manifest, condition, realm_of)).collect::<Res<_>>()?;
+        out.insert(system.clone(), Allow::of(keys));
+    }
+    Ok(out)
+}
+
+/// Which devices may ask a system outside by themselves, as its composition says it: `embed` of a system is written as that of a component is.
+/// Devices are told where it is then, which may be somewhere else for them than for the origin: `{ "url": "http://printer.local", "when": [...] }`.
+/// None: the origin asks it, or a machine that the operator enrolled to. An error: it says something there that no device may be told, or that makes no sense.
+pub fn off_origin(to: &Json) -> Result<Option<Allow>, String> {
+    let said = match &to["embed"] {
+        Json::Null | Json::Bool(false) => return Ok(None),
+        Json::Object(map) if map.contains_key("url") => {
+            let conditions: serde_json::Map<String, Json> = map.iter().filter(|(name, _)| *name != "url").map(|(name, said)| (name.clone(), said.clone())).collect();
+            if conditions.is_empty() { Allow::Plain(true) } else { Allow::read(&Json::Object(conditions))? }
+        }
+        said => Allow::read(said)?,
+    };
+    if !to["key"].is_null() || !to["password"].is_null() || names_a_secret(to) {
+        return Err("devices would be given its key, and no key goes to one: the origin asks it, or a server that was given a key of its own".into());
+    }
+    if !to["tcp"].is_null() {
+        return Err("only the origin connects to a system that does not speak HTTP".into());
+    }
+    if to["auth"] == "signed" {
+        return Err("only the origin signs what it asks".into());
+    }
+    if !to["embed"]["url"].is_string() && !to["url"].is_string() {
+        return Err("devices are not told where it is: say \"url\"".into());
+    }
+    match typed_key(to) {
+        Some(at) => Err(format!("\"{at}\" looks like a key, and no key goes to a device")),
+        None => Ok(Some(said)),
+    }
 }
 
 /// How two copies of one key of a record that is settled by merge come together.
@@ -229,6 +290,14 @@ pub fn names_a_secret(config: &Json) -> bool {
         Json::Object(map) => map.contains_key("$secret") || map.values().any(names_a_secret),
         Json::Array(items) => items.iter().any(names_a_secret),
         _ => false,
+    }
+}
+
+/// The same, but for what it says of the systems outside: that never leaves the origin, and whoever is to ask one elsewhere has a key of its own.
+fn names_a_secret_inside(config: &Json) -> bool {
+    match config {
+        Json::Object(map) => map.contains_key("$secret") || map.iter().any(|(name, value)| name != "outside" && names_a_secret(value)),
+        other => names_a_secret(other),
     }
 }
 
@@ -249,10 +318,14 @@ pub fn typed_key(config: &Json) -> Option<String> {
     let map = config.as_object()?;
     map.iter().filter(|(name, _)| *name != "outside").find_map(|(name, value)| within(name, name, value))
 }
-fn looks_like_a_key(name: &str, value: &str) -> bool {
+/// Does this begin as the best known secret keys do? Then it is one, whatever it is called.
+pub fn begins_like_a_key(value: &str) -> bool {
     const BEGIN: [&str; 14] = ["sk_live_", "sk_test_", "rk_live_", "rk_test_", "whsec_", "sk-ant-", "sk-proj-", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-"];
+    value.contains("PRIVATE KEY-----") || BEGIN.iter().any(|begin| value.len() >= begin.len() + 8 && value.starts_with(begin))
+}
+fn looks_like_a_key(name: &str, value: &str) -> bool {
     const NAMES: [&str; 11] = ["apikey", "secretkey", "accesskey", "privatekey", "signingkey", "encryptionkey", "secret", "password", "token", "credential", "credentials"];
-    if value.contains("PRIVATE KEY-----") || BEGIN.iter().any(|begin| value.len() >= begin.len() + 8 && value.starts_with(begin)) {
+    if begins_like_a_key(value) {
         return true;
     }
     let name: String = name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
@@ -314,7 +387,7 @@ pub fn validate(desired: &Desired, state: &State) -> Res<Entries> {
                 if let Some(m) = manifests(entry).find(|m| m.embed.as_ref().and_then(Allow::conditions).is_none()) {
                     return fail("UNEMBEDDABLE", format!("\"{name}\" is to be embedded, and {}@{} does not say it may be: its team says that, with \"embed\" in its manifest", m.name, m.version));
                 }
-                if std::iter::once(&entry.config).chain(entry.variants.values().map(|v| &v.config)).any(names_a_secret) {
+                if configs(entry).any(names_a_secret_inside) {
                     return fail("SECRET_OFF_ORIGIN", format!("\"{name}\" is to be embedded, and its configuration names a secret: a secret is resolved at the origin and never leaves it"));
                 }
             }

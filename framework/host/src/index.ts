@@ -17,11 +17,11 @@
 // the `x-subject` header, which is for applications without a login and for tests.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { always, ask, episodeOf, means } from "./core.ts";
-import type { Answer, Asking, Closed, Opened, Presenter, Ran, SteerAsked } from "./core.gen.ts";
+import type { Answer, AskedOutside, Asking, Closed, Opened, Presenter, Ran, SteerAsked } from "./core.gen.ts";
 import { away, nap, why } from "./again.ts";
 import type { Why } from "./again.ts";
 import { says } from "./logs.ts";
-import { allChanges, ALONG, changesOf, COLLECTING, gathers, goesBy, ledgerOf, looks, moved, newFollow, newWatch, note, originKey, published, reading, ready, registry, remembered, running, stopped, supervisor, watchOf, within } from "./runtime.ts";
+import { allChanges, ALONG, cameBy, changesOf, COLLECTING, gathers, goesBy, ledgerOf, looks, moved, newFollow, newWatch, note, originKey, published, reading, ready, registry, remembered, running, stopped, supervisor, unb64, watchOf, within } from "./runtime.ts";
 import type { Env, Handing } from "./runtime.ts";
 import { answer, became, json, misdirected, moving, notAStep, pack, packing, parted, sentBefore, shown, unfinished, UNTOLD, written } from "./answers.ts";
 import { beginsAfter, piece, shared } from "./builds.ts";
@@ -31,7 +31,7 @@ import type { Along } from "./edge.ts";
 import { added, halfKnown, stays, TIMED, TRIED_MS, UNNAMED } from "./changes.ts";
 import type { Brought, Replayed, Said, Sent, Tally } from "./changes.ts";
 import type { Contacts } from "./ledger.ts";
-import { owed, undo } from "./outside.ts";
+import { doneBesides, leftOver, owed, undo } from "./outside.ts";
 import type { Undo } from "./outside.ts";
 import { begins, ends } from "./ahead.ts";
 import { FOLLOWS, goesOn } from "./follows.ts";
@@ -56,6 +56,7 @@ export { Changes } from "./changes.ts";
 export { Ledger } from "./ledger.ts";
 export { Clock } from "./clock.ts";
 export { Times } from "./times.ts";
+export { Questions } from "./questions.ts";
 
 /** An answer the core made, sent. */
 const send = (a: Answer, more: Record<string, string> = {}) => written(a.body, a.type, a.status, { ...a.headers, ...more });
@@ -377,15 +378,15 @@ const EVERY = "/_every/", AFTER = "/_after/";
 /** One run of such a request. `at`: when it was made. `promised`: an enrolled node waits to hear
  *  which of the numbers it promised were used. `since`: when somebody began to wait for it, which
  *  is before this run where another died; none: nobody waits. `kept`: should nobody ask again, it is finished from here. `wrote`: as `along` in `serve`. */
-async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, id: string, { run, base, given, first, carried, within }: { run: string; first: number | null } & Handing, at: number, promised: boolean, since: number | null, made: Opened | null = null, kept = true, wrote?: Set<string>): Promise<Response> {
+async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, id: string, { run, first, ...handing }: { run: string; first: number | null } & Handing, at: number, promised: boolean, since: number | null, made: Opened | null = null, kept = true, wrote?: Set<string>): Promise<Response> {
   const changes = changesOf(env, app, id), from = Date.now();
-  running.set(run, { handing: { base, given }, heard: from, counts: new Map(), arms: made?.arms });
+  running.set(run, { handing, heard: from, counts: new Map(), arms: made?.arms });
   note({ run, place: env.PLACE });
   let closed = false;
   try {
     const presented = await presentedOf(request, env, app, at, id);
     if (presented.refused) { closed = true; await changes.over(run); return new Response(notPresented(presented.refused), { status: 403, headers: { "content-type": "application/json" } }); }
-    const response = await serve(request, env, ctx, url, app, scope, path, { replay: run, within, carried: carried ?? [], followed: made?.followed, presented: presented.presenter, away: !!made }, {}, wrote);
+    const response = await serve(request, env, ctx, url, app, scope, path, { replay: run, within: handing.within, carried: handing.carried ?? [], followed: made?.followed, presented: presented.presenter, away: !!made }, {}, wrote);
     if (unfinished(response)) return response;
     const answer = await response.text(), headers = Object.fromEntries(response.headers), again = running.get(run)?.again;
     if (again !== undefined) headers[AGAIN] = String(again);
@@ -402,7 +403,8 @@ async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: U
       // nothing yet. (Or something happened that others are to hear of, and nobody would finish this: what is said to a scope's
       // identity component is not kept.)
       const alone = !back.length && first === null && Date.now() - from < ALONE_MS && (kept || !running.get(run)?.events);
-      const told = changes.ended(run, { status: response.status, answer, headers }, alone ? [] : promises, tallyOf(app, run, at));
+      const left = leftOver(run, response.status < 400), besides = left !== null && claimOf(id, handing.from, { scope, method: request.method, path, body: "", madeAt: at, subject: null, status: response.status, answer }, left);
+      const told = changes.ended(run, { status: response.status, answer, headers }, alone ? [] : promises, { ...tallyOf(app, run, at), ...(besides && { left: besides }) });
       if (!promised && alone) ctx.waitUntil(Promise.resolve(told).catch(() => {}));
       else {
         const { stands, took } = await told;
@@ -426,6 +428,9 @@ async function runOnce(request: Request, env: Env, ctx: ExecutionContext, url: U
 }
 /** What is counted of a run, and what happened in it, to be kept with the news that it is over. */
 const tallyOf = (app: string, run: string, at: number): Tally => { const mine = running.get(run); return { at, within: mine?.varies ? undefined : mine?.within, moved: mine?.moved, line: mine?.line, served: mine?.served, said: mine?.said, events: mine?.events && { app, all: mine.events } }; };
+/** What was done outside where a change ran first, and for nothing that is known here, as a claim of its own beside whatever becomes of the change. Nobody can have it carried
+ *  out again. (Its name leads to where the change is kept: `changesOf`.) `from`: the machine that did it. */
+const claimOf = (id: string, from: string | null | undefined, of: Pick<Replayed, "scope" | "method" | "path" | "body" | "madeAt" | "subject" | "status" | "answer">, reason: string): Replayed => ({ ...of, id: `${id}~0~${unb64(from ?? "").toHex()}`, state: "refused", node: from ?? null, receivedAt: Date.now(), reason, counted: null });
 const servedBy = (run: string): Served => { const mine = running.get(run); return { counted: mine?.served, address: mine?.address }; };
 /** For less than this after it began, a run is the only one there is (framework/core/src/once.rs leaves
  *  it alone for longer). */
@@ -471,7 +476,8 @@ async function after(env: Env, ctx: ExecutionContext, app: string, scope: string
   return inTurn(ctx, "after", async () => {
     const { name, path } = run, changes = changesOf(env, app, name), url = new URL(`http://appd/${encodeURIComponent(app)}/${encodeURIComponent(scope)}${path}`);
     const headers: [string, string][] = [["content-type", "application/json"]], opened = made?.opened ?? null;
-    const known = await changes.begin(name, "", { app, method: "POST", url: url.href, scope, path, headers, body: "", generation }, made && await givenThere(env, app, name, made));
+    const sent: Sent = { app, method: "POST", url: url.href, scope, path, headers, body: "", generation }, there = made && await givenThere(env, app, name, made);
+    const known = await (there?.outside ? changes.beginTold(name, "", sent, there) : changes.begin(name, "", sent, there));
     let said = { status: 500, answer: "it was begun a day ago, and how far it got is not known", headers: {} as Record<string, string> };
     if (known.state === "running") return { is: "unknown" };
     if (opened) await countedThere(env, app, name, opened);
@@ -492,8 +498,10 @@ interface Made { node: string; by: string; at: number; opened: Opened; headers: 
 async function givenThere(env: Env, app: string, id: string, { node, by, opened }: Made) {
   const { sequence = {}, ...inputs } = (opened.inputs ?? {}) as any;
   if (Object.keys(sequence).length) await ledgerOf(env, app).expects(id, { ran: { node, by, numbers: sequence } });
-  return { ...inputs, carried: opened.carried, generation: (await published(env, app)).generation };
+  return { ...inputs, from: node, carried: opened.carried, generation: (await published(env, app)).generation };
 }
+/** What of a node's answers of systems outside is believed (framework/core/src/replay.rs). */
+const outsideThere = (opened: Opened): AskedOutside[] => (opened.inputs as { outside?: AskedOutside[] } | null)?.outside ?? [];
 /** In how many seconds a run is to be followed by another, with what is kept of it. */
 const AGAIN = "x-appd-again";
 /** Why a request that was to happen once is not run. */
@@ -530,7 +538,7 @@ const notPresented = (reason: string) => JSON.stringify({ error: { code: "NOT_PR
  *  whom, is the core's to say (framework/core/src/replay.rs). `again`: it is a claim, which somebody has carried out again. */
 async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string, id: string, again: Brought | null = null): Promise<Response> {
   const out = (status: number, answer: string, how: string | null, counted: string | null = null) => new Response(answer, { status, headers: { "content-type": "application/json", ...(how && { "x-appd-replay": how }), ...(counted && { "x-appd-counted": counted }) } });
-  const changes = changesOf(env, app, id);
+  const changes = changesOf(env, app, id), isSecret = () => ask({ op: "replaySecret", app, scope, method: request.method, path, now: Date.now() });
   const node = request.headers.get("x-appd-node"), madeAt = Number(request.headers.get("x-appd-made-at") ?? 0);
   const { nodes, gone } = await fleetOf(env, app), enrolled = node ? nodes.get(node) ?? null : null;
   const body = await request.text(), brings = [...request.headers].filter(([name]) => /^(x-appd-|content-type$)/.test(name));
@@ -538,16 +546,26 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
     id, node, madeAt, method: request.method, path: url.pathname + url.search, body, signature: request.headers.get("x-appd-signature") ?? "",
     inputs: request.headers.get("x-appd-inputs") ?? "", presented: request.headers.get("x-appd-presented") ?? "", grant: request.headers.get("x-appd-grant") ?? "", claimed: request.headers.get("x-appd-as"), followed: request.headers.get("x-appd-followed") ?? "",
   };
-  const opening = ask({ op: "replayOpen", app, scope, origin: await originKey(env), enrolled: enrolled?.scopes ?? null, replay: made });
+  const opening = ask({ op: "replayOpen", app, scope, origin: await originKey(env), enrolled, replay: made });
   if (!opening.opened) return send(opening.refused!);
-  const opened = opening.opened;
+  const opened = opening.opened, there = outsideThere(opened);
+  /** What it asked outside there, and is for nothing, is a claim beside whatever becomes of the change: once, however often this is sent. */
+  const beside = async (status: number, answer: string, reason: string | null) => {
+    if (reason === null) return;
+    await published(env, app);
+    const claim = claimOf(id, node, { scope, method: request.method, path: path + url.search, body: isSecret() ? "" : body, madeAt, subject: opened.madeAs, status, answer }, reason);
+    if (!(await changes.claim(claim.id))) await changes.record(claim);
+  };
   // Sent before: what became of it then is the answer, and it is not run again. One that was
   // held is tried again (the person may have signed in since), until someone settles it. Of one that is being carried out
   // again right now the node hears once it is known what that comes to.
   const before = await changes.seen(id);
-  // Another node may have sent it: the count of the first of them stands, and this one takes its own back.
+  // Another node may have sent it: the count of the first of them stands, and this one takes its own back. (Or it is a claim of a run here, which knew of no node.)
   if (before?.running && !again) return notRun("running");
-  if (before && (before.settledAt || (before.state !== "held" && !again))) return out(before.status, before.answer, before.state === "held" ? "settled" : before.state, enrolled?.scopes.includes(scope) ? before.counted : null);
+  if (before && (before.settledAt || (before.state !== "held" && !again))) {
+    if (before.node !== node) await beside(before.status, before.answer, await doneBesides(env, app, id, node, there, before.status));
+    return out(before.status, before.answer, before.state === "held" ? "settled" : before.state, enrolled?.scopes.includes(scope) ? before.counted : null);
+  }
   // The node signed it: on whatever condition it depends is asked of that device, as it is now.
   // Or of the one that had asked it, if that one signed what it asked, and is enrolled as well.
   const asked = request.headers.get("x-appd-asked"), by = asked && opened.inputs ? ask({ op: "askedBy", asked, replay: made }) : null;
@@ -555,7 +573,7 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
   request = new Request(request.url, { method: request.method, headers: onDevice(request.headers, deviceOf(on.key, on.node)), body: body || undefined });
   const removed = gone.has(node!), thatWas: Made = { node: node ?? "", by: on.key, at: madeAt, opened, headers: request.headers };
   if (opened.after) {
-    const [kind, one] = opened.after, name = `${app}/${scope}/${kind}/${one}`, record = env.ENTITY.get(env.ENTITY.idFromName(name)), n = removed ? "no" : await record.brings(id);
+    const [kind, one] = opened.after, name = `${app}/${scope}/${kind}/${one}`, record = env.ENTITY.get(env.ENTITY.idFromName(name)), n = removed || opened.strayed ? "no" : await record.brings(id);
     if (n === "later") return notRun("running");
     if (n !== "no") {
       const how = await after(env, ctx, app, scope, kind, one, n, thatWas);
@@ -564,6 +582,8 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
     }
     // Where this host made its own, that one counts. And if it failed here it is run again here: there is nothing to settle about it.
     const counted = n === "no" ? "origin" : opened.counted;
+    // (Of the systems outside somebody has to look at what was done for that.)
+    if (n === "no") await beside(200, "{}\n", opened.strayed ? ask({ op: "replayHeld", opened, asking: ask({ op: "stated", subject: null }) })!.reason : ask({ op: "outsideLeft", all: there, used: [] }));
     await changes.record({ id, state: "applied", subject: null, scope, method: request.method, path, body: "", madeAt, node, receivedAt: Date.now(), status: 200, answer: "{}\n", reason: null, counted });
     return out(200, "{}\n", "applied", counted);
   }
@@ -572,6 +592,8 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
   // (It stays the claim it is.)
   if (again && asking.untold) return send(ask({ op: "askAgain" }));
   let status: number, answer: string, state: string, reason: string | null, served: Served | undefined;
+  /** What of that is for nothing: all of it, until it is run here. */
+  let left = there.length ? ask({ op: "outsideLeft", all: there, used: [] }) : null;
   const held = ask({ op: "replayHeld", opened, asking });
   // What was shown there, checked as of when the node says it was used.
   const presented = held ? { presenter: null, refused: null } : await presentedOf(request, env, app, madeAt, id);
@@ -580,6 +602,7 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
     // it goes through by itself. It is kept, for a person to look at.
     reason = "made on a device the operator has removed since";
     status = 403; answer = JSON.stringify({ error: { code: "REMOVED", message: reason } }) + "\n"; state = "refused";
+    if (opened.strayed && held) left = held.reason;
   } else if (held) {
     ({ state, status, answer, reason } = held);
   } else if (presented.refused) {
@@ -590,19 +613,19 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
     // cut off, or sent it already, and what ran it here died. Or it was answered, and the node
     // did not hear it.
     const print = ask({ op: "oncePrint", id, method: request.method, path: path + url.search, body });
-    const known = await changes.begin(id, print, null, await givenThere(env, app, id, thatWas), null, !!again);
+    const given = await givenThere(env, app, id, thatWas), known = await (there.length ? changes.beginTold(id, print, null, given, !!again) : changes.begin(id, print, null, given, null, !!again));
     // The node may have passed it on before it ran it, and then both have counted it.
     if (known.state === "done" || known.state === "run") await countedThere(env, app, id, opened);
     if (known.state === "running") return notRun("running");
     const closed = (said: Said, failed: number | null = null) => ask({ op: "replayClose", status: said.status, answer: said.answer, by: said.headers["x-served-by"] ?? null, failed });
     let said: Said, end: Closed;
-    if (known.state === "done") end = closed(said = known);
+    if (known.state === "done") { end = closed(said = known); left = await doneBesides(env, app, id, node, there, said.status); }
     else if (known.state !== "run") { const not = notRun(known.state as keyof typeof NOT_RUN); end = closed(said = { status: not.status, answer: await not.text(), headers: {} }); }
     else {
       const headers = new Headers(request.headers);
       headers.delete("x-then");
       let over = false;
-      running.set(known.run, { handing: { base: known.base, given: known.given }, heard: Date.now(), counts: new Map(), arms: opened.arms ?? undefined });
+      running.set(known.run, { handing: known, heard: Date.now(), counts: new Map(), arms: opened.arms ?? undefined });
       try {
         // (Of one that is carried out again nothing comes later: what the node ran after it was dropped when it was refused.)
         const response = await serve(new Request(request.url, { method: request.method, headers, body: body || undefined }), env, ctx, url, app, scope, path, { replay: known.run, within: known.within, carried: opened.carried, followed: again ? [] : opened.followed, presented: presented.presenter, away: true, as });
@@ -612,13 +635,16 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
         // (Once is enough, where somebody has it carried out again: nobody sends it after that.)
         end = closed(said, again ? null : known.failed);
         const promises = owed(app, known.run), back = said.status >= 400 ? promises : [];
+        left = leftOver(known.run, said.status < 400);
+        const besides = left !== null && end.state === "applied" && claimOf(id, known.from, { scope, method: request.method, path: path + url.search, body: isSecret() ? "" : body, madeAt, subject: opened.madeAs, status: said.status, answer: said.answer }, left);
         over = true;
         // One that is held, or failed and is sent again, is run from the start the next time.
-        const { stands, half } = end.state === "held" || end.state === "again" ? { stands: await changes.over(known.run, back, end.state), half: false } : await changes.ended(known.run, said, promises, tallyOf(app, known.run, madeAt));
+        const { stands, half, left: kept } = end.state === "held" || end.state === "again" ? { stands: await changes.over(known.run, back, end.state), half: false } : await changes.ended(known.run, said, promises, { ...tallyOf(app, known.run, madeAt), ...(besides ? { left: besides } : said.status >= 400 && { over: left }) });
         // (Whoever has to sign in first is told so, whether another run goes on with it then or it is from the start.)
         if (!stands || (stands === "next" && end.state !== "held")) return moving();
         if (stands === "this") await undoAll(env, ctx, back);
-        else if (stands !== "next") end = closed(said = stands);
+        else if (stands !== "next") { end = closed(said = stands); left = said.status >= 400 ? leftOver(known.run, false) : known.unheard ? left : null; }
+        if (kept) left = null;
         if (half || stands === "next") end = { ...end, reason: half === "stays" ? stays(end.reason) : halfKnown(end.reason) };
       } finally {
         const promises = over ? [] : owed(app, known.run), tally = tallyOf(app, known.run, madeAt);
@@ -635,8 +661,8 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
   }
   // What was said to the scope's identity component (a badge and a PIN) is not kept. Of anything else it is kept what the node
   // sent with it, and who was asking when it arrived: a claim can be carried out again with that.
-  const secret = ask({ op: "replaySecret", app, scope, method: request.method, path, now: Date.now() });
-  const brought = secret ? null : { url: url.href, headers: brings, as: again ? again.as : asking.subject };
+  if (left !== null) { if (state === "applied") await beside(status, answer, left); else reason = `${reason ?? "it came to nothing"}: ${left}`; }
+  const secret = isSecret(), brought = secret ? null : { url: url.href, headers: brings, as: again ? again.as : asking.subject };
   await changes.record({ id, state, subject: opened.madeAs ?? asking.subject, scope, method: request.method, path: path + url.search, body: secret ? "" : body, madeAt, node, receivedAt: again && before?.receivedAt || Date.now(), status, answer, reason, counted: opened.counted }, brought);
   return out(status, answer, state);
 }
@@ -690,6 +716,8 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL
   // (An address says which: anybody can make one up, and nothing is opened for that.)
   if (routed.do === "file") return await fileOf(env, routed.digest, routed.name) ?? json({ error: { code: "NOT_FOUND", message: `no such file: ${routed.name}` } }, 404);
   Object.assign(served, { counted: routed.counted, address: routed.address });
+  const mine = replay ? running.get(replay) : undefined, by = request.headers.get("x-appd-node");
+  if (by && mine) mine.through = by; else if (by && look) cameBy.set(look, by);
   if (look) looks.set(look, null);
   if (watch) reading.set(look!, new Map());
   /** It could not reach something. Whatever it says, that is not finished, or not all. */
@@ -701,7 +729,6 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL
     if (!incomplete.has(at)) incomplete.set(at, now);
     return now - incomplete.get(at)! < WHOLE_MS ? was : null;
   };
-  const mine = replay ? running.get(replay) : undefined;
   if (mine) Object.assign(mine, { served: { ...routed.counted, arms: { ...routed.counted.arms, ...mine.arms } }, address: routed.address, within: generation });
   if (replay && entered.within != null && entered.within !== generation) moved(replay);
   if (replay) begins(env, (p) => ctx.waitUntil(p), replay, `${app}|${routed.episode}|${routed.entrypoint}`, routed.who);
@@ -710,13 +737,15 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext, url: URL
     const said = await (along ? gathers(replay ?? look!, along, does) : does());
     const was = cut();
     if (was) return moving(was);
+    // (It is a claim, whatever its components made of what they were told: `toldThere` in outside.ts.)
+    if (mine?.otherwise) throw new Error(mine.otherwise);
     return sends(env, said, routed.served, !!replay);
   } catch (e) {
     const was = away(e) ? why(e) : cut();
     if (was) return moving(was);
-    return send(ask({ op: "refusal", message: (e as Error).message ?? String(e), served: routed.served }));
+    return send(ask({ op: "refusal", message: mine?.otherwise ?? (e as Error).message ?? String(e), served: routed.served }));
   } finally {
-    if (look) looks.delete(look);
+    if (look) { looks.delete(look); cameBy.delete(look); }
     if (watch) {
       const told = watchOf(env, app, watch).noted(watch, [...reading.get(look!)!], generation).catch(() => { /* it has gone, and its connections with it */ });
       reading.delete(look!);

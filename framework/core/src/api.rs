@@ -16,7 +16,7 @@ use crate::data::{self, Answer, Asked, Asking, Entered, Identity, Published, Rou
 use crate::manage::{self, Known, Manager, Managing, TeamKey};
 use crate::merge::{self, Doc};
 use crate::method::{self, Means};
-use crate::outside::{self, Heard, Line, Question, Way};
+use crate::outside::{self, AskedOutside, Heard, Line, Question, Way};
 use crate::passwords::{self, Proof, Telling};
 use crate::seal;
 use crate::sequence::{self, Block};
@@ -148,7 +148,7 @@ pub enum Request {
     Fate { app: String, scope: String, kind: String, found: Found, now: u64 },
 
     // ---- a request made at a node, sent later
-    ReplayOpen { replay: Replayed, app: String, scope: String, origin: String, enrolled: Option<Vec<String>> },
+    ReplayOpen { replay: Replayed, app: String, scope: String, origin: String, enrolled: Option<Enrolled> },
     ReplayHeld { opened: Opened, asking: Asking },
     /// The node that asked the one that ran it, by what it signed: its key.
     AskedBy { asked: String, replay: Replayed },
@@ -167,9 +167,20 @@ pub enum Request {
     PromisedId { seed: String, at: u64, by: String, n: usize },
     /// The nth question a component asks outside, as it is sent, and what an answer means.
     OutsideQuestion { run: Option<String>, by: String, n: usize, way: Way, system: String, to: Json, path: String, body: Json },
-    /// `body`: none if it was more than is taken in.
     /// The names under which what a run promised to undo is undone.
     UndoneAs { run: String, promises: Vec<outside::Promise> },
+    /// What is asked and of whom, in short; whether it was asked already where the request ran first; and what is left of that at the end, which a person has to hear of.
+    OutsidePrint { system: String, way: Way, path: String, body: Json },
+    OutsideBefore { all: Vec<AskedOutside>, used: Vec<usize>, by: String, system: String, print: String, way: Way, idempotent: bool },
+    OutsideLeft { all: Vec<AskedOutside>, used: Vec<usize> },
+    /// What nobody knows is said as.
+    OutsideUnknown { system: String },
+    /// The nth question a component asks outside, for a machine that has the system, since the origin has no address for it. And which machines are asked, in turn.
+    OutsidePassed { run: Option<String>, by: String, n: usize, scope: String, way: Way, system: String, to: Json, path: String, body: Json, else_as: String },
+    OutsideWhom { nodes: Vec<Enrolled>, scope: String, system: String, through: Option<String>, had: Option<String>, idempotent: bool },
+    /// What an operator set on a machine of theirs, read: the names of these systems. (Of the rest nothing is handed on that is not asked for.)
+    OutsideOwn { file: Json },
+    /// `body`: none if it was more than is taken in.
     OutsideHeard { way: Way, status: u16, body: Option<String> },
     /// Where a component is connected to a system that does not speak HTTP.
     OutsideLine { system: String, to: Json, at: String },
@@ -215,6 +226,8 @@ pub enum Request {
 
     // ---- nodes
     NodeSigned { asked: nodes::NodeAsked, now: u64 },
+    /// A node as its operator says it is to be from now on.
+    Enrolling { name: String, said: Json },
     Place { expects: bool, enrolled: Option<Enrolled> },
     /// `key`: the node asking; `nodes`: every node enrolled for the application.
     Wanted { app: String, holder: Holder, key: String, nodes: Vec<Enrolled>, pages: bool },
@@ -403,6 +416,13 @@ pub struct Results {
     promised_id: String,
     outside_question: Question,
     outside_heard: Heard,
+    outside_print: String,
+    outside_before: outside::AskedBefore,
+    outside_left: Option<String>,
+    outside_whom: Vec<String>,
+    outside_unknown: String,
+    outside_own: Vec<String>,
+    outside_passed: outside::Passed,
     undone_as: Vec<String>,
     outside_line: Line,
     password_proof: Proof,
@@ -426,6 +446,7 @@ pub struct Results {
     replay_as: Option<String>,
     serving: Vec<Option<data::Serving>>,
     node_signed: bool,
+    enrolling: Enrolled,
     place: Placing,
     wanted: Wanted,
     gone: ToSign,
@@ -525,6 +546,8 @@ pub struct Opening {
 #[derive(Serialize, TS)]
 pub struct Placing {
     pub scopes: Option<Vec<String>>,
+    /// The systems outside that it was enrolled to ask by itself.
+    pub asks: Vec<String>,
     pub refused: Option<Answer>,
 }
 
@@ -691,7 +714,7 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::CanRead { schema, reads, form } => answer(|r| &r.can_read, entity::can_read(schema, &reads, form)),
         Request::Fate { app, scope, kind, found, now } => answer(|r| &r.fate, with(&app, |p| entity::fate(p, &scope, &kind, &found, now))?),
 
-        Request::ReplayOpen { replay, app, scope, origin, enrolled } => answer(|r| &r.replay_open, match replay::open(&replay, &app, &scope, &origin, enrolled.as_deref()) {
+        Request::ReplayOpen { replay, app, scope, origin, enrolled } => answer(|r| &r.replay_open, match replay::open(&replay, &app, &scope, &origin, enrolled.as_ref()) {
             Ok(opened) => Opening { opened: Some(opened), refused: None },
             Err(refused) => Opening { opened: None, refused: Some(refused) },
         }),
@@ -707,6 +730,13 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::PromisedHere { promise, node, scope, key, signature, enrolled, now } => answer(|r| &r.promised_here, once::promised(&promise, &node, &scope, &key, &signature, enrolled.as_deref(), now)),
         Request::UndoneAs { run, promises } => answer(|r| &r.undone_as, outside::undone_as(&run, &promises)),
         Request::OutsideQuestion { run, by, n, way, system, to, path, body } => answer(|r| &r.outside_question, outside::question(run.as_deref(), &by, n, way, &system, &to, &path, &body).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
+        Request::OutsidePrint { system, way, path, body } => answer(|r| &r.outside_print, outside::print(&system, way, &path, &body)),
+        Request::OutsideBefore { all, used, by, system, print, way, idempotent } => answer(|r| &r.outside_before, outside::before(&all, &used, &by, &system, &print, !way.looks(), idempotent)),
+        Request::OutsideUnknown { system } => answer(|r| &r.outside_unknown, outside::unknown(&system)),
+        Request::OutsidePassed { run, by, n, scope, way, system, to, path, body, else_as } => answer(|r| &r.outside_passed, outside::passed(run.as_deref(), &by, n, &scope, way, &system, &to, &path, &body, &else_as)),
+        Request::OutsideLeft { all, used } => answer(|r| &r.outside_left, outside::left_over(&all, &used)),
+        Request::OutsideWhom { nodes: all, scope, system, through, had, idempotent } => answer(|r| &r.outside_whom, outside::whom(&all, &scope, &system, through.as_deref(), had.as_deref(), idempotent)),
+        Request::OutsideOwn { file } => answer(|r| &r.outside_own, outside::own(&file).map(|all| all.into_keys().collect()).map_err(|message| CoreError { code: "BAD_OUTSIDE".into(), message })?),
         Request::OutsideHeard { way, status, body } => answer(|r| &r.outside_heard, outside::heard(way, status, body.as_deref())),
         Request::OutsideLine { system, to, at } => answer(|r| &r.outside_line, outside::line(&system, &to, &at).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
         Request::PasswordProof { system, to, by, nonce, said } => answer(|r| &r.password_proof, passwords::scram(&system, &to, &by, &nonce, &said).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
@@ -734,14 +764,14 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::Serving { app, asked, now } => answer(|r| &r.serving, with(&app, |p| asked.iter().map(|one| data::serving(p, one, now)).collect())?),
 
         Request::NodeSigned { asked, now } => answer(|r| &r.node_signed, nodes::signed(&asked, now)),
+        Request::Enrolling { name, said } => answer(|r| &r.enrolling, nodes::enrolling(&name, &said).map_err(|message| CoreError { code: "BAD_NODE".into(), message })?),
         Request::Place { expects, enrolled } => answer(|r| &r.place, match nodes::place(expects, enrolled.as_ref()) {
-            Ok(scopes) => Placing { scopes, refused: None },
-            Err(refused) => Placing { scopes: None, refused: Some(refused) },
+            Ok(holder) => Placing { scopes: holder.scopes, asks: holder.asks, refused: None },
+            Err(refused) => Placing { scopes: None, asks: Vec::new(), refused: Some(refused) },
         }),
         Request::Wanted { app, holder, key, nodes: all, pages } => answer(|r| &r.wanted, with(&app, |p| {
-            let (scopes, held) = (holder.scopes.as_deref(), &holder.held);
-            let peers = nodes::peers(scopes, &key, &all);
-            Wanted { generation: p.generation, digests: nodes::wanted(p, scopes, held, pages), listed: nodes::listed(p, scopes, held, &peers), peers }
+            let peers = nodes::peers(holder.scopes.as_deref(), &key, &all);
+            Wanted { generation: p.generation, digests: nodes::wanted(p, &holder, pages), listed: nodes::listed(p, &holder, &peers), peers }
         })?),
         Request::Gone { app, node, now } => answer(|r| &r.gone, nodes::gone(&app, &node, now)),
         Request::Holding { app, holder } => answer(|r| &r.holding, with(&app, |p| nodes::holding(p, &holder))?),

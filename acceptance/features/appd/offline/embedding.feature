@@ -6,7 +6,8 @@ Feature: A component is embedded where its team says, unless the composition hol
   does not say it may be. Nothing names a place, or a kind of device: what a condition is
   about is the application's to know. A component whose configuration names a secret stays at
   the origin whatever anyone says, because a secret is given to a component there and nowhere
-  else.
+  else. (One that has a system outside asked with a key goes to a machine that was enrolled to ask
+  the same, and has a key of its own there: connections/keys.feature.)
 
   Background:
     Given the appd service with the following properties:

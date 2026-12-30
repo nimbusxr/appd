@@ -42,7 +42,7 @@
 //! deal with each other with no network at all: present.rs.
 use crate::first::{counted_by, moving, Asker, First, CHANGES_HANDS, MEANWHILE, SOON};
 use crate::present::{self, Done, Shows};
-use crate::runtime::{now_ms, Exec, Inputs, Needs, Response};
+use crate::runtime::{run_of, now_ms, Exec, Inputs, Needs, Response};
 use crate::sign::{self, Key};
 use crate::store::{at_once, Counts, Db, Grant, Queued, Shared, Unsent, CARRIED_BYTES, TRIES};
 use crate::times::{Measuring, Served};
@@ -52,9 +52,11 @@ use crate::waits::{Awaited, Within, WAITS};
 use crate::machine;
 use crate::os::{self, Condvar, Held, Instant, Mutex, RwLock, Turn};
 use crate::seal;
+use crate::outside::{run_after, Errand, Outward, Runs};
 use crate::wire::{self, Wire};
 use appd_core::after::{self, Owed, Ran, Run, AFTER};
-use appd_core::browsers::{HANDED_ON, OURS};
+use appd_core::browsers::HANDED_ON;
+pub(crate) use appd_core::browsers::OURS;
 use appd_core::carries::carries;
 use appd_core::conditions;
 use appd_core::counts::Counted;
@@ -63,7 +65,7 @@ use appd_core::entity::can_read;
 use appd_core::follows::{self, follower, one_more, Follower};
 use appd_core::merge::{self, Doc};
 use appd_core::method::looks;
-use appd_core::nodes::{self, newer, Enrolled, Taken, Written};
+use appd_core::nodes::{self, newer, Enrolled, Holder, Taken, Written};
 use appd_core::once::{self, Promised};
 use appd_core::together::TOGETHER;
 use appd_core::told::{came, Became, Told};
@@ -96,6 +98,8 @@ pub(crate) const TELLS: Duration = Duration::from_secs(4);
 /// here and nobody looked at them, and how many it asks for in one request.
 const ANEW: usize = 20;
 const IN_ONE: usize = 200;
+/// How much a change was given here that is sent to the origin by itself.
+const IN_HEADERS: usize = 4 * 1024;
 /// Of how many records it is known at most which copy was the last to be taken.
 const TAKEN: usize = 5_000;
 /// With a change it passes on a node asks for its copies of what that wrote, and says whether it is enrolled. They come behind the answer, in
@@ -157,6 +161,9 @@ pub struct Config {
     pub caches: Option<String>,
     /// What components said is remembered (remembered.rs). It is one person's: for a phone, and not for a computer that several people use in turn.
     pub remembers: bool,
+    /// The systems outside that this node asks by itself, by name: where each is, and with which key (`appd_core::outside::own`). From a file on the
+    /// server it runs on, and never from a request; written down nowhere, and shown to nobody.
+    pub outside: BTreeMap<String, Value>,
 }
 
 impl Config {
@@ -241,7 +248,7 @@ pub struct Node {
     pub(crate) exec: RwLock<Option<Arc<Exec>>>,
     kept: Option<Arc<machine::Kept>>,
     /// Someone has told this node to behave as if the origin were out of reach.
-    forced_down: AtomicBool,
+    pub(crate) forced_down: AtomicBool,
     /// The origin answered the last time it was asked.
     reachable: AtomicBool,
     /// Something else did, in its place: with which status. (That is of whichever was answered last, for whoever looks at the node.
@@ -277,6 +284,8 @@ pub struct Node {
     again: Mutex<Again>,
     pub(crate) how: How,
     pub(crate) wire: Wire,
+    /// What this node asks systems outside (outside.rs).
+    pub(crate) outward: Outward,
     /// The operator removed this node: it answers nothing, and has let go of what it had.
     removed: AtomicBool,
     /// What time it is at least, and since when: see `time`.
@@ -467,7 +476,7 @@ impl Node {
         let unsure = Mutex::new(db.waiting().into_iter().map(|q| q.id).collect());
         let node = Arc::new(Node {
             name: name.to_string(), config, db: Arc::new(Held::new(db)), key, kept, exec: RwLock::new(None), forced_down: AtomicBool::new(false), reachable: AtomicBool::new(reachable), instead: Mutex::new(None),
-            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), unsure, passed_on: Default::default(), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), taken: Mutex::default(), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), spoke: Mutex::new(None), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
+            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), unsure, passed_on: Default::default(), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), taken: Mutex::default(), again: Mutex::default(), wire, outward: Outward::default(), removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), spoke: Mutex::new(None), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
         });
         if !removed {
             node.load();
@@ -765,9 +774,14 @@ impl Node {
             let db = self.db.lock();
             (db.meta("snapshot"), db.meta("generation").and_then(|g| g.parse::<u64>().ok()).unwrap_or(0))
         };
-        let held = self.db.lock().meta("held").and_then(|held| serde_json::from_str(&held).ok()).unwrap_or_default();
+        let said = |what: &str| self.db.lock().meta(what);
+        let holder = Holder {
+            scopes: self.config.scopes.clone(),
+            held: said("held").and_then(|held| serde_json::from_str(&held).ok()).unwrap_or_default(),
+            asks: said("asks").and_then(|asks| serde_json::from_str(&asks).ok()).unwrap_or_default(),
+        };
         let Some(snapshot) = snapshot.and_then(|text| serde_json::from_str::<Snapshot>(&text).ok()) else { return };
-        match Exec::new(&self.config.app, self.config.scopes.clone(), held, &self.key.public(), generation, snapshot, self.db.clone(), self.kept.clone(), self.config.remembers) {
+        match Exec::new(&self.config.app, holder, &self.key.public(), generation, snapshot, self.db.clone(), self.kept.clone(), self.config.remembers, self.config.outside.clone()) {
             Ok(exec) => self.begin(exec, false),
             Err(e) => *self.problem.lock().unwrap() = Some(e),
         }
@@ -933,7 +947,10 @@ impl Node {
         }
         let snapshot: Snapshot = serde_json::from_value(bundle["snapshot"].clone()).map_err(|e| format!("the bundle's composition is unreadable: {e}"))?;
         let held: conditions::Held = serde_json::from_value(bundle["held"].clone()).map_err(|e| format!("what the bundle says holds for this node is unreadable: {e}"))?;
-        let made = || Exec::new(&self.config.app, self.config.scopes.clone(), held.clone(), &self.key.public(), generation, snapshot.clone(), self.db.clone(), self.kept.clone(), self.config.remembers);
+        // (An origin that knows of none names none.)
+        let asks: Vec<String> = serde_json::from_value(bundle["asks"].clone()).unwrap_or_default();
+        let holder = Holder { scopes: self.config.scopes.clone(), held, asks };
+        let made = || Exec::new(&self.config.app, holder.clone(), &self.key.public(), generation, snapshot.clone(), self.db.clone(), self.kept.clone(), self.config.remembers, self.config.outside.clone());
         // Where nobody else answers, what cannot run here is not taken while something runs, which goes on.
         let mut tried = None;
         if self.config.on_its_own() && !brought && self.exec.read().unwrap().is_some() {
@@ -957,7 +974,8 @@ impl Node {
             self.lists.fetch_add(1, Ordering::SeqCst);
         }
         db.set_meta("nodes", &nodes);
-        db.set_meta("held", &json!(held).to_string());
+        db.set_meta("held", &json!(holder.held).to_string());
+        db.set_meta("asks", &json!(holder.asks).to_string());
         db.set_meta("listed", bundle["listed"].as_str().unwrap_or(""));
         // Given something again: the operator enrolled it anew.
         db.unset_meta("removed");
@@ -1223,7 +1241,7 @@ impl Node {
             let Some(then) = incoming.header("x-then").filter(|_| changes) else { return first };
             let (path, query) = then.split_once('?').unwrap_or((then, ""));
             let (mut served, began): (Served, _) = (None, Instant::now());
-            let second = self.here("GET", &scope, &format!("/{}", path.trim_start_matches('/')), query, &session, Forms { sent: None, ..incoming.forms() }, "", false, None, shows, None, None, on, unheard.get(), &mut served);
+            let second = self.here("GET", &scope, &format!("/{}", path.trim_start_matches('/')), query, &session, Forms { sent: None, ..incoming.forms() }, "", Runs::default(), shows, on, unheard.get(), &mut served);
             self.measured(served, second.status, began);
             let parsed = |r: &Response| serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null);
             let mut both = Response::json(first.status, &json!({ "status": first.status, "answer": parsed(&first), "then": if second.status < 400 { parsed(&second) } else { Value::Null } }));
@@ -1242,7 +1260,9 @@ impl Node {
             // (Another node did it, which is still there: then this device is not by itself.)
             let theirs = self.leaning() && named.as_ref().and_then(|id| self.db.lock().request(id)).is_some_and(|q| q.mode == "with");
             let alone = Some((OFFLINE.to_string(), "true".to_string())).filter(|_| !theirs);
-            return again(status, said["body"].as_str().unwrap_or(""), alone.into_iter().chain([("x-appd-pending".into(), named.unwrap_or_default())]).collect());
+            // (It came to nothing, if none waits.)
+            let waits = named.filter(|id| self.db.lock().request(id).is_some()).map(|id| ("x-appd-pending".to_string(), id));
+            return again(status, said["body"].as_str().unwrap_or(""), alone.into_iter().chain(waits).collect());
         }
         // An enrolled node says beforehand what the change is given: if it has to carry it out
         // itself after all, it is given the same here (framework/core/src/once.rs).
@@ -1252,7 +1272,11 @@ impl Node {
             Some(on) => named.as_ref().and_then(|id| on.promised.clone().map(|promised| self.db.lock().pass(id, || promised, now_ms()))),
             None => named.as_ref().filter(|_| online).map(|id| self.promise(id)).filter(|_| self.config.enrolled()),
         };
-        let mut served: Served = None;
+        // (By this it is known again what it asks systems outside.)
+        let id = named.clone().or_else(|| changes.then(sign::uuid));
+        let _mine = id.as_ref().filter(|_| named.is_none()).map(|id| self.alone(std::slice::from_ref(id)));
+        let mut runs = Runs { keep: true, named: id.as_deref().map(|id| (id, theirs.as_deref())), promised: promised.clone(), ..Runs::default() };
+        let (mut served, outside): (Served, _) = (None, Cell::new(false));
         let mut run = |shows: &mut Option<Shows>| -> Result<Response, Response> {
             loop {
                 let one = self.one();
@@ -1260,18 +1284,19 @@ impl Node {
                 if shows.is_some() {
                     *shows = shown()?;
                 }
-                let done = self.here_now(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &String::from_utf8_lossy(&incoming.body), true, None, shows.as_ref(), named.as_deref().map(|id| (id, theirs.as_deref())), promised.as_ref(), on, unheard.get(), &mut served);
+                let done = self.here_now(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &String::from_utf8_lossy(&incoming.body), &runs, shows.as_ref(), on, unheard.get(), &mut served);
                 drop(one);
                 let needs = match done {
                     Ok(said) => return Ok(said),
                     Err(needs) => needs,
                 };
                 // To make that ready may take seconds. The origin says it at once, if it is there after all (`answer_after` asks it).
-                if !online && !unheard.get() && on.is_none() && self.is_there_again(since) {
+                if !online && !unheard.get() && on.is_none() && !outside.get() && self.is_there_again(since) {
                     served = None;
                     return Ok(Response::error(503, "OFFLINE", "the origin is there, and is asked instead").with(OFFLINE, "true"));
                 }
-                needs.made_ready();
+                self.gets(needs, &mut runs).map_err(|moving| *moving)?;
+                outside.set(runs.did_outside());
             }
         };
         let passed = |response: &Response| changes && response.status >= 400 && response.status != 401 && named.as_ref().is_some_and(|id| self.db.lock().was_passed(id));
@@ -1287,7 +1312,7 @@ impl Node {
             match run(&mut shows) {
                 Err(refused) => return refused,
                 Ok(response) if response.status == 202 && !own => kept = Some(response),
-                Ok(response) => first = Some(response).filter(|response| response.status < if own { 400 } else { 500 } && !passed(response)),
+                Ok(response) => first = Some(response).filter(|response| outside.get() || response.status < if own { 400 } else { 500 } && !passed(response)),
             }
         }
         if own && ahead && changes && first.is_none() && self.tells_now() {
@@ -1369,11 +1394,16 @@ impl Node {
         Alone { node: self, ids: ids.to_vec() }
     }
 
+    /// Somebody is working on this change.
+    pub(crate) fn is_going(&self, id: &str) -> bool {
+        self.going.0.lock().unwrap_or_else(|e| e.into_inner()).contains(id)
+    }
+
     /// What a change is to be given, here or at the origin: the time, a seed for its ids, and
     /// a number of each sequence this node has a block of.
     pub(crate) fn promise(&self, id: &str) -> Promised {
         let exec = self.exec.read().unwrap().clone();
-        let sequences = exec.map(|exec| sequence::sequences(&exec.published, &exec.holder())).unwrap_or_default();
+        let sequences = exec.map(|exec| sequence::sequences(&exec.published, &exec.holder)).unwrap_or_default();
         let db = self.db.lock();
         db.pass(id, || Promised { at: now_ms(), seed: format!("{}{}", sign::uuid(), sign::uuid()), numbers: sequences.into_keys().filter_map(|key| db.draw(&key).map(|n| (key, vec![n]))).collect() }, now_ms())
     }
@@ -1514,7 +1544,7 @@ impl Node {
                 // They are for the node that asked here. Of what this one may hold as well it takes its own copy: should the way out go now,
                 // whoever asked is answered here.
                 let names: Vec<String> = entities.iter().filter_map(|e| e["name"].as_str().map(str::to_string)).collect();
-                let may = self.exec.read().unwrap().as_ref().map(|exec| nodes::copies(&exec.published, &self.config.app, &exec.holder(), &[], &names).allowed).unwrap_or_default();
+                let may = self.exec.read().unwrap().as_ref().map(|exec| nodes::copies(&exec.published, &self.config.app, &exec.holder, &[], &names).allowed).unwrap_or_default();
                 entities.retain(|e| may.iter().any(|copy| e["name"] == json!(copy.name)));
                 refused.clear();
             } else if !self.db.lock().sessions().iter().all(|(at, had)| at == scope && had == session) {
@@ -1549,21 +1579,24 @@ impl Node {
     }
 
     /// Answer a request here, with what this node has. `served` is told which component did, if
-    /// one was run: what is only kept for the origin to decide has not been answered. `named`: the id of a change, and the
-    /// key it was sent with. `unheard`: as for `signed_in`.
+    /// one was run: what is only kept for the origin to decide has not been answered. `unheard`: as for `signed_in`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn here(&self, method: &str, scope: &str, path: &str, query: &str, session: &Value, forms: Forms, body: &str, keep: bool, given: Option<Inputs>, shows: Option<&Shows>, named: Option<(&str, Option<&str>)>, promised: Option<Promised>, on: Option<&Asker>, unheard: bool, served: &mut Served) -> Response {
+    pub(crate) fn here(&self, method: &str, scope: &str, path: &str, query: &str, session: &Value, forms: Forms, body: &str, mut runs: Runs, shows: Option<&Shows>, on: Option<&Asker>, unheard: bool, served: &mut Served) -> Response {
         loop {
-            match self.here_now(method, scope, path, query, session, forms, body, keep, given.as_ref(), shows, named, promised.as_ref(), on, unheard, served) {
+            let needs = match self.here_now(method, scope, path, query, session, forms, body, &runs, shows, on, unheard, served) {
                 Ok(said) => return said,
-                Err(needs) => needs.made_ready(),
+                Err(needs) => needs,
+            };
+            if let Err(moving) = self.gets(needs, &mut runs) {
+                return *moving;
             }
         }
     }
-    /// The same, unless it needs a component that is not ready to run yet. Then nothing was done, and it is asked again once that is ready:
-    /// whoever has the turn here gives it back until then.
+    /// The same, unless it needs something first: a component that is not ready to run yet, or what a system outside says. Then nothing was done, and it
+    /// is asked again once that is there (`gets`): whoever has the turn here gives it back until then.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn here_now(&self, method: &str, scope: &str, path: &str, query: &str, session: &Value, forms: Forms, body: &str, keep: bool, given: Option<&Inputs>, shows: Option<&Shows>, named: Option<(&str, Option<&str>)>, promised: Option<&Promised>, on: Option<&Asker>, unheard: bool, served: &mut Served) -> Result<Response, Needs> {
+    pub(crate) fn here_now(&self, method: &str, scope: &str, path: &str, query: &str, session: &Value, forms: Forms, body: &str, runs: &Runs, shows: Option<&Shows>, on: Option<&Asker>, unheard: bool, served: &mut Served) -> Result<Response, Needs> {
+        let Runs { keep, named, .. } = *runs;
         let offline = |message: String| Response::error(503, "OFFLINE", message).with("x-appd-offline", "true");
         if let Some(refused) = self.shut() {
             return Ok(refused);
@@ -1597,7 +1630,7 @@ impl Node {
         let run = record.as_ref().map(|name| after::name(name, self.db.lock().owed(name).map_or(0, |owed| owed.n)));
         // The core says what serves it, or that nothing does, or that the person must sign in.
         let asked = Asked { method: method.to_string(), scope: scope.to_string(), path: path.to_string(), query: query.to_string(), body: body.to_string(), accept: forms.takes.map(str::to_string), content_type: forms.sent.map(str::to_string), follows: forms.told.map(str::to_string) };
-        let chosen = match exec.route(&asked, &asking, shows.map(|s| s.shown.presenter()), run.clone()) {
+        let chosen = match exec.route(&asked, &asking, shows.map(|s| s.shown.presenter()), run.clone().or(named.filter(|_| changes).map(|(id, _)| run_of(id)))) {
             Ok(chosen) => chosen,
             Err(response) => return Ok(if response.status == 401 || asking.untold && asking.alone { response.with("x-appd-offline", "true") } else { response }),
         };
@@ -1622,7 +1655,7 @@ impl Node {
         // are stored together: something taken off a count with no request to say why would be
         // off it for good. (A component may write something for somebody who only looks, too.)
         let known = keep && !has.is_empty();
-        let (response, wrote, refused) = {
+        let (response, wrote, refused, outside) = {
             let db = self.db.lock();
             let all = match db.whole() {
                 Ok(all) => all,
@@ -1630,7 +1663,12 @@ impl Node {
             };
             // (Nothing is waited for from here on: whoever has the database keeps everybody else from it, the node's own round as well. What
             // is written until `commit` is given up where this returns before.)
-            let (mut response, mut wrote, made) = exec.serve(&chosen, changes, given.cloned(), promised.cloned(), &has)?;
+            let (mut response, mut wrote, mut made) = exec.serve(&chosen, changes, runs.given.clone(), runs.promised.clone(), &has, runs.asking().filter(|_| has.is_empty())).map_err(|mut needs| {
+                if needs.asks() && changes && keep {
+                    needs.of = Some(Box::new(queued("run")));
+                }
+                needs
+            })?;
             // (What it did for nobody before it refused them is taken back with it: they are somebody.)
             if let Some(unplaced) = data::unplaced(&asking, response.status) {
                 response = unplaced.into();
@@ -1647,8 +1685,17 @@ impl Node {
                     }
                 }
             }
+            // Before this node was started again it may have asked something outside that it did not ask now.
+            if let Some((id, _)) = named.filter(|_| changes && keep) {
+                let before = db.asked_for(id).into_iter().filter(|asked| made.outside.iter().all(|had| had.name != asked.name)).collect::<Vec<_>>();
+                made.outside.extend(before);
+            }
+            let outside = made.outside.iter().any(|asked| asked.changes);
+            if let Some((id, _)) = named.filter(|_| outside && response.status < 400) {
+                db.over(id, None);
+            }
             // What it wrote is a guess until the origin has run the same request.
-            let kept_as = (changes && keep && response.status < 400 && (known || !wrote.is_empty()) && !self.config.on_its_own()).then(|| queued("run"));
+            let kept_as = (changes && keep && response.status < 400 && (known || outside || !wrote.is_empty()) && !self.config.on_its_own()).then(|| queued("run"));
             // Whoever is given a copy of what it wrote hears that it is in there.
             if let Some(id) = kept_as.as_ref().map(|q| q.id.as_str()).or(named.map(|(id, _)| id)).filter(|_| changes && response.status < 400 && self.config.enrolled()) {
                 let these = Unsent::from([(made.counted.clone().unwrap_or_else(|| self.key.public()), BTreeMap::from([(id.to_string(), now_ms())]))]);
@@ -1659,7 +1706,7 @@ impl Node {
                 if known {
                     response = waits(&q.id, DONE_THERE);
                 }
-                q.inputs = serde_json::to_string(&made).unwrap_or_default();
+                q.inputs = serde_json::to_string(&made.carried()).unwrap_or_default();
                 let mut touched = exec.touched();
                 // (Whatever it looked at, it comes after the change it follows.)
                 if let Some(name) = &record {
@@ -1697,8 +1744,15 @@ impl Node {
                 Ok(false) => wrote.clear(),
                 Err(e) => return Ok(offline(format!("what this changed could not be stored here: {e}"))),
             }
-            (response, wrote, refused)
+            // (Where the origin may have done it as well, neither knows what the other one did there.)
+            let outside = (outside && response.status >= 400).then(|| Inputs { unsettled: exec.unsettled(&made.outside, unsaid), ..made.carried() });
+            (response, wrote, refused, outside)
         };
+        if let Some(made) = outside.filter(|_| !runs.quiet) {
+            self.came_to_nothing(&self.db.lock(), &queued("queue"), &response, made);
+            self.tell();
+            return Ok(response.with("x-appd-offline", "true"));
+        }
         // (It was done, so a no is none, whatever its component says now that it was.)
         if refused {
             return Ok(wait(DONE_THERE));
@@ -1769,9 +1823,20 @@ impl Node {
     }
 
     /// For each of these that wait here, the records after whose change a run was made here that comes later among them.
+    /// (One that asks something outside just now comes as well, once it is over.)
     fn followed(&self, waiting: &[Queued]) -> Vec<Vec<String>> {
-        let run = |q: &Queued| after::asked(&q.path).map(|(kind, id)| format!("{}/{}/{kind}/{id}", self.config.app, q.scope));
-        after::followed(&waiting.iter().map(|q| (q.touched.clone(), run(q))).collect::<Vec<_>>())
+        let begun = self.db.lock().begun();
+        let mut followed = after::followed(&waiting.iter().map(|q| (q.touched.clone(), self.follows_what(q))).chain(begun.iter().map(|q| (None, self.follows_what(q)))).collect::<Vec<_>>());
+        followed.truncate(waiting.len());
+        followed
+    }
+    /// The record after whose change this is run.
+    pub(crate) fn follows_what(&self, q: &Queued) -> Option<String> {
+        after::asked(&q.path).map(|(kind, id)| format!("{}/{}/{kind}/{id}", self.config.app, q.scope))
+    }
+    /// What waits here is being sent.
+    pub(crate) fn sends_now(&self) -> bool {
+        self.sending.is_taken()
     }
 
     /// What became of a waiting request at the origin, by the origin's own word (`said`) and nothing else: a status
@@ -1937,7 +2002,8 @@ impl Node {
                 let mut now = sending.lock().unwrap();
                 now.todo.retain(|i| lot.binary_search(i).is_err());
             }
-            if let [i] = lot[..] {
+            // (What it was given here goes in its headers when it goes alone, and not everybody on the way takes long ones.)
+            if let [i] = lot[..].iter().filter(|_| lot.len() == 1).filter(|i| waiting[**i].inputs.len() <= IN_HEADERS).copied().collect::<Vec<_>>()[..] {
                 one(i);
                 continue;
             }
@@ -2002,7 +2068,7 @@ impl Node {
     /// sequence of the components embedded here, where under half a block is left.
     pub fn lease(&self) -> Result<(), String> {
         let Some(exec) = self.exec.read().unwrap().clone() else { return Ok(()) };
-        let sequences = sequence::sequences(&exec.published, &exec.holder());
+        let sequences = sequence::sequences(&exec.published, &exec.holder);
         let low = {
             let db = self.db.lock();
             sequence::low(&sequences, &sequences.keys().map(|key| (key.clone(), db.numbers_left(key))).collect())
@@ -2287,15 +2353,23 @@ impl Node {
         }
         one
     }
-    /// Do this with the turn, which is given back while something is made ready for it.
-    pub(crate) fn in_turn(&self, mut does: impl FnMut() -> Result<Response, Needs>) -> Response {
+    /// Do this with the turn, which is given back while it gets what it needs.
+    pub(crate) fn in_turn(&self, runs: &mut Runs, does: impl Fn(&Runs) -> Result<Response, Needs>) -> Response {
         loop {
-            let done = { let _one = self.one(); does() };
-            match done {
+            let done = { let _one = self.one(); does(runs) };
+            let needs = match done {
                 Ok(said) => return said,
-                Err(needs) => needs.made_ready(),
+                Err(needs) => needs,
+            };
+            if let Err(moving) = self.gets(needs, runs) {
+                return *moving;
             }
         }
+    }
+    /// The node that asked for this through here, as far as it is known still.
+    pub(crate) fn asked_through(&self, q: &Queued) -> Option<Asker> {
+        let via = q.via.as_ref()?;
+        Some(Asker { node: serde_json::from_value(via["node"].clone()).ok()?, grant: None, promised: None, via: via.clone(), followed: Vec::new() })
     }
     /// Do these again on the copies that are here now, one after the other as they were done: what this node did, and what another did
     /// for whoever uses it, where these lack it.
@@ -2309,8 +2383,8 @@ impl Node {
             let (path, query) = q.path.split_once('?').unwrap_or((&q.path, ""));
             // With the clock readings and ids it had the first time: what it made then
             // (a session's token, say) is what it makes now.
-            let on = q.via.as_ref().and_then(|via| serde_json::from_value(via["node"].clone()).ok()).map(|node| Asker { node, grant: None, promised: None, via: Value::Null, followed: Vec::new() });
-            let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, false, serde_json::from_str(&q.inputs).ok(), self.showed_for(&q).as_ref(), Some((&q.id, None)), None, on.as_ref(), false, &mut None);
+            let runs = Runs { given: serde_json::from_str(&q.inputs).ok(), named: Some((&q.id, None)), quiet: true, ..Runs::default() };
+            let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, runs, self.showed_for(&q).as_ref(), self.asked_through(&q).as_ref(), false, &mut None);
             // (What another did touched there what it touched.)
             let exec = self.exec.read().unwrap().clone().filter(|_| !with);
             if let Some(exec) = exec {
@@ -2812,42 +2886,92 @@ impl Node {
             if self.online() || last.is_none_or(|last| last >= slot) {
                 continue;
             }
-            let said = self.in_turn(|| self.here_now("POST", &due.scope, &due.path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None));
-            // (One that is not embedded here says it cannot be done without the origin.)
-            if said.status >= 500 && said.status != 503 {
-                crate::os::say(&format!("[{}{}] {} {}", due.scope, due.path, said.status, said.text()));
+            self.wakes(&due.scope, &due.path, false);
+        }
+    }
+    /// `waits`: also for a system outside. Whoever does not leaves it for somebody who does (`errands`).
+    pub(crate) fn wakes(&self, scope: &str, path: &str, waits: bool) {
+        let id = sign::uuid();
+        let _alone = waits.then(|| self.alone(std::slice::from_ref(&id)));
+        let mut runs = Runs { keep: true, named: Some((&id, None)), twice: true, ..Runs::default() };
+        let said = loop {
+            if self.online() && !runs.did_outside() {
+                return;
             }
+            let done = { let _one = self.one(); self.here_now("POST", scope, path, "", &json!({}), Forms::default(), "", &runs, None, None, false, &mut None) };
+            let needs = match done {
+                Ok(said) => break said,
+                Err(needs) => needs,
+            };
+            if needs.asks() && !waits {
+                return self.outward.puts(Errand::Every { scope: scope.into(), path: path.into() });
+            }
+            if self.gets(needs, &mut runs).is_err() {
+                return;
+            }
+        };
+        // (One that is not embedded here says it cannot be done without the origin.)
+        if said.status >= 500 && said.status != 503 {
+            crate::os::say(&format!("[{scope}{path}] {} {}", said.status, said.text()));
         }
     }
 
     /// Run what follows a change (`after`, framework/core/src/after.rs) for what was changed here, while nobody else can: an enrolled
     /// node that reaches the origin, or one that decides for it, leaves it to that. Somebody's own device always does, and what
     /// was changed there is followed once it has arrived. What such a run changes is kept and sent like anything else.
-    fn follow(&self) {
+    pub(crate) fn follow(&self) {
         let began = Instant::now();
-        while began.elapsed() < FOLLOWS && (self.config.on_its_own() || (self.config.enrolled() && self.shut().is_none() && !self.online())) {
-            let (one, exec) = (self.one(), self.exec.read().unwrap().clone());
-            let (Some(name), Some(exec)) = (self.db.lock().due(self.time()), exec) else { return };
-            let (scope, kind, id) = after::parts(&name);
-            let run = Some(after::run(&exec.published, scope, kind, id, 0)).filter(|_| exec.follows(&name));
-            let Some(Run::Run { path, .. }) = run else {
-                // Whoever has it now is not here, or wants none.
-                self.db.lock().owe(&name, None);
-                continue;
-            };
-            let said = match self.here_now("POST", scope, &path, "", &json!({}), Forms::default(), "", true, None, None, None, None, None, false, &mut None) {
-                Ok(said) => said,
-                Err(needs) => {
-                    drop(one);
-                    needs.made_ready();
-                    continue;
-                }
-            };
-            self.failed(Some(&name), &said);
-            if said.status >= 400 && said.status != 503 {
-                crate::os::say(&format!("[{name}] what is run after it was changed: {} {}", said.status, said.text()));
+        while began.elapsed() < FOLLOWS {
+            let Some(name) = self.db.lock().due(self.time(), &self.outward.waits_for()) else { return };
+            if !self.follows(&name, false) {
+                return;
             }
         }
+    }
+    /// The same for this record, if it is this node that does it, which it says. `waits`: also for a system outside. Whoever does not leaves it for
+    /// somebody who does (`errands`).
+    pub(crate) fn follows(&self, name: &str, waits: bool) -> bool {
+        let Some(n) = self.db.lock().owed(name).map(|owed| owed.n) else { return true };
+        let id = run_after(&self.key.public(), name, n);
+        let _alone = waits.then(|| self.alone(std::slice::from_ref(&id)));
+        let mut runs = Runs { keep: true, named: Some((&id, None)), ..Runs::default() };
+        let said = loop {
+            let one = self.one();
+            // (What asked something outside comes to its end, whoever is there again by then.)
+            let mine = || self.config.on_its_own() || (self.config.enrolled() && self.shut().is_none() && (runs.did_outside() || !self.online()));
+            let exec = self.exec.read().unwrap().clone();
+            let Some(exec) = exec.filter(|_| mine()) else { return false };
+            let owed = self.db.lock().owed(name);
+            if !owed.is_some_and(|owed| owed.n == n && owed.at.is_some_and(|at| at <= self.time())) {
+                return true;
+            }
+            let (scope, kind, one_of) = after::parts(name);
+            let run = Some(after::run(&exec.published, scope, kind, one_of, 0)).filter(|_| exec.follows(name));
+            let Some(Run::Run { path, .. }) = run else {
+                // Whoever has it now is not here, or wants none.
+                self.db.lock().owe(name, None);
+                return true;
+            };
+            let needs = match self.here_now("POST", scope, &path, "", &json!({}), Forms::default(), "", &runs, None, None, false, &mut None) {
+                Ok(said) => {
+                    self.failed(Some(name), &said);
+                    break said;
+                }
+                Err(needs) => needs,
+            };
+            drop(one);
+            if needs.asks() && !waits {
+                self.outward.puts(Errand::After(name.into()));
+                return true;
+            }
+            if self.gets(needs, &mut runs).is_err() {
+                return false;
+            }
+        };
+        if said.status >= 400 && said.status != 503 {
+            crate::os::say(&format!("[{name}] what is run after it was changed: {} {}", said.status, said.text()));
+        }
+        true
     }
     /// It is run again after a while, if it came to nothing.
     pub(crate) fn failed(&self, after: Option<&str>, said: &Response) {
@@ -2889,10 +3013,12 @@ impl Node {
             "components": exec.as_ref().map(|e| e.residents()).unwrap_or_default(),
             "unfit": exec.as_ref().map(|e| e.unfit.lock().unwrap().clone()).unwrap_or_default(),
             "code": exec.as_ref().and_then(|e| e.code()),
+            // The systems outside that it was enrolled to ask, and whether it knows where each is.
+            "asks": exec.as_ref().map(|e| e.holder.asks.iter().map(|system| (system.clone(), self.config.outside.contains_key(system))).collect::<BTreeMap<_, _>>()).unwrap_or_default(),
             "remembers": exec.as_ref().filter(|_| self.config.remembers).map(|e| e.remembered.holds()).map(|(bytes, answers)| json!({ "bytes": bytes, "answers": answers })),
             "entities": db.entities(),
             "merged": db.docs().into_iter().map(|(name, _, _)| name).collect::<Vec<_>>(),
-            "numbers": exec.as_ref().map(|e| sequence::sequences(&e.published, &e.holder()).keys().map(|key| (key.clone(), db.numbers_left(key))).collect::<BTreeMap<_, _>>()).unwrap_or_default(),
+            "numbers": exec.as_ref().map(|e| sequence::sequences(&e.published, &e.holder).keys().map(|key| (key.clone(), db.numbers_left(key))).collect::<BTreeMap<_, _>>()).unwrap_or_default(),
             "peers": *self.peers.read().unwrap(),
             "carrying": db.carrying(None),
             "outbox": { "pending": count("pending"), "applied": count("applied"), "refused": count("refused"), "held": count("held"), "settled": count("settled") },
@@ -3018,7 +3144,7 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
 
     fn node(origin: &str, scopes: Option<Vec<String>>) -> Arc<Node> {
-        Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false }, None).unwrap()
+        Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, None).unwrap()
     }
     /// Done here while the origin could not be reached, by somebody whose request touched this record. None: it was only
     /// kept here for the origin.
@@ -3354,7 +3480,7 @@ mod tests {
             let signature = signer.sign(&format!("appd-bundle\n{}", sign::sha256hex(payload.as_bytes())));
             std::fs::write(&file, json!({ "payload": payload, "key": signer.public(), "signature": signature }).to_string()).unwrap();
         };
-        let open = || Node::open("a", Config { origin: String::new(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: false, carried: Some(file.clone()), caches: None, remembers: false }, Some(&data));
+        let open = || Node::open("a", Config { origin: String::new(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: false, carried: Some(file.clone()), caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data));
         comes(&sign::new_key(), 7);
         let node = open().unwrap();
         node.db.lock().begin("app/main/list/one");
@@ -3474,7 +3600,7 @@ mod tests {
             routes.extend(["GET", "POST"].map(|method| json!({ "method": method, "path": format!("/{name}"), "episode": name, "entrypoint": "Serves", "phase": "service", "open": true })));
         }
         let snapshot = serde_json::from_value(json!({ "episodes": episodes, "routes": { "main": routes }, "tables": {}, "splits": {} })).unwrap();
-        let exec = Exec::new("app", None, Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap();
+        let exec = Exec::new("app", Holder::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false, Default::default()).unwrap();
         *node.exec.write().unwrap() = Some(Arc::new(exec));
         node
     }
@@ -3543,7 +3669,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let (all, digest) = ([("keys", saying("closed", 0)), ("loans", saying("closed", 9_000))], |at: usize, all: &[(&str, Vec<u8>)]| sign::digest(&manifest(all[at].0), &all[at].1));
         let (at, (out, _)) = hands();
-        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false }, Some(folder.to_str().unwrap())).unwrap();
+        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false, outside: BTreeMap::new() }, Some(folder.to_str().unwrap())).unwrap();
         // (The largest comes first.)
         let second = machine::held(&digest(0, &all));
         let node = open();
@@ -3571,7 +3697,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("appd-removed-{}", sign::uuid()));
         std::fs::create_dir_all(&folder).unwrap();
         let (ours, all, (at, (out, _))) = (sign::new_key(), [("keys", saying("removed", 0)), ("loans", saying("removed", 9_000))], hands());
-        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false }, Some(folder.to_str().unwrap())).unwrap();
+        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false, outside: BTreeMap::new() }, Some(folder.to_str().unwrap())).unwrap();
         let (node, kept) = (open(), || std::fs::read_dir(folder.join("caches/a")).map_or(0, |all| all.count()));
         // (The largest comes first, and is kept when the second begins.)
         let second = machine::held(&sign::digest(&manifest("keys"), &all[0].1));
@@ -3656,7 +3782,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("appd-alone-{}", sign::uuid())).display().to_string();
         let (ours, others) = (sign::new_key(), sign::new_key());
         let (at, (out, asked)) = hands();
-        let open = |origin: &str| Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes: None, says: Some("Counts 1.0".into()), operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: true, carried: None, caches: None, remembers: false }, Some(&data));
+        let open = |origin: &str| Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes: None, says: Some("Counts 1.0".into()), operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: true, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data));
         let press = |node: &Node| node.handle(&Incoming { method: "POST".into(), path: "/app/main/keys".into(), query: String::new(), headers: vec![("authorization".into(), "Bearer ada".into())], body: b"{\"key\":\"7\"}".to_vec() });
         let said = |node: &Node| { let answer = press(node); (answer.status, serde_json::from_slice::<Value>(&answer.body).unwrap()["error"]["code"].clone()) };
         assert!(open("").is_err(), "it has nothing, and nobody to ask");
@@ -3711,7 +3837,7 @@ mod tests {
             let data = std::env::temp_dir().join(format!("appd-refused-{}", sign::uuid())).display().to_string();
             let (ours, others) = (sign::new_key(), sign::new_key());
             let (at, (out, asked)) = hands();
-            let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(ours.secret()), alone, carried: None, caches: None, remembers: false }, Some(&data)).unwrap();
+            let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(ours.secret()), alone, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data)).unwrap();
             // For how long it asks for nothing after this, in milliseconds. (What it asks for besides the bundle is refused there, too.)
             let after = |node: &Node| {
                 assert!(node.sync().is_err());
@@ -3763,7 +3889,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("appd-no-{}", sign::uuid())).display().to_string();
         let ours = sign::new_key();
         let (at, (out, _)) = hands();
-        let node = Node::open("a", Config { origin: at, app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(ours.secret()), alone: false, carried: None, caches: None, remembers: false }, Some(&data)).unwrap();
+        let node = Node::open("a", Config { origin: at, app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(ours.secret()), alone: false, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data)).unwrap();
         let after = || {
             assert!(node.sync().is_err());
             node.rests.load(Ordering::SeqCst).saturating_sub(now_ms())
@@ -3797,7 +3923,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("appd-restored-{}", sign::uuid())).display().to_string();
         let (origin, others) = (sign::new_key(), sign::new_key());
         let (at, (out, asked)) = hands();
-        let open = |key: &sign::Key| Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(key.secret()), alone: true, carried: None, caches: None, remembers: false }, Some(&data)).unwrap();
+        let open = |key: &sign::Key| Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(key.secret()), alone: true, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data)).unwrap();
         *out.lock().unwrap() = bundled(&origin, 4, None);
         let node = open(&sign::new_key());
         node.sync().unwrap();
@@ -3831,7 +3957,7 @@ mod tests {
         let (ours, others) = (sign::new_key(), sign::new_key());
         let brings = |signer: &sign::Key, generation: u64| std::fs::write(&file, bundled(signer, generation, None).to_string()).unwrap();
         let (at, (out, asked)) = hands();
-        let open = |origin: &str| Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes: None, says: Some("Counts 1.0".into()), operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: false, carried: Some(file.clone()), caches: None, remembers: false }, Some(&data)).unwrap();
+        let open = |origin: &str| Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes: None, says: Some("Counts 1.0".into()), operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: false, carried: Some(file.clone()), caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data)).unwrap();
         let keeps = |node: &Node| node.db.lock().state_get("app/main/list/one", "books").unwrap();
 
         // One from before, that had no origin; and the next version of the same program, which says where there is one.
@@ -3931,7 +4057,7 @@ mod tests {
     fn runs_in(origin: &str, scopes: Option<Vec<String>>) -> Arc<Node> {
         let node = node(origin, scopes);
         let nothing = serde_json::from_value(json!({ "episodes": {}, "routes": {}, "tables": {}, "splits": {} })).unwrap();
-        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", None, Default::default(), &node.key.public(), 1, nothing, node.db.clone(), None, false).unwrap()));
+        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Holder::default(), &node.key.public(), 1, nothing, node.db.clone(), None, false, Default::default()).unwrap()));
         node
     }
     /// What a node asks the origin when it catches up, and needs no other answer for, it asks at the same time: this origin says nothing to
@@ -3969,7 +4095,7 @@ mod tests {
         let people = |scope: &str| json!({ "key": format!("{scope}/people#1"), "entry": format!("{scope}/people"), "scope": scope, "name": "people", "family": format!("{scope}/people"), "arm": format!("{scope}/people"), "seq": 1, "state": "active",
             "artifact": { "name": "people", "version": "1.0.0", "digest": "people" }, "config": null, "view": {}, "provides": { "identity": { "entrypoint": "Identity" } }, "entities": {}, "embed": true, "sequences": { "card": 10 } });
         let snapshot = serde_json::from_value(json!({ "episodes": { "main/people#1": people("main"), "loans/people#1": people("loans") }, "routes": {}, "tables": {}, "splits": {} })).unwrap();
-        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", scopes(), Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap()));
+        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Holder { scopes: scopes(), ..Holder::default() }, &node.key.public(), 1, snapshot, node.db.clone(), None, false, Default::default()).unwrap()));
         for scope in ["main", "loans"] {
             node.db.lock().note_session(scope, &json!({ "authorization": "Bearer ada" }), 1);
         }
@@ -3987,7 +4113,7 @@ mod tests {
             let node = node(origin, None);
             let route = |method: &str, open: bool| json!({ "method": method, "path": "/books", "episode": "main/people#1", "entrypoint": "Books", "phase": "service", "open": open });
             let snapshot = serde_json::from_value(json!({ "episodes": { "main/people#1": people }, "routes": { "main": [route("GET", !closed), route("POST", false)] }, "tables": {}, "splits": {} })).unwrap();
-            *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", None, Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap()));
+            *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Holder::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false, Default::default()).unwrap()));
             node.db.lock().set_meta("closed:main", if closed { "true" } else { "false" });
             node
         };
@@ -4228,9 +4354,9 @@ mod tests {
         let desk = json!({ "key": "main/desk#1", "entry": "main/desk", "scope": "main", "name": "desk", "family": "main/desk", "arm": "main/desk", "seq": 1, "state": "active",
             "artifact": { "name": "desk", "version": "1.0.0", "digest": "desk" }, "config": null, "view": {}, "provides": {}, "entities": { "loans": { "schema": 1, "reads": [1], "copy": true }, "cards": { "schema": 1, "reads": [1], "copy": { "when": ["at-home"] } } } });
         let snapshot = serde_json::from_value(json!({ "episodes": { "main/desk#1": desk }, "routes": {}, "tables": {}, "splits": {} })).unwrap();
-        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", node.config.scopes.clone(), Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap()));
+        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Holder { scopes: node.config.scopes.clone(), ..Holder::default() }, &node.key.public(), 1, snapshot, node.db.clone(), None, false, Default::default()).unwrap()));
         node.db.lock().take_copy(&[("app/main/loans/jane".into(), Some(1), vec![("reader".into(), json!("grace"))])], 1, true);
-        let on = Asker { node: Enrolled { name: "b".into(), key: "b".into(), scopes: vec!["main".into()], alone: None }, grant: None, promised: None, via: Value::Null, followed: Vec::new() };
+        let on = Asker { node: Enrolled { name: "b".into(), key: "b".into(), scopes: vec!["main".into()], alone: None, asks: vec![] }, grant: None, promised: None, via: Value::Null, followed: Vec::new() };
         let said = node.answer(&Incoming { method: "POST".into(), path: "/app/main/loans".into(), query: String::new(), headers: vec![("x-appd-copies".into(), "enrolled".into())], body: b"{}".to_vec() }, Some(&on));
         assert_eq!(asked.lock().unwrap()[0].1.as_deref(), Some("enrolled"));
         assert_eq!(said.headers.iter().find(|(name, _)| name == COPIES).map(|(_, long)| long.as_str()), Some("17"));
@@ -4249,14 +4375,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("appd-once-{}", sign::uuid()));
         std::fs::create_dir_all(&dir).unwrap();
         let signs = sign::Key::from_seed([2; 32]);
-        let is = |node: &Node| Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None };
+        let is = |node: &Node| Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![] };
         let open = |name: &str| {
             let config = Config { scopes: Some(vec!["main".into()]), ..node("http://127.0.0.1:9", None).config.clone() };
             let node = Node::open(name, config, dir.to_str()).unwrap();
             let bells = json!({ "key": "main/bells#1", "entry": "main/bells", "scope": "main", "name": "bells", "family": "main/bells", "arm": "main/bells", "seq": 1, "state": "active",
                 "artifact": { "name": "bells", "version": "1.0.0", "digest": "bells" }, "config": null, "view": {}, "provides": {}, "entities": { "bell": { "schema": 1, "reads": [1], "copy": true, "begin": true, "merge": { "rung": "counter" } } } });
             let snapshot = serde_json::from_value(json!({ "episodes": { "main/bells#1": bells }, "routes": {}, "tables": {}, "splits": {} })).unwrap();
-            *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", node.config.scopes.clone(), Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap()));
+            *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Holder { scopes: node.config.scopes.clone(), ..Holder::default() }, &node.key.public(), 1, snapshot, node.db.clone(), None, false, Default::default()).unwrap()));
             let word = appd_core::present::enrolment("app", &is(&node), now_ms(), 60_000);
             node.db.lock().set_meta("origin-key", &signs.public());
             node.db.lock().set_meta("enrolment", &json!({ "payload": word.payload, "key": signs.public(), "signature": signs.sign(&word.message) }).to_string());

@@ -8,6 +8,10 @@
 //! Or it is connected to a system (ADR 115), says what it is told to, line by line, and hears so many bytes. `"within": true`: a record of
 //! its own does that, and may not.
 //!
+//! Or it keeps a note of what it heard (`/notes/<name>`). A name that somebody took before is refused, and then nothing is asked; and with nothing to ask
+//! a name is only taken. Or it is sent on an errand (`/errands/<name>`): whoever sends it has their answer at once, and that there is a new errand has it
+//! run, ask, and note what it heard under the same name.
+//!
 //! Or it signs in there (ADR 121) and says all that it was told on the way. What a system would have answered is part of what it is asked: `salt` and `rounds`.
 use appd::*;
 
@@ -48,9 +52,44 @@ fn handle(r: &Request) -> Result {
             created(say(asked)?)
         }
         ("SignIn", _) => created(sign_in(&r.http().body)?),
-        ("entity:notes", _) => say(r.arg(0)),
+        ("Notes", _) => {
+            let http = r.http();
+            let name = http.param("name");
+            if http.method == "GET" { return ok(entity("notes", &name, "is", json!([]))?); }
+            entity("notes", &name, "take", json!([]))?;
+            if http.body["system"].is_null() { return created(json!({ "heard": null })); }
+            created(note(&name, &http.body)?)
+        }
+        ("SendOn", _) => created(entity("errands", &r.http().param("name"), "take", json!([r.http().body]))?),
+        ("Errand", _) => {
+            let name = text(&r.arg(0)["id"]);
+            note(&name, &entity("errands", &name, "is", json!([]))?)
+        }
+        ("entity:notes", "say") => say(r.arg(0)),
+        ("entity:notes", "take") if state::get("taken").is_some() => refuse(409, "somebody took this name before"),
+        ("entity:notes", "take") => {
+            state::put("taken", &json!(true));
+            Ok(json!(null))
+        }
+        ("entity:notes", "keep") => {
+            state::put("heard", r.arg(0));
+            Ok(json!(null))
+        }
+        ("entity:notes", _) => Ok(json!({ "heard": state::get("heard") })),
+        ("entity:errands", "take") => {
+            state::put("asks", r.arg(0));
+            Ok(json!({ "taken": true }))
+        }
+        ("entity:errands", _) => Ok(state::get("asks").unwrap_or_default()),
         _ => unknown(r),
     }
+}
+
+/// Asks, and keeps what it heard under this name.
+fn note(name: &str, asked: &Value) -> Result {
+    let heard = outside(&text(&asked["system"]), &text(&asked["path"]), asked["body"].clone())?["body"].clone();
+    entity("notes", name, "keep", json!([heard]))?;
+    Ok(json!({ "heard": heard }))
 }
 
 fn say(asked: &Value) -> Result {

@@ -30,8 +30,8 @@ Scenarios: `acceptance/features/appd/recovery/outside.feature`.
 - *The component is told neither where a system is nor its key.* The composition says both
   (`outside: { provider: { url, key: { $secret } } }`); the component sees the name `provider`.
   A key goes over plain HTTP to this machine and `*.internal` only.
-- *Only the origin asks.* At a store's machine or on a device it is "offline", as any call to
-  what is not there.
+- *The origin asks.* At a store's machine or on a device it is "offline", as any call to
+  what is not there, but for what that one may ask by itself (ADR 157).
 - *An undoing belongs to the request it undoes.* What it stores is filed under that request: where a
   store has the change already, and the origin begins it, fails and undoes it, the store's copy
   stands and is not undone a second time.

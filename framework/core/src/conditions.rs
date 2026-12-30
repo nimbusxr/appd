@@ -85,7 +85,7 @@ fn conditions(allow: Option<&Allow>) -> &[String] {
     allow.and_then(Allow::conditions).unwrap_or_default()
 }
 
-/// What a component says must hold of a node: for its code, and for copies of its records.
+/// What a component says must hold of a node: for its code, for copies of its records, and for what the node asks outside.
 fn of_node(ep: &EpisodeView) -> impl Iterator<Item = &String> {
     let records = ep.entities.values().flat_map(|kind| {
         let copy = match &kind.copy {
@@ -94,7 +94,8 @@ fn of_node(ep: &EpisodeView) -> impl Iterator<Item = &String> {
         };
         copy.iter().chain(conditions(kind.begin.as_ref()))
     });
-    conditions(ep.embed.as_ref()).iter().chain(records)
+    let asked = ep.outside.values().flat_map(|allow| conditions(Some(allow)));
+    conditions(ep.embed.as_ref()).iter().chain(conditions(ep.keyed.as_ref().map(|keyed| &keyed.embed))).chain(asked).chain(records)
 }
 
 /// The conditions in a scope that decide what a node holds, rather than who may use it.

@@ -21,12 +21,16 @@
 //!   vouched    copies the origin signed of what is this device's person's own
 //!   offers     what this device's person showed of themselves, what for, and what came of it
 //!   shown      what other people's devices showed this node, and what was done on the strength of it
+//!   asked      what systems outside were asked from here, by the name each question has, and what they said
+//!   begun      the changes that asked one, from when they first did until they are over; or what one came to that came to nothing
 use appd_core::after::Owed;
 use appd_core::merge::{self, Doc};
 use appd_core::once::Promised;
+use appd_core::outside::AskedOutside;
 use appd_core::present::Vouched;
 use appd_core::replay::Touched;
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -75,6 +79,8 @@ pub type Unsent = BTreeMap<String, BTreeMap<String, u64>>;
 /// How long it is kept what an unanswered change was to be given: as long as its sender may
 /// still ask for it.
 const PASSED_MS: u64 = 24 * 3_600_000;
+/// How long it is known what a system outside was asked from here, and what it said: longer than anybody may ask for it again.
+const ASKED_MS: u64 = 48 * 3_600_000;
 /// How long it is remembered what became of a request that was kept here.
 const OVER_MS: u64 = 30 * 24 * 3_600_000;
 /// How often a request is sent, and nobody says what became of it, until nothing waits for it any more: something on the way
@@ -106,7 +112,7 @@ pub(crate) fn at_once(all: &[Value]) -> Vec<&[Value]> {
 }
 
 /// A request someone made while the node could not reach the origin.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Queued {
     pub seq: i64,
     pub id: String,
@@ -311,7 +317,10 @@ impl Db {
              CREATE INDEX IF NOT EXISTS owed_at ON owed (at);
              CREATE TABLE IF NOT EXISTS unsent (name TEXT, id TEXT, by TEXT, at INTEGER, PRIMARY KEY (id, name)) WITHOUT ROWID;
              CREATE INDEX IF NOT EXISTS unsent_in ON unsent (name);
-             CREATE TABLE IF NOT EXISTS base_unsent (name TEXT, id TEXT, by TEXT, at INTEGER, PRIMARY KEY (name, id)) WITHOUT ROWID;",
+             CREATE TABLE IF NOT EXISTS base_unsent (name TEXT, id TEXT, by TEXT, at INTEGER, PRIMARY KEY (name, id)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS asked (name TEXT PRIMARY KEY, request TEXT, asked TEXT NOT NULL, at INTEGER NOT NULL, over INTEGER NOT NULL DEFAULT 0);
+             CREATE INDEX IF NOT EXISTS asked_for ON asked (request);
+             CREATE TABLE IF NOT EXISTS begun (id TEXT PRIMARY KEY, request TEXT NOT NULL, at INTEGER NOT NULL, said TEXT);",
         )?;
         // (A device that has kept changes since before they had it. It has it already: that is the error.)
         let _ = db.execute("ALTER TABLE outbox ADD COLUMN key TEXT", []);
@@ -325,7 +334,7 @@ impl Db {
         self.write_all(
             "BEGIN;
              DELETE FROM artifacts; DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed; DELETE FROM unsent; DELETE FROM base_unsent;
-             DELETE FROM grants; DELETE FROM sessions; DELETE FROM reads; DELETE FROM numbers; DELETE FROM passed_on; DELETE FROM carried; DELETE FROM vouched; DELETE FROM offers; DELETE FROM shown; DELETE FROM times;
+             DELETE FROM grants; DELETE FROM sessions; DELETE FROM reads; DELETE FROM numbers; DELETE FROM passed_on; DELETE FROM carried; DELETE FROM vouched; DELETE FROM offers; DELETE FROM shown; DELETE FROM times; DELETE FROM asked; DELETE FROM begun;
              DELETE FROM outbox WHERE state NOT IN ('pending', 'held');
              DELETE FROM meta WHERE key NOT IN ('app', 'origin', 'origin-key', 'origin-seal', 'latest', 'self', 'removed');
              COMMIT;
@@ -582,9 +591,9 @@ impl Db {
             None => self.write("DELETE FROM owed WHERE name = ?", [entity]),
         };
     }
-    /// The entity for which one has been due for the longest time.
-    pub fn due(&self, now: u64) -> Option<String> {
-        self.0.query_row("SELECT name FROM owed WHERE at <= ? ORDER BY at LIMIT 1", [now as i64], |r| r.get(0)).optional().ok().flatten()
+    /// The entity for which one has been due for the longest time, but for these.
+    pub fn due(&self, now: u64, but: &[String]) -> Option<String> {
+        self.0.query_row("SELECT name FROM owed WHERE at <= ? AND name NOT IN (SELECT value FROM json_each(?)) ORDER BY at LIMIT 1", params![now as i64, serde_json::json!(but).to_string()], |r| r.get(0)).optional().ok().flatten()
     }
 
     // ------------------------------------------------------------------ records settled by merge
@@ -662,6 +671,62 @@ impl Db {
     /// It was run here, or the origin answered: there is no more to keep.
     pub fn passed(&self, id: &str) {
         let _ = self.write("DELETE FROM passed_on WHERE id = ?", [id]);
+    }
+
+    // ------------------------------------------------------------------ what was asked outside
+
+    /// What was asked under this name, and what was said to it. And whether that is all there will be: if not, somebody asks it just now, or was stopped
+    /// while they did.
+    pub fn asked(&self, name: &str) -> Option<(AskedOutside, bool)> {
+        self.0.query_row("SELECT asked, over FROM asked WHERE name = ?", [name], |r| Ok((r.get::<_, String>(0)?, r.get(1)?))).optional().ok().flatten().and_then(|(text, over)| Some((serde_json::from_str(&text).ok()?, over)))
+    }
+    /// All that was asked for a change.
+    pub fn asked_for(&self, request: &str) -> Vec<AskedOutside> {
+        let Ok(mut q) = self.0.prepare("SELECT asked FROM asked WHERE request = ? ORDER BY rowid") else { return Vec::new() };
+        let rows: Vec<String> = q.query_map([request], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default();
+        rows.iter().filter_map(|text| serde_json::from_str(text).ok()).collect()
+    }
+    /// This is about to be asked, for this change, if it is for one that is done here. If something may be done there, the change is gone on with
+    /// should this node stop in between.
+    pub fn asks(&self, asked: &AskedOutside, of: Option<&Queued>, now: u64) -> Result<(), String> {
+        let text = |it: serde_json::Result<String>| it.map_err(|e| e.to_string());
+        self.write("DELETE FROM begun WHERE at < ? AND said IS NOT NULL", [now.saturating_sub(ASKED_MS) as i64])?;
+        self.write("DELETE FROM asked WHERE at < ? AND NOT EXISTS (SELECT 1 FROM begun WHERE id = asked.request)", [now.saturating_sub(ASKED_MS) as i64])?;
+        self.write("INSERT OR REPLACE INTO asked (name, request, asked, at, over) VALUES (?, ?, ?, ?, 0)", params![asked.name, of.map(|q| &q.id), text(serde_json::to_string(asked))?, now as i64])?;
+        if let Some(q) = of.filter(|_| asked.changes) {
+            self.write("INSERT INTO begun (id, request, at) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at", params![q.id, text(serde_json::to_string(q))?, now as i64])?;
+        }
+        Ok(())
+    }
+    /// That is what was said to it.
+    pub fn heard(&self, asked: &AskedOutside) {
+        let _ = self.write("UPDATE asked SET asked = ?, over = 1 WHERE name = ?", params![serde_json::to_string(asked).unwrap_or_default(), asked.name]);
+    }
+    /// Nobody was asked after all.
+    pub fn unasked(&self, name: &str) {
+        let _ = self.write("DELETE FROM asked WHERE name = ?", [name]);
+    }
+    /// The changes that asked something outside, and are not over.
+    pub fn begun(&self) -> Vec<Queued> {
+        let Ok(mut q) = self.0.prepare("SELECT request FROM begun WHERE said IS NULL ORDER BY at") else { return Vec::new() };
+        let rows: Vec<String> = q.query_map([], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default();
+        rows.iter().filter_map(|text| serde_json::from_str(text).ok()).collect()
+    }
+    pub fn is_begun(&self, id: &str) -> bool {
+        self.0.query_row("SELECT EXISTS (SELECT 1 FROM begun WHERE id = ? AND said IS NULL)", [id], |r| r.get(0)).unwrap_or(false)
+    }
+    /// It is over, and nothing was done outside for it.
+    pub fn forgets(&self, id: &str) {
+        let _ = self.write("DELETE FROM asked WHERE request = ?", [id]);
+        self.over(id, None);
+    }
+    /// It is over. It came to nothing (`said`), and to that it comes for whoever sends it again: what was done for it outside was undone, and would be taken
+    /// for done if it was asked for under the same names.
+    pub fn over(&self, id: &str, said: Option<(u16, &str)>) {
+        let _ = match said {
+            Some((status, body)) => self.write("UPDATE begun SET said = ? WHERE id = ?", params![serde_json::json!({ "status": status, "body": body }).to_string(), id]),
+            None => self.write("DELETE FROM begun WHERE id = ?", [id]),
+        };
     }
 
     // ------------------------------------------------------------------ carried for other nodes
@@ -832,7 +897,8 @@ impl Db {
         let _ = self.write("UPDATE outbox SET said = ? WHERE id = ?", params![serde_json::json!({ "status": status, "body": body }).to_string(), id]);
     }
     pub fn said(&self, id: &str) -> Option<Value> {
-        self.0.query_row("SELECT said FROM outbox WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).ok().flatten().and_then(|text| serde_json::from_str(&text).ok())
+        let said = |sql: &str| self.0.query_row(sql, [id], |r| r.get::<_, Option<String>>(0)).ok().flatten().and_then(|text| serde_json::from_str(&text).ok());
+        said("SELECT said FROM outbox WHERE id = ?").or_else(|| said("SELECT said FROM begun WHERE id = ?"))
     }
     /// What became at the origin of a request that was kept here, once that is known.
     pub fn became(&self, id: &str) -> Option<(u16, String)> {
@@ -1377,15 +1443,15 @@ mod tests {
         for (name, at) in [("app/main/loan/one", 20), ("app/main/loan/two", 10), ("app/main/loan/three", 30)] {
             db.owe(name, Some(&Owed::new(1, at)));
         }
-        assert_eq!((db.due(9), db.due(20).as_deref()), (None, Some("app/main/loan/two")));
+        assert_eq!((db.due(9, &[]), db.due(20, &[]).as_deref()), (None, Some("app/main/loan/two")));
         db.owe("app/main/loan/two", Some(&Owed { at: None, ..Owed::new(1, 10) }));
-        assert_eq!((db.owed("app/main/loan/two"), db.due(25).as_deref()), (None, Some("app/main/loan/one")));
+        assert_eq!((db.owed("app/main/loan/two"), db.due(25, &[]).as_deref()), (None, Some("app/main/loan/one")));
         // With the change it was noted for, or not at all.
         let whole = db.whole().unwrap();
         db.owe("app/main/loan/one", None);
         drop(whole);
         assert_eq!(db.owed("app/main/loan/one"), Some(Owed::new(1, 20)));
         assert!(db.forget(&["app/main/loan/one".into()]));
-        assert_eq!(db.due(99).as_deref(), Some("app/main/loan/three"));
+        assert_eq!(db.due(99, &[]).as_deref(), Some("app/main/loan/three"));
     }
 }

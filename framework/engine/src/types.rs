@@ -140,7 +140,7 @@ impl Allow {
         when.dedup();
         if when.is_empty() { Allow::Plain(true) } else { Allow::When { when } }
     }
-    fn read(value: &Json) -> Result<Allow, String> {
+    pub(crate) fn read(value: &Json) -> Result<Allow, String> {
         const FORM: &str = "it is true, or { \"when\": [\"<condition>\", ...] } naming what must hold";
         match value {
             Json::Bool(yes) => Ok(Allow::Plain(*yes)),
@@ -552,8 +552,15 @@ pub struct EntrySpec {
     /// Which component, and which version of it.
     pub artifact: ArtifactRef,
     pub manifest: Manifest,
-    /// The settings its code is given. A system that it asks is under `outside`: where it is, and the name of the key it is asked with.
-    /// The code is told neither.
+    /// The settings its code is given. A system that it asks is under `outside`, by the name its code has for it: the address (`url`), and
+    /// the name of the key it is asked with (`"key": { "$secret": "texts/key" }`). The code is told neither. A system without an address,
+    /// `"printer": {}`, is asked by a server that was enrolled to ask it, and has the address in a file of its own.
+    ///
+    /// Three more things can be said of such a system. `publicKey`, in place of `key`, is a key that anybody may see, written out.
+    /// `embed` has devices ask it by themselves while they have no connection: `true`, `{ "when": ["<condition>", ...] }` for those a
+    /// condition holds for, or `{ "url": "http://printer.local", "when": [...] }` where they find it at another address. One with a `key` is
+    /// asked by no device. `"idempotent": true` says that it does a thing once, however often it is asked with the same
+    /// `Idempotency-Key`: so it is asked again where nobody knows whether it was done.
     #[serde(default)]
     pub config: Json,
     /// Offered to these subjects only; to everyone when left out. Changing it restarts nothing.

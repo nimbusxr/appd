@@ -12,6 +12,9 @@ Feature: What follows a change goes on with no connection
       | url | ${sys:operator.url} |
     And the edge service with the following properties:
       | url | ${sys:edge.url} |
+    # The printer of the building (models/mappings/printer.json).
+    And the mocked printer service with the following properties:
+      | url | ${sys:models.url} |
     And the appd command with the following properties:
       | command | ../framework/cli/appd |
       | dir     | ..                    |
@@ -324,6 +327,48 @@ Feature: What follows a change goes on with no connection
     And the helper command's output has the following properties:
       | domino[1].runs | 1 |
       | domino[3].runs | 1 |
+
+  @building
+  Scenario: A server that is cut off prints what follows a change, and the cloud does not print it again
+    Given the building service with the following properties:
+      | url | http://127.0.0.1:8768 |
+    And a POST request to /_admin/apps/cut-prints/scopes/main/components
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | artifact               | roaming-lookout@1.0.0 |
+      | config.outside.printer | {}                    |
+    And the request is executed
+    And the appd command is run with 'enrol cut-prints default --node http://127.0.0.1:8768 --scopes main --asks printer'
+    And a POST request to /_edge/nodes/default/sync on building
+    And the request is executed on building
+    And a 2nd ordered POST request to /_edge/nodes/default/link on building
+    And a request payload using an application/json empty content template for 2nd ordered request on building
+    And the request payload properties for 2nd ordered request on building are:
+      | up | false |
+    And the 2nd ordered request is executed on building
+    And a 3rd ordered POST request to /cut-prints/main/errands/slip on building
+    And a request payload using an application/json empty content template for 3rd ordered request on building
+    And the request payload properties for 3rd ordered request on building are:
+      | system    | printer             |
+      | path      | /cut-prints/slips   |
+      | body.text | Emma, to be fetched |
+    And the 3rd ordered request is executed on building
+    And the there command is run with 'until http://127.0.0.1:8768/cut-prints/main/notes/slip "heard.printed=Emma, to be fetched"'
+    And a 4th ordered POST request to /_edge/nodes/default/link on building
+    And a request payload using an application/json empty content template for 4th ordered request on building
+    And the request payload properties for 4th ordered request on building are:
+      | up | true |
+    And a 5th ordered GET request to /_edge/nodes/default on building
+    When the 4th ordered request is executed on building
+    And the helper command is run with 'until /cut-prints/main/notes/slip "heard.printed=Emma, to be fetched" --steady 3'
+    And the 5th ordered request is executed on building
+    Then the there command's output has the following properties:
+      | heard.printed | Emma, to be fetched |
+    And the helper command's output has the following properties:
+      | heard.printed | Emma, to be fetched |
+    And the response payload property outbox.pending is 0 for 5th ordered response on building
+    And the mocked POST request to path /printer/cut-prints/slips named slip was received by printer
+    And the mocked request named slip on printer was received exactly 1 time
 
   Scenario: The machine of a building dies in the middle, and goes on where it was
     Given a PUT request to /_admin/apps/cut-died/composition

@@ -1,7 +1,9 @@
 //! What a node needs of the machine it is on, from whoever runs this module.
+pub(super) use crate::brief::let_go_of_all;
+use crate::brief::Brief;
 use rusqlite::{Connection, MAIN_DB};
 use std::cell::{Cell, Ref, RefCell, RefMut};
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::sync::LockResult;
 use std::time::Duration;
 
@@ -12,7 +14,10 @@ extern "C" {
     fn since() -> f64;
     fn fill(into: *mut u8, len: usize);
     fn log(line: *const u8, len: usize);
-    fn nap(ms: u32);
+    #[link_name = "nap"]
+    fn nap_for(ms: u32);
+    /// Wait until what changed in the database is kept.
+    fn kept();
     /// Wait until somebody let go of something (`free`), and say that somebody did.
     fn freed();
     fn free();
@@ -47,7 +52,7 @@ pub(super) fn what_was_left_for_later() {
 }
 /// Something that takes long is in everybody's way: whoever asked something meanwhile goes on first.
 pub fn give_way() {
-    super::paused(|| unsafe { nap(0) });
+    super::paused(|| unsafe { nap_for(0) });
 }
 
 /// What several calls do at the same time.
@@ -103,40 +108,17 @@ pub fn rest(time: Duration) -> Result<(), String> {
     if !server() {
         return Err("[503] offline: nothing waits in a browser".into());
     }
-    super::waiting(|| unsafe { nap(time.as_millis() as u32) });
+    super::waiting(|| unsafe { nap_for(time.as_millis() as u32) });
     Ok(())
 }
 
-// What is held for a moment and never while a call is put aside: another call that needed it then could
-// not wait for it. That nobody does is checked wherever a call may be put aside (`super::waiting`,
-// `Held::lock`), not only when two of them meet.
-thread_local! { static BRIEFLY: Cell<u32> = const { Cell::new(0) }; }
-#[track_caller]
-pub(super) fn let_go_of_all() {
-    assert_eq!(BRIEFLY.with(Cell::get), 0, "what is held for a moment is let go of before a call is put aside");
+/// The node waits, and nobody else does.
+pub fn nap(time: Duration) {
+    super::paused(|| unsafe { nap_for(time.as_millis() as u32) });
 }
-pub struct Brief<G>(G);
-impl<G> Brief<G> {
-    fn new(it: G) -> LockResult<Brief<G>> {
-        BRIEFLY.with(|n| n.set(n.get() + 1));
-        Ok(Brief(it))
-    }
-}
-impl<G> Drop for Brief<G> {
-    fn drop(&mut self) {
-        BRIEFLY.with(|n| n.set(n.get() - 1));
-    }
-}
-impl<G: Deref> Deref for Brief<G> {
-    type Target = G::Target;
-    fn deref(&self) -> &G::Target {
-        &self.0
-    }
-}
-impl<G: DerefMut> DerefMut for Brief<G> {
-    fn deref_mut(&mut self) -> &mut G::Target {
-        &mut self.0
-    }
+/// What was written down is safe before this goes on.
+pub fn keep() {
+    super::paused(|| unsafe { kept() });
 }
 
 /// `std::sync::Mutex`, where there is one thread.
@@ -155,7 +137,7 @@ impl<T> Mutex<T> {
     }
     #[track_caller]
     pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
-        Brief::new(self.0.borrow_mut())
+        Ok(Brief::new(self.0.borrow_mut()))
     }
 }
 impl<T> RwLock<T> {
@@ -164,11 +146,11 @@ impl<T> RwLock<T> {
     }
     #[track_caller]
     pub fn read(&self) -> LockResult<Brief<Ref<'_, T>>> {
-        Brief::new(self.0.borrow())
+        Ok(Brief::new(self.0.borrow()))
     }
     #[track_caller]
     pub fn write(&self) -> LockResult<Brief<RefMut<'_, T>>> {
-        Brief::new(self.0.borrow_mut())
+        Ok(Brief::new(self.0.borrow_mut()))
     }
 }
 
@@ -269,7 +251,7 @@ impl Turn {
             if began.elapsed() >= time {
                 return None;
             }
-            super::waiting(|| unsafe { nap(20) });
+            super::waiting(|| unsafe { nap_for(20) });
         }
         Some(self.take())
     }

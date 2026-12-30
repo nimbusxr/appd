@@ -14,6 +14,9 @@ anywhere else: their private halves are in this repository.
   whose payments are counted, those of the stand-in carrier and language model, and the one that appd
   signs assistants' tokens with. Those under `made-up/` are what single scenarios ask a system outside with, each named after
   what it is: a composition names a key and never has one written out.
+- `building.json`: what is set on the server of a building (`edge.mjs serve --outside`): where the systems are that it asks by itself, and with which key.
+  The printer stands in `models/mappings/printer.json`. The keys are not those of `secrets.json`, so the stand-in payment provider keeps books of
+  their own for them, and its books say who asked.
 - `authority.pem`: a certificate authority made for the tests and trusted by nothing else. Its
   private half was thrown away, so it signs nothing more.
 - `origin.pem`, `origin.key.pem`: the certificate and key of the origin over HTTPS

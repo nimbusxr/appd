@@ -1,0 +1,18 @@
+{
+  "method": "POST",
+  "path": "/calls-dies-once/main/ask",
+  "headers": {
+    "idempotency-key": "calls-dies-once-1"
+  },
+  "body": {
+    "system": "deposits",
+    "path": "/payment_intents",
+    "body": {
+      "amount": 2000,
+      "payment_method": "tok_first",
+      "metadata": {
+        "reference": "calls-dies-once"
+      }
+    }
+  }
+}

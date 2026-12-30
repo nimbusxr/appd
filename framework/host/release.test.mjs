@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { clock, load, stored } from "./test-object.mjs";
 
-const { FINISHING_MS, goesBy, Registry, show, Supervisor } = await load(["registry.ts", "supervisor.ts", "runtime.ts", "core.ts"]);
+const { ask, FINISHING_MS, goesBy, Registry, show, Supervisor } = await load(["registry.ts", "supervisor.ts", "runtime.ts", "core.ts"]);
 const MANY = 50, APP = "library";
 let asked, supervisor, registry, halls = 0;
 const object = (Of, env, { storage } = stored()) => new Of({ id: Of.name, storage: { ...storage, put: async (key, value) => { for (const [k, v] of typeof key === "object" ? Object.entries(key) : [[key, value]]) storage.kv.put(k, v); } }, waitUntil: () => {}, blockConcurrencyWhile: (does) => does(), abort: (why) => { throw new Error(why); } }, env);
@@ -179,4 +179,18 @@ test("a change goes by what was published when it began, for a minute, and each 
   // It runs in an older appd still, which keeps nothing of it.
   answers = () => { throw new TypeError('The RPC receiver does not implement the method "before".'); };
   assert.equal(await days("b", 1, third), null);
+});
+
+test("a machine is enrolled anew each time: what it asked outside is replaced or taken away, and one that an earlier appd enrolled asks nothing", async () => {
+  const kv = registry.ctx.storage.kv, enrol = (name, said) => registry.enrol(APP, ask({ op: "enrolling", name, said }));
+  const asks = async () => Object.fromEntries((await registry.fleet(APP, -1, 0)).fleet.nodes.map(({ name, asks }) => [name, asks ?? null]));
+  kv.put(`node:${APP}:old`, { name: "cellar", key: "old", scopes: ["main"] });
+  await enrol("desk", { key: "new", scopes: ["main"], asks: ["printer", "payments", "printer"] });
+  assert.deepEqual(await asks(), { cellar: null, desk: ["payments", "printer"] });
+  await enrol("desk", { key: "new", scopes: ["main"], asks: ["printer"] });
+  assert.deepEqual(await asks(), { cellar: null, desk: ["printer"] });
+  await enrol("desk", { key: "new", scopes: ["main"] });
+  // Nothing is left of it, for whoever runs in an earlier appd as well.
+  assert.deepEqual([await asks(), kv.get(`node:${APP}:new`)], [{ cellar: null, desk: null }, { name: "desk", key: "new", scopes: ["main"] }]);
+  assert.throws(() => ask({ op: "enrolling", name: "desk", said: { key: "new", scopes: ["main"], asks: ["a,b"] } }));
 });

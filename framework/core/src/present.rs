@@ -204,7 +204,7 @@ pub fn enrolled(said: &Vouched, origin: &str, app: &str, now: u64) -> Option<Enr
     if v["app"] != json!(app) || v["expires"].as_u64()? < now {
         return None;
     }
-    Some(Enrolled { name: v["name"].as_str()?.into(), key: v["key"].as_str()?.into(), scopes: serde_json::from_value(v["scopes"].clone()).ok()?, alone: None })
+    Some(Enrolled { name: v["name"].as_str()?.into(), key: v["key"].as_str()?.into(), scopes: serde_json::from_value(v["scopes"].clone()).ok()?, alone: None, asks: Vec::new() })
 }
 
 /// Whose a record is, as its own state says at `path` ("note.author.id": the state key
@@ -666,7 +666,7 @@ mod tests {
         let w = world();
         let now = NOW;
         let handheld = Key::from_seed([3; 32]);
-        let node = Enrolled { name: "handheld-4".into(), key: handheld.public(), scopes: vec!["store-001".into()], alone: None };
+        let node = Enrolled { name: "handheld-4".into(), key: handheld.public(), scopes: vec!["store-001".into()], alone: None, asks: vec![] };
         let cert = vouch(&w.origin, enrolment(APP, &node, NOW, 86_400_000));
         assert_eq!(enrolled(&cert, &w.origin.public(), APP, NOW + 5).unwrap().name, "handheld-4");
         assert!(enrolled(&cert, &w.origin.public(), APP, NOW + 86_400_001).is_none());

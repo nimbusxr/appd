@@ -53,6 +53,15 @@ pub struct EntityKind {
     pub after: Option<Afterwards>,
 }
 
+/// A component whose configuration names keys, and only for systems outside. A machine that the operator enrolled to ask all of these
+/// has keys of its own for them, so it may run it. (An appd that does not know this leaves the component at the origin.)
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Keyed {
+    /// What must hold for that machine besides.
+    pub embed: Allow,
+    pub systems: Vec<String>,
+}
+
 /// One installed fiber's current episode, as the data path sees it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct EpisodeView {
@@ -97,6 +106,13 @@ pub struct EpisodeView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub held: Option<String>,
+    /// Where it is embedded all the same, if it is held back for a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub keyed: Option<Keyed>,
+    /// The systems outside that devices may ask by themselves: name -> on which ([`crate::off_origin`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub outside: BTreeMap<String, Allow>,
     /// The files a browser is given at its addresses: see [`crate::EntrySpec::web`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -233,7 +249,7 @@ pub fn episode_view_of(state: &State, f: &Fiber) -> EpisodeView {
     EpisodeView {
         key: calc::episode_key(f), entry: f.entry.clone(), scope: f.scope.clone(), name: f.name.clone(),
         family: calc::family_of(calc::root_of(&f.entry)), arm: calc::root_of(&f.entry).to_string(), seq: f.episode.unwrap_or(0),
-        state: if f.state == Lifecycle::Active { Lifecycle::Active } else { Lifecycle::Unloading }, artifact: f.artifact.clone(), config: f.config.clone(), view, without, provides, entities, when: f.when.clone(), embed: None, may: None, held: None, limits: Share::default(), web: None, sequences, counts: f.counts.clone(), every: f.every.clone(),
+        state: if f.state == Lifecycle::Active { Lifecycle::Active } else { Lifecycle::Unloading }, artifact: f.artifact.clone(), config: f.config.clone(), view, without, provides, entities, when: f.when.clone(), embed: None, may: None, held: None, keyed: None, outside: BTreeMap::new(), limits: Share::default(), web: None, sequences, counts: f.counts.clone(), every: f.every.clone(),
     }
 }
 
@@ -290,7 +306,8 @@ pub fn snapshot_of(state: &State) -> Res<Snapshot> {
         let mut view = episode_view_of(state, f);
         if let Some(e) = placed.get(&f.entry).filter(|_| !f.retired) {
             let embed = e.embed.clone();
-            (view.embed, view.may, view.held) = (embed.does, embed.may, embed.held.map(str::to_string));
+            (view.embed, view.may, view.held, view.keyed) = (embed.does, embed.may, embed.held.map(str::to_string), embed.keyed);
+            view.outside = e.outside.clone();
             view.web = e.spec.web.clone();
         }
         // What a component installed itself may take as much as it may.

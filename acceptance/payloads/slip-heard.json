@@ -1,0 +1,20 @@
+{
+  "outside": [
+    {
+      "by": "main/roaming-lookout",
+      "system": "printer",
+      "print": "0123456789abcdef0123456789abcdef",
+      "changes": true,
+      "name": "0123456789abcdef0123456789abcdef0123456789abcdef",
+      "heard": {
+        "is": "answer",
+        "value": {
+          "status": 201,
+          "body": {
+            "printed": "Emma, or so it says"
+          }
+        }
+      }
+    }
+  ]
+}

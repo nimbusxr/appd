@@ -26,6 +26,7 @@ It is their advice that we take, and none of their services: appd runs on [worke
 | Keep nothing for somebody who only asks | What an assistant asked for is kept once a person allowed it, and goes when its time is over ([ADR 62](adrs/0062-an-outside-assistant-is-let-in-by-the-person.md)) | `framework/host/assistants.test.mjs`, `features/appd/assistants/sign-in.feature` |
 | An object has what is decided about, and not the large contents | The registry is a list. What was released is in the bucket, under the fingerprint of what is in it ([ADR 112](adrs/0112-what-was-released-is-a-file-in-the-bucket.md)) | `framework/host/builds.test.mjs` |
 | What has to be over at once asks a small object of its own | Each request of an assistant asks the object of the person who let it in ([ADR 109](adrs/0109-every-build-has-an-object-of-its-own-and-so-has-each-person-with-assistants.md)) | `features/appd/assistants/sign-in.feature` |
+| State in memory only where nothing is lost with it | What an enrolled machine is to ask a system outside waits in a small object of that machine's own, which writes nothing down: the machine asks what there is, again and again, and a question that changes something is noted with its change before the machine is given it | `framework/host/outside.test.mjs` |
 | Heavy work in no object that others share | A release is read and checked by the thread that was asked, before the list hears of it | `features/appd/management` |
 
 ## Where appd does not do what is recommended

@@ -1,6 +1,6 @@
 # ADR 22: A secret is named in configuration and resolved only at the origin
 
-Status: accepted
+Status: accepted; a server with a key of its own is given a component that asks a system outside with one: ADR 157
 
 **In the context of** configuration that is now sent to machines the operator does not control,
 **facing** the question of whether a secret on a device can be protected, to which the honest

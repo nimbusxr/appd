@@ -15,7 +15,7 @@ import type { Known, Manager, TeamKey } from "./core.gen.ts";
 import { embedsOf } from "./edge.ts";
 import { away, busy, nap, why } from "./again.ts";
 import { says } from "./logs.ts";
-import type { Keep, Published } from "./registry.ts";
+import type { Keep, Node, Published } from "./registry.ts";
 import { allChanges, b64, changesOf, ledgerOf, originKey, published, registry, supervisor, unb64 } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
 import { carried } from "./taken.ts";
@@ -230,14 +230,14 @@ async function managed(request: Request, body: any, manager: Manager, env: Env, 
     // What is embedded where: the nodes that are known, what each holds, and what it cannot
     // do by itself.
     if (rest[0] === "embeds" && rest.length === 1 && method === "GET") return json(await embedsOf(env, ctx, app));
-    // A node the operator enrols: the name they give it, its key, and the scopes it may hold.
+    // A node the operator enrols: the name they give it, its key, the scopes it may hold, and which systems outside it asks by itself.
     if (rest[0] === "nodes" && rest[1] && method === "PUT") {
-      const b = body;
-      const alone = b.alone ?? null;
-      if (typeof b.key !== "string" || !Array.isArray(b.scopes) || (alone !== null && !(Number.isInteger(alone) && alone > 0))) return json({ error: { code: "BAD_NODE", message: 'a node is { "key": "<its public key>", "scopes": ["..."], "alone": <how long it goes on without this host, in milliseconds, or left out> }' } }, 400);
-      await registry(env).enrol(app, { name: rest[1], key: b.key, scopes: b.scopes, ...(alone === null ? {} : { alone }) });
-      await ledgerOf(env, app).restore("node", b.key);
-      return json({ node: rest[1], scopes: b.scopes, ...(alone === null ? {} : { alone }) });
+      let node: Node;
+      try { node = ask({ op: "enrolling", name: rest[1], said: body }); } catch (e) { return answer({ error: { code: "BAD_NODE", message: (e as Error).message } }); }
+      await registry(env).enrol(app, node);
+      await ledgerOf(env, app).restore("node", node.key);
+      const { name, key: _, ...is } = node;
+      return json({ node: name, ...is });
     }
     // One they remove (lost, or sold): from now on it is given nothing, and when it asks it is
     // told to let go of what it has. What was done on it and not sent yet is kept, for a person.

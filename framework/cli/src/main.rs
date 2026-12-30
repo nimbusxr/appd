@@ -135,7 +135,11 @@ fn run(args: &Args) -> Done<ExitCode> {
                 _ => None,
             };
             let alone = args.flag("offline-for").map(lasting).transpose()?.map(Json::from);
-            return answered("PUT", &of(&format!("/nodes/{}", word(1)?))?, Some(&map([("key", key), ("scopes", say(args.list("scopes"))), ("alone", alone)])));
+            let asks = args.list("asks");
+            let it = asked("PUT", &of(&format!("/nodes/{}", word(1)?))?, Some(&map([("key", key), ("scopes", say(args.list("scopes"))), ("alone", alone), ("asks", say(asks.clone()).filter(|_| !asks.is_empty()))])))?.ok()?;
+            // (An earlier appd leaves out what it does not know.)
+            if !asks.is_empty() && it.at("asks").is_null() { return Err(format!("the host runs an earlier appd, which knows no --asks: \"{}\" is enrolled, and asks nothing outside by itself. Enrol it again once the host has a new one", word(1)?).into()); }
+            return print(&it);
         }
         "unenrol" => return answered("DELETE", &of(&format!("/nodes/{}{}", word(1)?, args.flag("by").map_or(String::new(), |by| format!("?by={}", part(by)))))?, None),
         "secret" => match args.flag("from") {

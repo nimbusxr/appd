@@ -51,17 +51,26 @@
 //              that, and once the way out is gone it is what the machine hears from
 //     walked   one handheld lets a row fall where nothing is in reach, comes back to the machine, and then the way
 //              out is back
+//
+// And one is about a machine alone, which asks systems outside by itself (features/appd/connections/on-site.feature):
+//
+//     asked <app> <request.json> --outside <file> --once <address>:<name>=<value>
+//              the file is what is set on that machine, and it is enrolled to ask all of it. The way out is gone, somebody asks the machine
+//              what the request says, and it is killed once this can be seen where it asked: in the middle of the question. It is started again,
+//              the same is asked of it once more, and then the way out is back. "seen" is what is there in the end.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DEFAULT_URL, ROOT, api } from "../host.mjs";
+import { join, resolve } from "node:path";
+import { DEFAULT_URL, ROOT, api, patiently } from "../host.mjs";
 
-const [what, app] = process.argv.slice(2);
+const [what, app, request, ...flags] = process.argv.slice(2), flag = (name) => { const at = flags.indexOf(`--${name}`); assert.ok(at >= 0, `--${name}`); return flags[at + 1]; };
+/** What is set on the machine, if this is about that. Only the node that a server starts by itself is told of it, so this is that one. */
+const set = what === "asked" ? readFileSync(resolve(flag("outside")), "utf8") : null, named = (node) => (set ? "default" : `${app}-${node}`);
 const copied = ["copied", "apart", "outside"].includes(what), third = what === "copied" ? ["third"] : [];
-const machines = copied || what === "spare" ? ["box", "spare"] : ["box"];
+const machines = copied || what === "spare" ? ["box", "spare"] : ["box"], handhelds = set ? [] : ["a", "b"];
 /** The program each node runs in, and where it answers. */
 const programs = {}, at = (node) => programs[node].url;
 /** What it started goes with it: an edge server is workerd, and the command around it (framework/cli/edge.mjs). */
@@ -71,8 +80,10 @@ const kept = mkdtempSync(join(tmpdir(), "appd-building-"));
 process.on("exit", () => { started.forEach(kill); rmSync(kept, { recursive: true, force: true }); });
 // Whoever stops this in the middle is left with none of them either.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => process.exit(130));
+const wayOut = () => `http://127.0.0.1:${way.server.address().port}`;
+if (set) writeFileSync(join(kept, "outside.json"), set, { mode: 0o600 });
 const program = (node, port = "0") => new Promise((on, off) => {
-  const [command, ...more] = machines.includes(node) ? [join(ROOT, "framework/cli/edge.mjs"), "--built"] : [join(ROOT, "target", "release", "appd-edge")];
+  const [command, ...more] = machines.includes(node) ? [join(ROOT, "framework/cli/edge.mjs"), "--built", ...(set ? ["--origin", wayOut(), "--app", app, "--scopes", "main", "--outside", join(kept, "outside.json")] : [])] : [join(ROOT, "target", "release", "appd-edge")];
   const child = spawn(command, ["serve", "--port", port, "--data", join(kept, node), ...more], { stdio: ["ignore", "ignore", "pipe"], detached: true });
   started.add(child); child.on("exit", () => started.delete(child));
   let said = "";
@@ -86,14 +97,14 @@ const until = async (is, why, seconds = 20) => { for (let i = 0; i < seconds * 1
 /** Both handhelds ask this machine now, which is the nth they were told of, and it has so many changes for the origin. */
 const tells = (node, nth, many) => until(async () => (await status("a")).first[nth].asked && (await status("b")).first[nth].asked && (await status(node)).outbox.pending === many, "ask the other machine, and tell it what was decided before");
 const mesh = (node) => `${at(node)}/_mesh/${app}-${node}`;
-const begin = (node, first = [], scopes = ["main"], origin = DEFAULT_URL) => well(api("PUT", `/_edge/nodes/${app}-${node}`, { origin, app, scopes, first }, at(node)));
+const begin = (node, first = [], scopes = ["main"], origin = DEFAULT_URL) => well(api("PUT", `/_edge/nodes/${named(node)}`, { origin, app, scopes, first }, at(node)));
 const start = async (node, first, scopes = ["main"], origin) => {
   const { key } = await begin(node, first, scopes, origin);
-  await well(api("PUT", `/_admin/apps/${app}/nodes/${app}-${node}`, { key, scopes }));
+  await well(api("PUT", `/_admin/apps/${app}/nodes/${named(node)}`, { key, scopes, ...(set && { asks: Object.keys(JSON.parse(set)) }) }));
 };
-const sync = (node) => well(api("POST", `/_edge/nodes/${app}-${node}/sync`, {}, at(node)));
-const link = (node, up, apart = false) => api("POST", `/_edge/nodes/${app}-${node}/link`, { up, apart }, at(node));
-const status = (node) => well(api("GET", `/_edge/nodes/${app}-${node}`, undefined, at(node)));
+const sync = (node) => well(api("POST", `/_edge/nodes/${named(node)}/sync`, {}, at(node)));
+const link = (node, up, apart = false) => api("POST", `/_edge/nodes/${named(node)}/link`, { up, apart }, at(node));
+const status = (node) => well(api("GET", `/_edge/nodes/${named(node)}`, undefined, at(node)));
 const take = async (node) => { const r = await api("POST", `/@${app}-${node}/${app}/main/turns`, { for: node }, at(node), { authorization: "Bearer key-of-somebody" }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body; };
 const looks = (node) => well(api("GET", `/@${app}-${node}/${app}/main/turns`, undefined, at(node))), seen = async (node) => (await looks(node)).taken;
 const origin = () => well(api("GET", `/${app}/main/turns`));
@@ -101,7 +112,7 @@ const origin = () => well(api("GET", `/${app}/main/turns`));
  *  the app is offline. */
 const shows = async (node) => { const { headers } = await api("GET", `/@${app}-${node}/${app}/main/turns`, undefined, at(node)), { link, outbox } = await status(node); return `${link}, ${outbox.pending} to send, ${headers["x-appd-offline"] ? "offline" : "not offline"}`; };
 /** None of these waits any more to hear what became of a change: its own, or its copy of one that another took. */
-const heard = async (...nodes) => (await Promise.all(nodes.map((node) => well(api("GET", `/_edge/nodes/${app}-${node}/outbox`, undefined, at(node)))))).every(({ requests }) => requests.every((it) => it.state !== "pending"));
+const heard = async (...nodes) => (await Promise.all(nodes.map((node) => well(api("GET", `/_edge/nodes/${named(node)}/outbox`, undefined, at(node)))))).every(({ requests }) => requests.every((it) => it.state !== "pending"));
 /** Everything the origin has, once none of these has anything left to tell it. (A record that is settled by merge goes there
  *  after what waited, by itself: until then a node says that it is behind.) */
 const settled = async (...nodes) => { await until(async () => await heard(...nodes) && (await Promise.all(nodes.map(status))).every((s) => !s.behind), "told the origin everything", 60); return origin(); };
@@ -111,8 +122,9 @@ const said = (turns) => turns.map((t) => `${t.turn} ${t.for}`).join(", ");
 const same = (told, taken, but = []) => told.every((t) => taken.some((o) => Object.keys(t).every((key) => but.includes(key) || o[key] === t[key])));
 const show = (all) => console.log(JSON.stringify(all));
 
-await Promise.all([...machines, ...third, "a", "b"].map((node) => program(node)));
-let first = machines.map(mesh), listener = null, way = null;
+let listener = null, way = null;
+if (!set) await Promise.all([...machines, ...third, ...handhelds].map((node) => program(node)));
+let first = set ? [] : machines.map(mesh);
 if (["gone", "heard", "again", "unheard", "parted", "hands", "handed", "returned", "unmet", "stays"].includes(what) || copied) {
   // Everything that goes between a handheld and the machine goes by here.
   const passed = [];
@@ -145,7 +157,7 @@ if (["gone", "heard", "again", "unheard", "parted", "hands", "handed", "returned
   if (["handed", "returned", "unmet"].includes(what)) first.push(`${first[0]}?second`);
   if (copied) first.push(...["spare", ...third].map(mesh));
 }
-if (["late", "died", "silent", "busy", "brought"].includes(what)) {
+if (["late", "died", "silent", "busy", "brought", "asked"].includes(what)) {
   // The machine's way to the origin goes by here, and what the origin says of a change that was done
   // in the building is held back until `way.on`. While `way.gone` nothing gets through, whichever program asks.
   // While `way.silent` nothing is answered, and before that one question, if it is the one that is waited for (`way.waits`).
@@ -167,10 +179,11 @@ if (["late", "died", "silent", "busy", "brought"].includes(what)) {
   }); });
   await new Promise((on) => way.server.listen(0, "127.0.0.1", on));
 }
-await start("box", [], what === "stranger" ? ["elsewhere"] : ["main"], way ? `http://127.0.0.1:${way.server.address().port}` : undefined);
+if (set) await program("box");
+await start("box", [], what === "stranger" ? ["elsewhere"] : ["main"], way ? wayOut() : undefined);
 if (machines.includes("spare")) await start("spare", [copied ? `${first[0]}?spare` : mesh("box")]);
 if (what === "copied") await start("third", [mesh("spare")]);
-for (const node of ["a", "b"]) {
+for (const node of handhelds) {
   // The first of them asks a machine that cannot have heard of it: it has no way to the origin just then.
   const early = what === "again" && node === "a";
   if (early) await link("box", false);
@@ -179,10 +192,10 @@ for (const node of ["a", "b"]) {
   await until(() => listener.messages.some((m) => m.became === "NOT_ENROLLED"), "ask a machine that has not heard of it");
   await link("box", true);
 }
-const all = [...machines, ...third, "a", "b"];
+const all = [...machines, ...third, ...handhelds];
 // Each hears from the origin which others were enrolled.
 for (const node of [...all, ...all]) await sync(node);
-if (what !== "stranger") await until(async () => (await status("a")).first[0].asked && (await status("b")).first[0].asked, "ask the building's machine");
+if (!["stranger", "asked"].includes(what)) await until(async () => (await status("a")).first[0].asked && (await status("b")).first[0].asked, "ask the building's machine");
 /** Has it heard, by now, of everything that the machine it asks first has decided by itself? */
 const hears = async (node) => { await until(async () => (await status(node)).first[0].alone, "hear that the other machine decides by itself"); await sync(node); };
 const cut = () => Promise.all(all.map((node) => link(node, false)));
@@ -212,7 +225,7 @@ if (what === "whose") {
     await until(async () => { out.before = await row("box"); return out.before.startsWith("1 1"); }, "let two of them fall");
     await breaks("box");
     await program("box", new URL(at("box")).port);
-    await begin("box", [], ["main"], `http://127.0.0.1:${way.server.address().port}`);
+    await begin("box", [], ["main"], wayOut());
     await until(async () => { out.alone = await row("box"); return !out.alone.includes("-"); }, "let the others fall");
     out.told = await row();
     way.gone = false;
@@ -233,6 +246,23 @@ if (what === "whose") {
   out.origin = await row();
   out.refused = (await Promise.all(all.map(status))).reduce((n, s) => n + s.outbox.held + s.outbox.refused, 0);
   show(out);
+} else if (what === "asked") {
+  const { method, path, headers, body } = JSON.parse(readFileSync(resolve(request), "utf8")), [, where, name, value] = /^(.*):([^:=]+)=(.*)$/.exec(flag("once"));
+  const seen = async () => (await (await fetch(where)).json())[name], ask = () => api(method, path, body, at("box"), headers);
+  way.gone = true;
+  await cut();
+  const first = ask().then((r) => r.status, () => "nobody answered");
+  await until(async () => String(await seen()) === value, "ask the system outside");
+  await breaks("box");
+  const out = { first: await first };
+  await program("box", new URL(at("box")).port);
+  await begin("box", [], ["main"], wayOut());
+  const again = await patiently(ask);
+  Object.assign(out, { status: again.status, answer: again.body });
+  way.gone = false;
+  await link("box", true);
+  await until(() => heard("box"), "told the origin everything", 60);
+  show({ ...out, seen: await seen() });
 } else if (what === "silent") {
   // Of its own accord a handheld asks, through the machine, for more numbers to hand out once it has few left.
   const { key } = await status("a");

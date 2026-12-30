@@ -17,6 +17,22 @@
       }
     },
     {
+      "name": "near",
+      "request": {
+        "method": "GET",
+        "urlPath": "/catalogue/books/near"
+      },
+      "response": {
+        "status": 200,
+        "jsonBody": {
+          "title": "Emma"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      }
+    },
+    {
       "name": "nowhere",
       "request": {
         "method": "GET",

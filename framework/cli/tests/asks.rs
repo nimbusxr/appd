@@ -25,7 +25,8 @@ type Answer = (u16, &'static [(&'static str, &'static str)], &'static str);
 const AWAY: Answer = (503, &[("x-appd-away", "1"), ("retry-after", "0")], r#"{"error":{"code":"MOVING","message":"what this needs cannot be reached right now: ask again in a moment"}}"#);
 const DID: Answer = (200, &[], r#"{"claims":[],"asked":[],"fibers":[],"components":{},"version":1,"key":"K"}"#);
 
-struct Host { port: u16, asked: Arc<Mutex<Vec<String>>>, at: PathBuf }
+/// `sent`: what came with the last request.
+struct Host { port: u16, asked: Arc<Mutex<Vec<String>>>, sent: Arc<Mutex<String>>, at: PathBuf }
 impl Host {
     /// `says`: what it answers to a request (`GET /path`) that came so many times before.
     fn new(says: impl Fn(&str, usize) -> Answer + Send + Sync + 'static) -> Host {
@@ -34,12 +35,13 @@ impl Host {
         let at = std::env::temp_dir().join(format!("appd-asks-{}-{port}", std::process::id()));
         fs::create_dir_all(&at).unwrap();
         for (file, text) in [("library.yaml", "application: library\ncomponents:\n  loans: loans@1.0.0\n"), ("secrets.json", r#"{ "library/door": "1234" }"#)] { fs::write(at.join(file), text).unwrap(); }
-        let host = Host { port, asked: asked.clone(), at };
+        let sent = Arc::new(Mutex::new(String::new()));
+        let host = Host { port, asked: asked.clone(), sent: sent.clone(), at };
         assert!(host.run("keygen key.json").0);
-        std::thread::spawn(move || for to in listener.incoming().flatten() { let (asked, says) = (asked.clone(), says.clone()); std::thread::spawn(move || Host::serves(to, &asked, &*says)); });
+        std::thread::spawn(move || for to in listener.incoming().flatten() { let (asked, sent, says) = (asked.clone(), sent.clone(), says.clone()); std::thread::spawn(move || Host::serves(to, &asked, &sent, &*says)); });
         host
     }
-    fn serves(to: TcpStream, asked: &Mutex<Vec<String>>, says: &dyn Fn(&str, usize) -> Answer) {
+    fn serves(to: TcpStream, asked: &Mutex<Vec<String>>, sent: &Mutex<String>, says: &dyn Fn(&str, usize) -> Answer) {
         let mut from = BufReader::new(to.try_clone().unwrap());
         let mut first = String::new();
         if from.read_line(&mut first).unwrap_or(0) == 0 { return; }
@@ -49,7 +51,9 @@ impl Host {
             if from.read_line(&mut line).unwrap_or(0) < 3 { break; }
             if let Some(n) = line.to_lowercase().strip_prefix("content-length:") { long = n.trim().parse().unwrap(); }
         }
-        from.read_exact(&mut vec![0; long]).unwrap();
+        let mut body = vec![0; long];
+        from.read_exact(&mut body).unwrap();
+        *sent.lock().unwrap() = String::from_utf8(body).unwrap();
         let what = first.split(' ').take(2).collect::<Vec<_>>().join(" ").split('?').next().unwrap().to_string();
         let before = { let mut all = asked.lock().unwrap(); all.push(what.clone()); all.iter().filter(|it| **it == what).count() - 1 };
         let (status, headers, body) = says(&what, before);
@@ -128,4 +132,18 @@ fn any_other_change_is_asked_for_once_and_so_is_what_goes_wrong_in_another_way()
             assert!(!ok && host.heard().values().all(|times| *times == 1), "{line}, {}: {ok}, {said}", answer.0);
         }
     }
+}
+#[test]
+fn a_device_is_enrolled_to_ask_systems_outside_and_an_earlier_host_that_knows_of_none_is_not_believed() {
+    // It says again what it was sent, as a host does; and one that is older leaves out what it does not know.
+    let host = Host::new(|_, before| (200, &[], if before == 1 { r#"{"node":"desk","scopes":["main"],"asks":["payments","printer"]}"# } else { r#"{"node":"desk","scopes":["main"]}"# }));
+    let enrol = |more: &str| host.run(&format!("enrol library desk --key K --scopes main{more}"));
+    let sent = || host.sent.lock().unwrap().clone();
+    assert!(enrol("").0);
+    assert_eq!(sent(), r#"{"key":"K","scopes":["main"]}"#);
+    let (ok, printed, _) = enrol(" --asks printer,payments");
+    assert!(ok && printed.contains("payments"), "{printed}");
+    assert_eq!(sent(), r#"{"key":"K","scopes":["main"],"asks":["printer","payments"]}"#);
+    let (ok, printed, said) = enrol(" --asks printer");
+    assert!(!ok && printed.is_empty() && said.contains("an earlier appd"), "{printed}{said}");
 }

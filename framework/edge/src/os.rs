@@ -3,7 +3,12 @@
 use crate::store::private;
 use rusqlite::Connection;
 use std::sync::TryLockError;
+#[cfg(not(test))]
 pub use std::sync::{Condvar, Mutex, MutexGuard, RwLock};
+#[cfg(test)]
+pub use checked::{Held, Mutex, MutexGuard, RwLock};
+#[cfg(test)]
+pub use std::sync::Condvar;
 pub use std::time::Instant;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -17,6 +22,7 @@ pub fn at_once() -> usize {
 }
 /// Do this so many times over, all at the same time.
 pub fn together(times: usize, work: &(dyn Fn() + Sync)) {
+    put_aside();
     std::thread::scope(|scope| {
         for _ in 1..times {
             scope.spawn(work);
@@ -144,23 +150,107 @@ pub fn rest(time: Duration) -> Result<(), String> {
     Ok(())
 }
 
+/// The node waits, and nobody else does.
+pub fn nap(time: Duration) {
+    put_aside();
+    std::thread::sleep(time);
+}
+/// What was written down is safe before this goes on. (A program's is once it was written.)
+pub fn keep() {
+    put_aside();
+}
+
 /// Let go of what is held until something changed, and take it again.
+#[cfg(not(test))]
 pub fn wait<'a, T>(changed: &Condvar, _: &'a Mutex<T>, held: MutexGuard<'a, T>) -> MutexGuard<'a, T> {
     changed.wait(held).unwrap_or_else(|e| e.into_inner())
 }
+#[cfg(test)]
+pub fn wait<'a, T>(changed: &Condvar, _: &'a Mutex<T>, held: MutexGuard<'a, T>) -> MutexGuard<'a, T> {
+    let held = held.let_go();
+    put_aside();
+    MutexGuard::new(changed.wait(held).unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Here a call would be put aside, if this were inside another program (brief.rs).
+#[cfg(not(test))]
+fn put_aside() {}
+#[cfg(test)]
+use crate::brief::let_go_of_all as put_aside;
+
+/// What is held for a moment, as inside another program: in tests, so that they notice what would end a node there.
+#[cfg(test)]
+mod checked {
+    use crate::brief::{let_go_of_all, Brief};
+    use std::sync::{LockResult, PoisonError, RwLockReadGuard, RwLockWriteGuard};
+
+    #[derive(Default)]
+    pub struct Mutex<T>(std::sync::Mutex<T>);
+    #[derive(Default)]
+    pub struct RwLock<T>(std::sync::RwLock<T>);
+    pub type MutexGuard<'a, T> = Brief<std::sync::MutexGuard<'a, T>>;
+    #[track_caller]
+    fn brief<G>(it: LockResult<G>) -> LockResult<Brief<G>> {
+        match it {
+            Ok(it) => Ok(Brief::new(it)),
+            Err(e) => Err(PoisonError::new(Brief::new(e.into_inner()))),
+        }
+    }
+    impl<T> Mutex<T> {
+        pub const fn new(it: T) -> Mutex<T> {
+            Mutex(std::sync::Mutex::new(it))
+        }
+        #[track_caller]
+        pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
+            brief(self.0.lock())
+        }
+    }
+    impl<T> RwLock<T> {
+        pub const fn new(it: T) -> RwLock<T> {
+            RwLock(std::sync::RwLock::new(it))
+        }
+        #[track_caller]
+        pub fn read(&self) -> LockResult<Brief<RwLockReadGuard<'_, T>>> {
+            brief(self.0.read())
+        }
+        #[track_caller]
+        pub fn write(&self) -> LockResult<Brief<RwLockWriteGuard<'_, T>>> {
+            brief(self.0.write())
+        }
+    }
+    pub struct Held<T>(parking_lot::ReentrantMutex<T>);
+    impl<T> Held<T> {
+        pub fn new(it: T) -> Held<T> {
+            Held(parking_lot::ReentrantMutex::new(it))
+        }
+        pub fn is_owned_by_current_thread(&self) -> bool {
+            self.0.is_owned_by_current_thread()
+        }
+        #[track_caller]
+        pub fn lock(&self) -> parking_lot::ReentrantMutexGuard<'_, T> {
+            if !self.is_owned_by_current_thread() {
+                let_go_of_all();
+            }
+            self.0.lock()
+        }
+    }
+}
 
 /// What one thread has at a time, and may take again while it has it.
+#[cfg(not(test))]
 pub type Held<T> = parking_lot::ReentrantMutex<T>;
 
 /// One at a time.
 #[derive(Default)]
-pub struct Turn(Mutex<()>);
+pub struct Turn(std::sync::Mutex<()>);
 impl Turn {
-    pub fn take(&self) -> MutexGuard<'_, ()> {
+    pub fn take(&self) -> std::sync::MutexGuard<'_, ()> {
+        put_aside();
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// The same, if it comes within this time.
-    pub fn take_within(&self, time: Duration) -> Option<MutexGuard<'_, ()>> {
+    pub fn take_within(&self, time: Duration) -> Option<std::sync::MutexGuard<'_, ()>> {
+        put_aside();
         let began = Instant::now();
         loop {
             match self.0.try_lock() {

@@ -35,7 +35,7 @@ No application uses any of these. The real ones are in `examples/*/components`.
 | `dominoes` | A row of them. Tipping the first is all that anybody does (or a hundred in one moment): what runs after a record was changed, and what somebody hears who watches. `patient-dominoes` (another manifest of it) leaves what runs to the origin |
 | `turns` | Hands out turns. No two people may ever get the same one, whatever is cut off |
 | `heartbeat` | Is run every so often, and writes down that it was |
-| `lookout` | Asks a system outside whatever it is told to, with a method too, or is connected to one, says it there or signs in |
+| `lookout` | Asks a system outside whatever it is told to, with a method too, or is connected to one, says it there or signs in. `roaming-lookout` (another manifest of it) is given to devices and servers too, keeps a note of what it heard under a name that can be taken once, and is sent on errands: it asks, and notes what it heard, after whoever sent it has their answer |
 | `borrower` | Asks appd for a shell's assistant tools, in the name of whoever asks it |
 | `cloakroom` | Keeps what people leave until they take it, or for three seconds: what becomes of a record. Breaks down over the things it is told to, or once they hang there and are to be taken down again. A record says which version looks after it (`?by=now`). In 2.0.0, 2.1.0 and 3.0.0 only the manifest is another: which form its hooks are stored in, and which it says it can read. `shared-cloakroom` has one whose copies are merged |
 

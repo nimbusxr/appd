@@ -204,6 +204,7 @@ dependencies = [
 name = "appd-relay"
 version = "0.1.0"
 dependencies = [
+ "appd-core",
  "bytes",
  "crc32fast",
  "flate2",

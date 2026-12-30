@@ -34,9 +34,12 @@ const { Entity, Component } = await side(class {
   async invoke(request, host) {
     const asked = JSON.parse(request);
     const ask = async (asks) => { const { ok, error } = JSON.parse(await host(asks, JSON.stringify(asks)).catch((e) => JSON.stringify({ error: { message: e.message } }))); if (error) throw new Error(error.message); return ok; };
-    try { return { ok: await (asked.kind === "entity" ? record(ask, asked) : lends(ask, asked)) }; } catch (e) { return { error: { message: e.message } }; }
+    const { does = lends } = asked.kind === "entity" ? {} : desks.get(deskIn(asked)) ?? {};
+    try { return { ok: await (asked.kind === "entity" ? record(ask, asked) : does(ask, asked)) }; } catch (e) { return { error: { message: e.message } }; }
   }
 });
+/** Whose desk a component is asked for: a request says so in what it carries, and what is undone in its argument. */
+const deskIn = ({ args: [it] }) => (it?.body?.desk ?? it?.desk ?? it?.query?.desk ?? "").split("-")[0];
 async function record(ask, { id, method, args: [given] }) {
   const { roll } = desks.get(id.split(/[.-]/)[0]);
   await turns(Math.floor(roll() * 3));
@@ -65,29 +68,32 @@ export const turns = async (n) => { while (n-- > 0) await new Promise((on) => se
 
 let count = 0;
 /** Whoever begins anew: what somebody still waited for is of no interest to anybody. */
-export const forgets = () => { timers = []; };
+export const forgets = (named) => { timers = []; count = named ?? count; };
 /** A library's desk, in three processes that share what is stored. `slow`: how much time goes by at each turn, at most. `registry`: what
  *  the registry says, where somebody goes by that. A desk may have
  *  others beside it, `${desk}-2`. `copy`: whether a node may have its records. `older`: what a process answers by itself that has run since the beginning, which one
- *  that is started later does not. */
-export function library(roll, slow, { registry, copy, older = () => undefined } = {}) {
+ *  that is started later does not. `does`: what the component of the desk does in the place of `lends`, `config` what the composition says of it, and `outside` what
+ *  answers there where this host asks a system. */
+export function library(roll, slow, { registry, copy, older = () => undefined, does, config = null, outside = async () => { throw new Error("nobody answers"); } } = {}) {
   const app = `library${++count}`, desk = `desk${count}`, key = "main/loans#1", never = new Promise(() => {});
-  const episode = { key, entry: "main/loans", scope: "main", name: "loans", family: "main/loans", arm: "main/loans", seq: 1, state: "active", artifact: { name: "loans", version: "1.0.0", digest: "d1" }, config: null,
+  const episode = { key, entry: "main/loans", scope: "main", name: "loans", family: "main/loans", arm: "main/loans", seq: 1, state: "active", artifact: { name: "loans", version: "1.0.0", digest: "d1" }, config,
     view: {}, provides: {}, entities: { book: { schema: 1, reads: [], copy } }, limits: { steps: 1, memory: 1 } };
   const served = (method, path) => ({ method, path, episode: key, entrypoint: "Loans", phase: "service", open: true });
   const published = { episodes: { [key]: episode }, routes: { main: [served("POST", "/loans"), served("GET", "/desk")] }, tables: {}, splits: {}, generation: 1, grace: {} };
   const objects = new Map(), quiet = new Proxy({}, { get: (_, asked) => (asked === "then" ? undefined : async () => undefined) });
-  desks.set(desk, { roll }); rolls = roll;
+  desks.set(desk, { roll, does }); rolls = roll;
   let started = false;
   /** A process with a front. `over`: it has ended, and nothing that it asked is ever answered. */
   const begun = (n) => {
     const { default: front, ComponentContext, Finisher } = hosts[n], it = { over: false, first: !started };
+    it.gone = new Promise((on) => { it.ends = () => { it.over = true; on(null); }; });
     const lives = async (work) => { const said = await work.then((value) => ({ value }), (error) => ({ error })); if (it.over) return never; if (said.error) throw said.error; return said.value; };
     const only = (get) => ({ idFromName: (name) => name, get });
-    const calls = (name, make) => new Proxy({}, { get: (_, asked) => (asked === "then" ? undefined : (...args) => (it.over ? never : lives(objectOf(name, make).asked((one) => one[asked](...structuredClone(args)))))) });
+    const calls = (name, make) => new Proxy({}, { get: (_, asked) => (asked === "then" ? undefined : (...args) => (it.over ? never : lives(objectOf(name, make).asked(async (one) => one[asked](...structuredClone(args)))))) });
     const env = {
       LOADER: { get: () => ({ getEntrypoint: (_, { props }) => (props.episode ? new Component({ props }, {}) : { there: async () => {} }), getDurableObjectClass: (_, { props }) => ({ of: Entity, props }) }) },
       SUPERVISOR: only(() => ({ snapshot: async () => ({ published, holds: 60_000, unlike: [] }) })), WATCH: only(() => quiet), TIMES: only(() => quiet), LEDGER: only(() => quiet), REGISTRY: only(() => registry ?? quiet),
+      OUTSIDE: { fetch: (...asked) => lives(outside(...asked)) }, QUESTIONS: only((name) => calls(`questions ${name}`, (ctx) => new hosts[0].Questions(ctx, objectsEnv))),
       CLOCK: only(() => ({ goesRound: async () => { throw new Error("nobody answers"); } })),
       ENTITY: only((name) => calls(`record ${name}`, (ctx) => new hosts[0].EntityHost(ctx, objectsEnv))), CHANGES: only((name) => calls(`changes ${name}`, (ctx) => new hosts[0].Changes(ctx, objectsEnv))),
     };
@@ -99,7 +105,7 @@ export function library(roll, slow, { registry, copy, older = () => undefined } 
     if (!objects.has(name)) {
       const lost = new Set(), of = machine((ctx) => make({ ...ctx, exports: here.ctx.exports }), roll);
       objects.set(name, {
-        of, ends() { of.ends(); for (const no of lost) no(new Error("Network connection lost.")); lost.clear(); },
+        of, ends() { of.ends(); of.ringing = null; for (const no of lost) no(new Error("Network connection lost.")); lost.clear(); },
         async asked(does) {
           let mine; const cut = new Promise((_, no) => { lost.add(mine = no); });
           try { const { value, error } = await Promise.race([of.answers(does), cut]); if (error) throw new Error(error.message); return structuredClone(value); } finally { lost.delete(mine); }
@@ -116,10 +122,12 @@ export function library(roll, slow, { registry, copy, older = () => undefined } 
     /** Somebody asks one of the processes for so much. Null: nobody heard what became of it, for the process ended, or they waited no longer. */
     async asks(request, much = 1) {
       const n = Math.floor(roll() * 3), one = there[n], asked = one.fetch(request);
-      const what = roll(), over = what < 0.5 ? turns(Math.floor(roll() * 16 * much)).then(() => null) : never, said = await Promise.race([asked, over]);
+      const what = roll(), over = what < 0.5 ? turns(Math.floor(roll() * 16 * much)).then(() => null) : never, said = await Promise.race([asked, over, one.gone]);
       if (said) return said;
       if (what < 0.4) {
-        one.over = true; there[n] = begun(n);
+        one.ends();
+        // (Somebody else may have ended it in the same moment.)
+        if (there[n] === one) there[n] = begun(n);
         for (const [, object] of objects) if (roll() < 0.4) object.ends();
       } else asked.catch(() => {});
       return null;
@@ -134,9 +142,19 @@ export function library(roll, slow, { registry, copy, older = () => undefined } 
         await turns(1);
         now += Math.floor(roll() * atMost);
         for (const timer of timers.filter(({ at }) => at <= now)) { clearTimeout(timer); timer.does(); }
-        for (const { of } of objects.values()) if (of.alarm !== null && of.alarm <= now && !of.ringing) { of.ringing = true; void of.rings().finally(() => { of.ringing = false; }); }
+        for (const { of } of objects.values()) if (of.alarm !== null && of.alarm <= now && !of.ringing) { const mine = of.ringing = {}; void of.rings().finally(() => { if (of.ringing === mine) of.ringing = null; }); }
       }
       return said;
+    },
+    /** What each of the lists of changes says to this, in the end. */
+    async lists(does) {
+      const asked = async (of) => { for (;;) try { return await of.asked(async (one) => does(one)); } catch (e) { if (!/^Network connection lost/.test(e.message)) throw e; } };
+      return Promise.all([...objects].filter(([name]) => name.startsWith("changes ")).map(([, of]) => asked(of)));
+    },
+    /** Somebody who looks after the application has a claim carried out again. */
+    async again(id) {
+      const [{ claim, brought }] = (await this.lists((one) => one.claim(id))).filter(Boolean);
+      return here.ctx.exports.Finisher().again(app, claim, brought);
     },
     /** What the two records of a desk have by now. */
     has(at = desk) {

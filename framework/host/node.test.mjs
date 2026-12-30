@@ -25,16 +25,18 @@ const embedded = (name) => {
 };
 /** An origin with one application, in which these are installed: what a node asks it, and how long it waits for each. */
 /** `route`: one of a component that only the origin has. */
-function origin(names = [], scopes = ["main"], route = null) {
+function origin(names = [], scopes = ["main"], route = null, asks = []) {
   const installed = names.map(embedded), episodes = Object.fromEntries(installed.map(({ episode }) => [episode.key, episode]));
   if (route) episodes[route.episode] = { ...embedded(route.episode.split("/")[1]).episode, embed: false };
   const { publicKey, privateKey } = generateKeyPairSync("ed25519"), key = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
-  const payload = JSON.stringify({ app: "library", scopes, generation: 1, snapshot: { episodes, routes: route ? { main: [route] } : {}, tables: {}, splits: {} }, held: {}, artifacts: installed.map(({ artifact }) => artifact), nodes: [], listed: "" });
+  const payload = JSON.stringify({ app: "library", scopes, generation: 1, snapshot: { episodes, routes: route ? { main: [route] } : {}, tables: {}, splits: {} }, held: {}, artifacts: installed.map(({ artifact }) => artifact), nodes: [], listed: "", asks });
   const signature = sign(null, Buffer.from(`appd-bundle\n${sha(payload)}`), privateKey).toString("base64");
   // `takes`: so many milliseconds for each answer, and those that somebody waits for as long come when the test says so (`due`).
   // `knows`: the key of a node that the operator enrolled.
-  const it = { asked: [], held: null, lets: null, takes: 0, due: [], knows: null };
+  // `has`: what it has for a machine that asks systems outside; `waits`: whether somebody still waits for that; `heard`: what the machine said.
+  const it = { asked: [], held: null, lets: null, takes: 0, due: [], knows: null, has: [], heard: [], waits: () => true };
   const says = { told: ({ told }) => ({ became: told.map(() => ({ status: 201, answer: "{}", is: "applied", counted: null, again: false })) }), bundle: (asked) => asked.have === 1 ? { current: true } : { payload, key, signature }, replica: () => ({ generation: 1, entities: [] }),
+    asked: () => ({ questions: it.has.splice(0) }), takes: ({ name }) => it.waits(name) ? {} : undefined, answered: (said) => { it.heard.push(said); return {}; },
     enrolment: () => {
       const word = it.knows && JSON.stringify({ app: "library", name: "desk", key: it.knows, scopes, issued: Date.now(), expires: Date.now() + 60_000 });
       return word && { payload: word, signature: sign(null, Buffer.from(`appd-enrolled\n${word}`), privateKey).toString("base64") };
@@ -54,10 +56,10 @@ function origin(names = [], scopes = ["main"], route = null) {
   };
   return it;
 }
-async function opened(at, server = true, scopes = server ? ["main"] : null) {
+async function opened(at, server = true, scopes = server ? ["main"] : null, more = {}, around = {}) {
   const said = [], cannot = () => { throw new Error("nothing runs here"); };
-  const node = await start(module, { name: "desk", server, app: "library", origin: "https://library.example", ...(scopes && { scopes }) }, none,
-    { apart: server, compile: cannot, forget: cannot, run: cannot, fetch: at.fetch, log: (line) => said.push(line) }, (why) => said.push(`ended: ${why}`));
+  const node = await start(module, { name: "desk", server, app: "library", origin: "https://library.example", ...(scopes && { scopes }), ...more }, none,
+    { apart: server, compile: cannot, forget: cannot, run: cannot, fetch: at.fetch, log: (line) => said.push(line), ...around }, (why) => said.push(`ended: ${why}`));
   const status = async () => JSON.parse(new TextDecoder().decode((await node.control("GET", null, none)).body));
   return { node, said, status };
 }
@@ -229,6 +231,59 @@ test("how long an answer may take counts from when workerd lets the question go,
   assert.deepEqual(await status(), { link: "up", problem: "the origin could not be reached: nothing came for 15 s", generation: 1 });
 });
 
+test("the origin has an edge server print, which writes that down first, and prints once what it is asked twice", async () => {
+  const at = origin([], ["main"], null, ["printer"]), order = [], fetch = at.fetch;
+  at.fetch = async (asked, ...more) => {
+    if (!asked.url.startsWith("http://10.0.0.7:9100/")) return fetch(asked, ...more);
+    order.push(`${asked.method} ${asked.url} ${new Map(asked.headers).get("idempotency-key") === "ab".repeat(24)}`);
+    return { status: 201, headers: [], body: encode({ slip: 7 }) };
+  };
+  const { node, said, status } = await opened(at, true, ["main"], { outside: { printer: { url: "http://10.0.0.7:9100" } } }, { keep: async () => { order.push("kept"); } });
+  // (Before the origin said that it is enrolled, and for what, it asks nobody.)
+  await node.errands();
+  at.knows = (await status()).key;
+  await node.tick();
+  assert.deepEqual([(await status()).asks, at.asked.some(({ what }) => what === "asked")], [{ printer: true }, false]);
+  const question = { name: "ab".repeat(24), scope: "main", by: "main/loans", system: "printer", way: "changes", path: "/slips", body: { book: "emma" }, idempotent: false };
+  for (let i = 0; i < 2; i++) { at.has.push(question); await node.errands(); }
+  assert.deepEqual(order, ["kept", "POST http://10.0.0.7:9100/slips true"]);
+  assert.deepEqual(at.heard, Array(2).fill({ name: question.name, heard: { is: "answer", value: { status: 201, body: { slip: 7 } } } }));
+  // What nobody waits for any more is not printed, now or later.
+  at.waits = () => false; at.has.push({ ...question, name: "cd".repeat(24) }); await node.errands();
+  assert.deepEqual([order.length, at.heard.length], [2, 2]);
+  at.waits = () => true;
+  // While it waits there for a question, whoever asks it something else is answered.
+  at.held = "asked"; const waits = node.errands();
+  while (!at.lets) await idle();
+  assert.equal((await status()).link, "up");
+  at.lets({ status: 200, headers: [["x-appd", "1"]], body: encode({ questions: [] }) }); await waits;
+  assert.deepEqual(said, []);
+});
+
+test("a node that breaks in one call goes on with no other, so that nothing is asked outside that is not written down", async () => {
+  const at = origin([], ["main"], null, ["printer"]), order = [], fetch = at.fetch;
+  let lets = null, breaks = false;
+  at.fetch = async (asked, ...more) => {
+    if (breaks) throw new Error("this breaks it");
+    if (!asked.url.startsWith("http://10.0.0.7:9100/")) return fetch(asked, ...more);
+    order.push("printed");
+    return { status: 201, headers: [], body: encode({ slip: 7 }) };
+  };
+  const { node, said, status } = await opened(at, true, ["main"], { outside: { printer: { url: "http://10.0.0.7:9100" } } }, { keep: () => new Promise((on) => { lets = on; }) });
+  at.knows = (await status()).key;
+  await node.tick();
+  at.has.push({ name: "ab".repeat(24), scope: "main", by: "main/loans", system: "printer", way: "changes", path: "/slips", body: { book: "emma" }, idempotent: false });
+  const prints = node.errands().then(() => "it went on", (e) => e.message);
+  while (!lets) await idle();
+  breaks = true;
+  const breaking = node.control("POST", "sync", none).then(() => "it went well", (e) => e.message);
+  // (At once: it does not wait for the disk first.)
+  assert.deepEqual(await Promise.all([breaking, prints]), Array(2).fill("this breaks it"));
+  breaks = false; lets(); await idle();
+  assert.deepEqual([order, said], [[], ["ended: Error: this breaks it"]]);
+  await assert.rejects(node.tick(), /this breaks it/);
+});
+
 test("a server that is told to leave has nothing of its node's under way a moment later, however late the origin is, and who waits is told to ask again", async (t) => {
   const at = origin(), within = (ms, it) => Promise.race([it, new Promise((_, no) => setTimeout(no, ms, new Error(`not within ${ms} ms`)))]);
   let stays = true, looked = 0, open = 0;
@@ -262,4 +317,99 @@ test("a server that is told to leave has nothing of its node's under way a momen
   assert.equal((await status()).link, "up");
   await new Promise((on) => setTimeout(on, 1_000));
   assert.deepEqual([(await asks("POST", "/_edge/nodes/default/sync")).status, at.asked.some(({ what }) => what === "bundle")], [200, true]);
+});
+
+test("a server that is told to leave hears a printer that it asked, and asks it nothing more", async (t) => {
+  const at = origin([], ["main"], null, ["printer"]), printed = [];
+  let stays = true, prints;
+  t.after(() => { stays = false; });
+  const OUTSIDE = { fetch: async (url, { signal, headers, body = none } = {}) => {
+    if (url === "ready") return new Response(null, { status: stays ? 200 : 503 });
+    const slip = url.startsWith("http://10.0.0.7:9100/") && new Promise((on) => { printed.push(headers); prints = () => on({ status: 201, headers: [], body: encode({ slip: 7 }) }); });
+    const { status, headers: more, body: said } = await Promise.race([slip || at.fetch({ url }, body), new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)))]);
+    return new Response(said, { status, headers: more });
+  } };
+  const node = new EdgeNode({ storage: { ...stored().storage, sync: async () => {}, transactionSync: (does) => does() }, id: { name: "default" }, waitUntil: () => {} },
+    { ORIGIN: "https://library.example", APP: "library", SCOPES: "main", READY: "ready", OUTSIDE, ASKS: { printer: { url: "http://10.0.0.7:9100" } } });
+  const asks = (method, path) => node.fetch(new Request(`http://127.0.0.1:8790${path}`, { method })), sync = () => asks("POST", "/_edge/nodes/default/sync");
+  at.knows = (await (await asks("GET", "/_edge/nodes/default")).json()).key;
+  await sync();
+  const question = (name) => ({ name: name.repeat(24), scope: "main", by: "main/loans", system: "printer", way: "changes", path: "/slips", body: { book: "emma" }, idempotent: false });
+  at.has.push(question("ab"));
+  while (!prints) await idle();
+  stays = false;
+  await new Promise((on) => setTimeout(on, 300));
+  prints();
+  await new Promise((on) => setTimeout(on, 300));
+  assert.equal(printed.length, 1);
+  // Whoever has the node next has been told what it said: the origin asks again, and nothing is printed.
+  stays = true; at.has.push(question("ab"));
+  await sync();
+  while (!at.heard.length) await idle();
+  assert.deepEqual([printed.length, at.heard], [1, [{ name: question("ab").name, heard: { is: "answer", value: { status: 201, body: { slip: 7 } } } }]]);
+});
+
+test("a server that no longer reaches the origin waits there for no question, and does again soon after it is back", async (t) => {
+  const at = origin([], ["main"], null, ["printer"]);
+  let stays = true, open = 0;
+  t.after(() => { stays = false; });
+  const OUTSIDE = { fetch: async (url, { signal, body = none } = {}) => {
+    if (url === "ready") return new Response(null, { status: stays ? 200 : 503 });
+    const polls = url.endsWith("/_edge/asked");
+    if (polls) open++;
+    try {
+      const { status, headers, body: said } = await Promise.race([polls ? new Promise(() => {}) : at.fetch({ url }, body), new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)))]);
+      return new Response(said, { status, headers });
+    } finally { if (polls) open--; }
+  } };
+  const node = new EdgeNode({ storage: { ...stored().storage, sync: async () => {}, transactionSync: (does) => does() }, id: { name: "default" }, waitUntil: () => {} },
+    { ORIGIN: "https://library.example", APP: "library", SCOPES: "main", READY: "ready", OUTSIDE, ASKS: { printer: { url: "http://10.0.0.7:9100" } } });
+  const asks = (method, path, body) => node.fetch(new Request(`http://127.0.0.1:8790/_edge/nodes/default${path}`, { method, ...(body && { body: JSON.stringify(body) }) }));
+  at.knows = (await (await asks("GET", "")).json()).key;
+  await asks("POST", "/sync");
+  while (!open) await idle();
+  await asks("POST", "/link", { up: false }); await idle();
+  assert.equal(open, 0);
+  await new Promise((on) => setTimeout(on, 1_500));
+  assert.equal(open, 0);
+  await asks("POST", "/link", { up: true });
+  const since = Date.now();
+  while (!open) await idle();
+  assert.ok(Date.now() - since < 2_000);
+});
+
+test("the systems outside that the operator set on a server are told its own node and no other, are written nowhere, and are set by no request", async () => {
+  // What each node was started with: whoever starts it has that, and nobody else.
+  const began = globalThis.appdTestBegan = [], { EdgeNode: Told } = await load("server.ts", (text) => {
+    const from = "await start(MODULE, {";
+    assert.ok(text.includes(from));
+    return text.replace(from, "await start(MODULE, globalThis.appdTestBegan[globalThis.appdTestBegan.length] = {").replace(/(from ")(\.\.?\/)/g, (_, before, up) => `${before}${import.meta.dirname}/src/${up}`);
+  });
+  const ASKS = { printer: { url: "http://10.0.0.7:9100" }, payments: { url: "https://api.payments.example", key: "made-up-1" } }, at = origin();
+  const OUTSIDE = { fetch: async (url, { body } = {}) => { const { status, headers, body: said } = await at.fetch({ url }, body); return new Response(said, { status, headers }); } };
+  const node = (name) => {
+    const disk = stored(), it = new Told({ storage: { ...disk.storage, sync: async () => {}, transactionSync: (does) => does() }, id: { name }, waitUntil: () => {} }, { ORIGIN: "https://library.example", APP: "library", SCOPES: "main", READY: "ready", OUTSIDE, ASKS });
+    const asks = async (method, what = "", said) => { const answer = await it.fetch(new Request(`http://127.0.0.1/_edge/nodes/${name}${what}`, { method, ...(said && { body: JSON.stringify(said) }) })); return { status: answer.status, text: await answer.text() }; };
+    /** All that it keeps, whatever it is. */
+    const keeps = () => JSON.stringify([...disk.keys]) + disk.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().flatMap(({ name }) => disk.db.prepare(`SELECT * FROM "${name}"`).all()).flatMap((row) => Object.values(row)).map((it) => it instanceof Uint8Array ? Buffer.from(it).toString("latin1") : String(it)).join("\n");
+    return { asks, keeps };
+  };
+  const said = { origin: "https://library.example", app: "library" }, log = [], write = console.log;
+  console.log = (line) => log.push(line);
+  try {
+    const own = node("default"), other = node("desk");
+    // Nobody sets them with a request: neither for the server's own, nor for another, which does not begin with it.
+    for (const { asks } of [own, other]) for (const outside of [{ payments: { url: "https://elsewhere.example", key: "made-up-2" } }, null]) {
+      const { status, text } = await asks("PUT", "", { ...said, outside });
+      assert.deepEqual([status, JSON.parse(text).error.code, text.includes("made-up")], [400, "BAD_NODE", false]);
+    }
+    assert.deepEqual([began, other.keeps().includes("library")], [[], false]);
+    const shown = [];
+    for (const { asks } of [own, other]) {
+      assert.equal((await asks("PUT", "", said)).status, 200);
+      for (const what of ["/sync", ""]) shown.push((await asks(what ? "POST" : "GET", what)).text);
+    }
+    assert.deepEqual(began.map(({ name, outside }) => [name, outside]), [["default", ASKS], ["desk", undefined]]);
+    for (const text of [...shown, own.keeps(), other.keeps(), ...log]) assert.ok(!text.includes("made-up") && !text.includes("payments.example"), text);
+  } finally { console.log = write; delete globalThis.appdTestBegan; }
 });
