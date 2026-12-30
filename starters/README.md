@@ -27,6 +27,9 @@ screen.
 Each has the piece `code`, which holds up a text for another device's camera, and asks whether somebody agrees before their device signs something
 ([`sdk/pieces.md`](../sdk/pieces.md)). An app puts its own in the place of either: `pieces`, and `agree`.
 
+The message that says what became of a press goes by itself, in all five after the same time: four seconds, or six where it went wrong. That it takes a moment longer stays until
+it is answered.
+
 None of them has a camera. An app for a phone that scans hands its scanner over by name (`pieces`, `scanner`: `AppdCamera`, `:appd-camera`,
 `appd_camera` or `@nimbusxr/appd-react-native-camera` of the SDK), for the blocks and for the older `scan`; in one that does not, a code is typed.
 

@@ -449,7 +449,7 @@ private fun Toast(told: Notice?, modifier: Modifier) {
     var last by remember { mutableStateOf(notice) }
     if (notice != null) last = notice
     // (That it takes a moment longer is so until it is answered.)
-    LaunchedEffect(notice) { if (notice != null && notice.what != Notice.What.Waiting) { delay(if (notice.refused) 5000 else 2600); app.told() } }
+    LaunchedEffect(notice) { if (notice != null && notice.what != Notice.What.Waiting) { delay(if (notice.refused) 6000 else 4000); app.told() } }
     AnimatedVisibility(notice != null, modifier.padding(horizontal = 20.dp), slideInVertically { it } + fadeIn(), slideOutVertically { it } + fadeOut()) {
         last?.let { Text(words.of(it), Modifier.shadow(12.dp, RoundedCornerShape(24.dp)).background(if (it.refused) Look.signal else Look.ink, RoundedCornerShape(24.dp)).padding(18.dp, 11.dp).semantics { liveRegion = LiveRegionMode.Polite }, if (it.refused) Color.White else Look.paper, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, style = Look.sub) }
     }
