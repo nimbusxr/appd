@@ -262,7 +262,7 @@ function Toast() {
       if (!said) return quiet();
       say({ said, bad, on: true });
       // (That it takes a moment longer is so until it is answered.)
-      if (notice.what !== "waiting") timer = setTimeout(quiet, bad ? 5000 : 2600);
+      if (notice.what !== "waiting") timer = setTimeout(quiet, bad ? 6000 : 4000);
     });
     return () => clearTimeout(timer);
   }, [notice]);
