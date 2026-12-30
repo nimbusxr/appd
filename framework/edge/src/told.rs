@@ -200,6 +200,63 @@ mod tests {
     fn applied() -> Value {
         json!({ "status": 201, "answer": "{}", "is": "applied", "counted": null, "again": false })
     }
+    /// The origin took longer than anybody here waited, so this node made the change as well. It says that it is still at it, and its copy of
+    /// the record has the change by then: whoever took that, and did it again on top, would have it twice.
+    #[test]
+    fn what_the_origin_is_still_at_is_not_looked_for_in_its_copies() {
+        let (loan, book, over) = ("app/main/loans/emma", "app/main/books/emma", Arc::new(AtomicBool::new(false)));
+        let is_over = over.clone();
+        let (at, _) = origin(Duration::ZERO, move |path, _| {
+            let copy = |name: &str| json!({ "name": name, "schema": 1, "state": [{ "key": "reader", "value": "ada, there" }] });
+            match path {
+                "/app/main/lends" if !is_over.load(Ordering::SeqCst) => Some((503, "x-appd: 1\r\nretry-after: 1\r\n", json!({ "error": { "code": "RUNNING" } }).to_string())),
+                "/app/_edge/replica" => Some((200, ITS, json!({ "generation": 1, "entities": [copy(loan), copy(book)], "refused": [] }).to_string())),
+                _ => None,
+            }
+        });
+        let node = node(&at);
+        let reader = |name: &str| node.db.lock().state_get(name, "reader").unwrap().unwrap_or(Value::Null);
+        node.db.lock().take_copy(&[(loan.into(), Some(1), vec![("reader".into(), json!("ada, here"))])], 1, true);
+        done(&node, "lends", loan, "{}");
+        node.sync().unwrap();
+        assert_eq!((reader(loan), reader(book), is(&node, "lends").0.as_str()), (json!("ada, here"), json!("ada, there"), "pending"));
+        // It says so for a while, and then what became of it: from there on its copy is the newest there is.
+        over.store(true, Ordering::SeqCst);
+        for _ in 0..100 {
+            node.sync().unwrap();
+            if is(&node, "lends").0 != "pending" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!((reader(loan), is(&node, "lends").0.as_str()), (json!("ada, there"), "applied"));
+    }
+
+    /// Nor is a copy taken while the origin is asked for something and has not answered: it may be in that copy, and done here in the end.
+    #[test]
+    fn copies_wait_for_what_the_origin_is_being_asked_for() {
+        let (loan, book) = ("app/main/loans/emma", "app/main/books/emma");
+        let (at, _) = origin(Duration::ZERO, move |path, _| {
+            let copy = |name: &str| json!({ "name": name, "schema": 1, "state": [{ "key": "reader", "value": "ada, there" }] });
+            (path == "/app/_edge/replica").then(|| (200, ITS, json!({ "generation": 1, "entities": [copy(loan), copy(book)], "refused": [] }).to_string()))
+        });
+        let node = node(&at);
+        let reader = |name: &str| node.db.lock().state_get(name, "reader").unwrap().unwrap_or(Value::Null);
+        std::thread::scope(|all| {
+            let passes = node.passes();
+            let pulls = all.spawn(|| node.pull());
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(!pulls.is_finished() && reader(book).is_null());
+            // The origin does not answer, and it is done here. What it is asked for since then keeps nobody waiting.
+            done(&node, "lends", loan, "{}");
+            node.unsure.lock().unwrap().insert(node.waiting()[0].id.clone());
+            let _next = node.passes();
+            drop(passes);
+            pulls.join().unwrap().unwrap();
+        });
+        assert_eq!((reader(loan), reader(book)), (Value::Null, json!("ada, there")));
+    }
+
     /// An origin that takes so long for each answer, whatever it is asked at the same time. `says`: what it answers, where that is not what
     /// one answers with which everything is well.
     fn origin(late: Duration, says: impl Fn(&str, &Value) -> Option<Says> + Send + Sync + 'static) -> (String, Heard) {

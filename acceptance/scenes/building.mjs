@@ -45,6 +45,8 @@
 //              then the way out is back
 //     silent   the way out does not break: from the moment on that the machine asks the origin something for one of the
 //              handhelds, the origin hears all of it and answers nothing. Both take turns all the while
+//     busy     the origin carries out what the machine passed on, and does not answer; and asked again it says for a while that it is
+//              still at it. The machine did the same by itself meanwhile, takes a copy, and then the way out is gone
 //     walked   one handheld lets a row fall where nothing is in reach, comes back to the machine, and then the way
 //              out is back
 import assert from "node:assert/strict";
@@ -141,11 +143,12 @@ if (["gone", "heard", "again", "unheard", "parted", "hands", "handed", "returned
   if (["handed", "returned", "unmet"].includes(what)) first.push(`${first[0]}?second`);
   if (copied) first.push(...["spare", ...third].map(mesh));
 }
-if (["late", "died", "silent"].includes(what)) {
+if (["late", "died", "silent", "busy"].includes(what)) {
   // The machine's way to the origin goes by here, and what the origin says of a change that was done
   // in the building is held back until `way.on`. While `way.gone` nothing gets through, whichever program asks.
   // While `way.silent` nothing is answered, and before that one question, if it is the one that is waited for (`way.waits`).
-  const held = new Promise((on) => { way = { on, unanswered: [] }; });
+  // While `way.busy` a turn is taken at the origin, and nobody hears of it.
+  const held = new Promise((on) => { way = { on, unanswered: [], busy: what === "busy" }; });
   way.server = createServer((q, a) => { const parts = []; q.on("data", (d) => parts.push(d)); q.on("end", async () => {
     const { host, connection, "content-length": _, "accept-encoding": __, ...headers } = q.headers, body = Buffer.concat(parts);
     if (way.gone) return a.destroy();
@@ -153,7 +156,10 @@ if (["late", "died", "silent"].includes(what)) {
     if (it) way.waits = null;
     if (it) a.on("close", () => { way.over = true; });
     if (it || way.silent) return way.unanswered.push(a);
+    const turn = way.busy && q.method === "POST" && q.url.endsWith("/turns");
+    if (turn && headers["x-appd-replay"]) return a.writeHead(503, { "content-type": "application/json", "x-appd": "1", "retry-after": "1" }).end(JSON.stringify({ error: { code: "RUNNING" } }));
     const r = await fetch(DEFAULT_URL + q.url, { method: q.method, headers, body: body.length ? body : undefined }), said = Buffer.from(await r.arrayBuffer());
+    if (turn) return way.unanswered.push(a);
     if (what === "late" && (headers["x-appd-replay"] || q.url.endsWith("/_edge/told"))) { way.told = true; await held; }
     a.writeHead(r.status, Object.fromEntries([...r.headers].filter(([name]) => !["content-length", "content-encoding", "transfer-encoding", "connection"].includes(name)))).end(said);
   }); });
@@ -247,6 +253,17 @@ if (what === "whose") {
   for (const a of way.unanswered) a.destroy();
   const { taken, rung } = await settled(...all);
   show({ ...out, all: taken.length - before === told.length && rung === taken.length, same: same(told, taken) });
+} else if (what === "busy") {
+  const told = [await take("a")];
+  await sync("box");
+  await cut();
+  told.push(await take("b"));
+  const has = await looks("box"), out = { told: said(told), box: said(has.taken), rings: has.rung };
+  way.busy = false;
+  for (const a of way.unanswered) a.destroy();
+  for (const node of all) await link(node, true);
+  const { taken, rung } = await settled(...all);
+  show({ ...out, settled: taken.length, rung, same: same(told, taken) });
 } else if (what === "stranger") {
   const { first: [box] } = await status("a");
   const told = [await take("a")];

@@ -583,10 +583,15 @@ impl Node {
     /// well, with what it was given there, so that whoever asks here next knows of it; and it is
     /// kept, as it came, for the origin to decide.
     fn handed(&self, incoming: &Incoming, whole: &str, within: Within) -> Response {
+        let (mut passes, mut there) = (None, false);
         if self.online() && !self.db.lock().ahead(false) {
-            if let Ok(answer) = self.ask(&incoming.method, whole, &incoming.headers, &incoming.body, within) {
-                self.dirty.store(true, Ordering::SeqCst);
-                return answer.into();
+            passes = Some(self.passes());
+            match self.ask(&incoming.method, whole, &incoming.headers, &incoming.body, within) {
+                Ok(answer) => {
+                    self.dirty.store(true, Ordering::SeqCst);
+                    return answer.into();
+                }
+                Err(lost) => there = lost.sent,
             }
         }
         let said = |name: &str| incoming.header(name).unwrap_or("").to_string();
@@ -645,6 +650,10 @@ impl Node {
             let said = self.in_turn(|| self.here_now(&incoming.method, &scope, &rest, &incoming.query, &session, incoming.forms(), &body, true, given.as_ref(), None, Some((&id, None)), None, Some(&asker), false, &mut None));
             self.failed(after.as_deref(), &said);
         }
+        if there {
+            self.unsure.lock().unwrap().insert(id.clone());
+        }
+        drop(passes);
         {
             let db = self.db.lock();
             // Not done here (it is not embedded here, or somebody else had done it already).

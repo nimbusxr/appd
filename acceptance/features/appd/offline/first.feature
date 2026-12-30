@@ -140,6 +140,23 @@ Feature: A node asks another node before it asks the origin
       | all   | true |
       | same  | true |
 
+  Scenario: The origin is still at a change when the machine takes its copy, and the change is at the machine once
+    The origin takes longer than anybody waits, so the machine decides by itself. The copy that it
+    takes next has the change in it already, and the origin has not said so yet.
+    Given a PUT request to /_admin/apps/first-busy/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.turns.artifact | turns@1.0.0 |
+    And the request is executed
+    When the building command is run with 'busy first-busy'
+    Then the building command's output has the following properties:
+      | told    | 1 a, 2 b |
+      | box     | 1 a, 2 b |
+      | rings   | 2        |
+      | settled | 2        |
+      | rung    | 2        |
+      | same    | true     |
+
   Scenario: While the machine changes hands, a change waits for it, and nobody has to wait to look
     A building may have several machines that are one, and another goes on when one dies. For as
     long as that takes it answers that it changes hands. If a handheld decided for itself

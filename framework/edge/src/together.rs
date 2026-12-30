@@ -25,7 +25,12 @@ impl Node {
             TogetherRead { list: Some(list), .. } => list,
             TogetherRead { refused, .. } => return refused.map_or_else(|| Response::error(400, "BAD_LIST", "this is no list of changes"), Response::from),
         };
-        self.all_at_once(incoming, &list).unwrap_or_else(|unheard| self.one_by_one(incoming, &list, unheard))
+        let passes = self.passes();
+        self.all_at_once(incoming, &list).unwrap_or_else(|unheard| {
+            // (Those the origin may have done count as passed on until each was done here.)
+            let _passes = unheard.then_some(passes);
+            self.one_by_one(incoming, &list, unheard)
+        })
     }
 
     /// Have the origin do them. An error: it cannot be asked, or it is not for it to say first; or, and then this is true, it was asked and did not

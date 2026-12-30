@@ -33,6 +33,9 @@ Servers and devices get a new appd at different times (ADR 147). An origin that 
 - **It takes them before it hands on the answer**, by the code that takes what it catches up with (`takes` in `framework/edge/src/node.rs`), and under the same guards. It still catches up afterwards, and nothing rests on their having come.
 - **They are only some.** No other record is touched, and one that something was done to here that still waits stays as it is.
 - **Two copies may cross**: these, and those the node was just fetching. Each says how often its record had been written by then, and the older one never takes the place of the newer (`newer` in `framework/core/src/nodes.rs`). Where that cannot be told, the node keeps what came last and asks again.
+- **What the origin may have done is done here only on a copy without it.** The origin is asked for a change, does it, and its answer does not come: then the node does it too, and the two are found to be one as soon as the origin says what became of it. Until then a copy from the origin may have it in it, and with the node's own on top
+  it would be there twice, on every screen in the building, for as long as the way out is gone. So a node that catches up takes its copies once every change it is asking the origin for at that moment is answered or done here, which is never longer than it waits for an answer (`passes`). And of the records that such a change wrote it takes none until the origin has said what became
+  of the change (`unsure`). It does not do so with copies that come along with somebody else's answer: where one answer is lost and the next one, about the same record, is not, a change is there twice until the node has asked again, about a second later.
 - **What the origin refuses** it says of whoever made the change. The node lets go of it only where nobody else is signed in.
 - If another version of the application runs at the origin by now, it takes none, and catches up.
 
@@ -63,4 +66,4 @@ On one machine, with `appd serve` and `appd-edge`, both versions side by side an
 take a quarter of a second at 1 Mbit/s, which is why it is not more.
 
 **How we know.** `features/appd/offline/right-after.feature`, on an origin that is too busy whenever a node wants to catch up: the way out goes right after a change, after one with a screen behind it, after a list, for a building, and for somebody who walks out of the building's reach. Without the copies all five fail. `framework/host/copies.test.mjs` runs the host in processes that end at any moment and checks
-that no copy is older than the answer it came with. What a node does with copies that cross, that come late or that are for somebody else is tested in `framework/edge/src/node.rs` and `store.rs`.
+that no copy is older than the answer it came with. `first.feature` has an origin that is still at a change when the machine in a building takes its copy. What a node does with copies that cross, that come late or that are for somebody else is tested in `framework/edge/src/node.rs` and `store.rs`.
