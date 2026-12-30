@@ -28,7 +28,7 @@ runs:
     - uses: ./.github/actions/docker-hub-mirror
     - name: the images (in the background)
       shell: bash
-      run: (docker compose -f acceptance/compose.yaml pull --quiet; docker compose -f acceptance/kafka/compose.yaml pull --quiet --ignore-buildable) > /dev/null 2>&1 &
+      run: (docker compose -f acceptance/compose.yaml pull --quiet; docker compose -f acceptance/kafka/compose.yaml pull --quiet) > /dev/null 2>&1 &
     # On a Mac and on Windows a container reaches what listens on 127.0.0.1 at host.docker.internal. On Linux that is an address of its own.
     - name: what containers ask of this machine is led to 127.0.0.1
       shell: bash

@@ -64,8 +64,9 @@ services:
     depends_on: { broker-1: { condition: service_healthy }, broker-2: { condition: service_healthy } }
   connect:
     profiles: [events]
-    build: ../../examples/kafka/connector
-    image: appd-kafka-connect
+    image: apache/kafka:4.4.0
+    # (`docker build --output .data/connector examples/kafka/connector` makes them. Without it this does not start.)
+    volumes: [{ type: bind, source: ../../.data/connector, target: /plugins/appd-events, read_only: true, bind: { create_host_path: false } }]
     mem_limit: 500m
     init: true
     # The bucket it reads is the cloud's (../cloud/compose.yaml), which is on this machine.

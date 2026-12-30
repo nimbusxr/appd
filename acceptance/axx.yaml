@@ -112,7 +112,7 @@ services:
 
   kafka:
     # Two brokers, and what they are reached through where a scenario slows them down or cuts them off (kafka/compose.yaml).
-    command: docker compose -f kafka/compose.yaml up --build
+    command: docker compose -f kafka/compose.yaml up
     active:
       tags: ["@kafka"]
     ready:

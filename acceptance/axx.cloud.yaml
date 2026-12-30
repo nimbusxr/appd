@@ -32,6 +32,8 @@ services:
     cleanup: docker compose -f acceptance/cloud/compose.yaml --profile "*" down -v -t 1
   kafka:
     # What happened in an application is read in the cloud's bucket: here there is one, and Kafka Connect to read it.
+    command: docker build --quiet --output ../.data/connector ../examples/kafka/connector && docker compose -f kafka/compose.yaml up
+    shell: true
     env:
       COMPOSE_PROFILES: events
     ready:

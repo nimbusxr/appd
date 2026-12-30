@@ -84,10 +84,10 @@ People may be using version 1.0.0 there, so this one gets a number of its own:
 +  loans: 1.1.0
 ```
 
-Kafka Connect is the part of Kafka that brings data in from elsewhere. It needs two things that read our bucket and make messages of what they find: the sample connector, and Debezium's outbox router. One image has both:
+Kafka Connect is the part of Kafka that brings data in from elsewhere. It needs two things that read our bucket and make messages of what they find: the sample connector, and Debezium's outbox router. This compiles the first, and puts both into the folder `servers/connector`:
 
 ```sh
-docker build -t library-connect https://github.com/nimbusxr/appd.git#main:examples/kafka/connector
+docker build --output servers/connector https://github.com/nimbusxr/appd.git#main:examples/kafka/connector
 ```
 
 This is a Kafka for trying it out, with one broker and nothing on a disk. If you have one, use yours:
@@ -113,7 +113,8 @@ services:
       retries: 30
 
   connect:
-    image: library-connect
+    image: apache/kafka:4.4.0
+    volumes: ["./connector:/plugins/appd-events:ro"]
     command: [/opt/kafka/bin/connect-distributed.sh, /connect.properties]
     configs: [{ source: connect, target: /connect.properties }]
     environment:
