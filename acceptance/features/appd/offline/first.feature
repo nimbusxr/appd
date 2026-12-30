@@ -157,6 +157,23 @@ Feature: A node asks another node before it asks the origin
       | rung    | 2        |
       | same    | true     |
 
+  Scenario: Another handheld brings the origin's copy of a change that the machine made as well, and it is at the machine once
+    The origin did it and nobody heard of that, so the machine did it too. The other handheld asked
+    the origin itself meanwhile. Once the way out is gone, the machine hears from it.
+    Given a PUT request to /_admin/apps/first-brought/composition
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | scopes.main.components.turns.artifact | turns@1.0.0 |
+    And the request is executed
+    When the building command is run with 'brought first-brought'
+    Then the building command's output has the following properties:
+      | told    | 1 a, 2 b |
+      | box     | 1 a, 2 b |
+      | rings   | 2        |
+      | settled | 2        |
+      | rung    | 2        |
+      | same    | true     |
+
   Scenario: While the machine changes hands, a change waits for it, and nobody has to wait to look
     A building may have several machines that are one, and another goes on when one dies. For as
     long as that takes it answers that it changes hands. If a handheld decided for itself

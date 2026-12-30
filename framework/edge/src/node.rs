@@ -258,7 +258,7 @@ pub struct Node {
     /// Another node did something for whoever uses this one, which the copies here may lack (`one`).
     pub(crate) lacking: AtomicBool,
     /// Changes made here, by name, that the origin may have made as well: it was asked for them and did not answer, or says that it is
-    /// still at them. (On no disk: what waits is sent before copies are asked for, and then it is known.)
+    /// still at them. (On no disk: of what waits when a node starts nobody knows, until it is sent.)
     pub(crate) unsure: Mutex<BTreeSet<String>>,
     /// The changes that the origin is being asked for, each by a number of its own, and the last number there was; and word that one of them is
     /// answered, or done here (`passes`).
@@ -464,9 +464,10 @@ impl Node {
         if let Some(kept) = kept.as_ref().filter(|_| removed) {
             kept.nothing();
         }
+        let unsure = Mutex::new(db.waiting().into_iter().map(|q| q.id).collect());
         let node = Arc::new(Node {
             name: name.to_string(), config, db: Arc::new(Held::new(db)), key, kept, exec: RwLock::new(None), forced_down: AtomicBool::new(false), reachable: AtomicBool::new(reachable), instead: Mutex::new(None),
-            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), unsure: Default::default(), passed_on: Default::default(), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), taken: Mutex::default(), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), spoke: Mutex::new(None), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
+            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), unsure, passed_on: Default::default(), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), taken: Mutex::default(), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), spoke: Mutex::new(None), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
         });
         if !removed {
             node.load();
@@ -2174,7 +2175,7 @@ impl Node {
             // merged into this node's, and what this node wrote stays its own.
             for e in &merged {
                 let (Some(name), Ok(theirs)) = (e["name"].as_str(), serde_json::from_value::<Doc>(e["doc"].clone())) else { continue };
-                let (joined, schema) = (merge::join_from(&db.doc(name).unwrap_or_default(), &theirs, &self.key.public()), newest(&db, e));
+                let (joined, schema) = (self.joined(&db.doc(name).unwrap_or_default(), &theirs, e), newest(&db, e));
                 db.put_doc(name, schema, &joined);
                 if all.is_none() {
                     db.show(name, schema, &joined);
@@ -2231,7 +2232,7 @@ impl Node {
 
     /// The records that something was written in here which the origin may have made as well (`unsure`), and so what follows it. One that was
     /// sent often enough is waited for no longer.
-    fn written_there_too(&self, db: &Db) -> BTreeSet<String> {
+    pub(crate) fn written_there_too(&self, db: &Db) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
         if self.unsure.lock().unwrap().is_empty() {
             return names;
@@ -2260,6 +2261,10 @@ impl Node {
         let number = all.0;
         all.1.insert(number);
         Passes { node: self, number }
+    }
+    /// Whether the origin is being asked for a change right now.
+    fn asks_for_one(&self) -> bool {
+        !self.passed_on.0.lock().unwrap_or_else(|e| e.into_inner()).1.is_empty()
     }
     /// Wait until it is known of every change that the origin is being asked for now whether it was done there or here. A copy that came
     /// meanwhile may have it in it: were it taken before, and the change then done here, it would be there twice. What is asked for
@@ -2336,15 +2341,26 @@ impl Node {
             && exec.snapshot().episodes.values().any(|ep| ep.scope == scope && ep.entities.get(kind).is_some_and(|k| k.merge.is_some()))
     }
 
+    /// This node's copy of a record settled by merge, with another's. Where that one did a change which the origin may have done as well
+    /// (`unsure`), it is the one to say what of the origin's is in there: this node may have that change from the origin already.
+    fn joined(&self, mine: &Doc, theirs: &Doc, copy: &Value) -> Doc {
+        let me = self.key.public();
+        if copy["unsure"] == json!(true) { merge::join_from(&merge::without(mine, merge::ORIGIN), theirs, &me) } else { merge::join_from(mine, theirs, &me) }
+    }
+
     /// This node's copies of the records it shares with another node.
     pub(crate) fn docs_for(&self, with: Option<&Enrolled>) -> Vec<Value> {
         let exec = self.exec.read().unwrap().clone();
         let (Some(with), Some(exec), None) = (with, exec, self.shut()) else { return Vec::new() };
         let db = self.db.lock();
+        let made_there = self.written_there_too(&db);
         db.docs().into_iter().filter(|(name, _, _)| self.shared(&exec, name, with)).map(|one| {
-            let unsent = db.unsent(&one.0);
+            let (unsent, unsure) = (db.unsent(&one.0), made_there.contains(&one.0));
             let mut one = handed(one);
             one["unsent"] = json!(unsent);
+            if unsure {
+                one["unsure"] = json!(true);
+            }
             one
         }).collect()
     }
@@ -2369,7 +2385,10 @@ impl Node {
             }
             let db = self.db.lock();
             let mine = db.doc(name).unwrap_or_default();
-            let joined = merge::join_from(&mine, &theirs, &self.key.public());
+            // What the origin counted may have a change in it that was done here as well, or is about to be. It had this from the origin, and
+            // does not know. The origin itself says it once it is known what became of that change.
+            let theirs = if self.asks_for_one() || self.written_there_too(&db).contains(name) { merge::without(&theirs, merge::ORIGIN) } else { theirs };
+            let joined = self.joined(&mine, &theirs, d);
             db.has_now(name, &unsent(d), false);
             taken += 1;
             if joined != mine {
@@ -4218,6 +4237,64 @@ mod tests {
         assert!(said.text().contains("\"entities\"") && said.text().contains(card));
         // (And what is not for whoever asked may be for this one.)
         assert_eq!([LOAN, card, "app/main/loans/jane"].map(|name| reader(&node, name)), [json!("ada"), Value::Null, json!("grace")]);
+    }
+
+    /// A machine did a change that the origin was asked for and did not answer. Another node has the origin's copy, with that change in it, and
+    /// hands it over: it is there once, and what the other did itself is taken. And the other, which has both, goes by the machine.
+    #[test]
+    fn what_the_origin_may_have_counted_as_well_is_there_once_whoever_brings_its_copy() {
+        const BELL: &str = "app/main/bell/one";
+        let rung = BTreeMap::from([("rung".to_string(), "counter".to_string())]);
+        let counts = |by: &[(&str, u64)]| by.iter().fold((Doc::default(), 0), |(doc, all), (by, n)| (merge::absorb(&doc, &rung, &BTreeMap::from([("rung".to_string(), json!(all + n))]), by, 1), all + n)).0;
+        let dir = std::env::temp_dir().join(format!("appd-once-{}", sign::uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let signs = sign::Key::from_seed([2; 32]);
+        let is = |node: &Node| Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None };
+        let open = |name: &str| {
+            let config = Config { scopes: Some(vec!["main".into()]), ..node("http://127.0.0.1:9", None).config.clone() };
+            let node = Node::open(name, config, dir.to_str()).unwrap();
+            let bells = json!({ "key": "main/bells#1", "entry": "main/bells", "scope": "main", "name": "bells", "family": "main/bells", "arm": "main/bells", "seq": 1, "state": "active",
+                "artifact": { "name": "bells", "version": "1.0.0", "digest": "bells" }, "config": null, "view": {}, "provides": {}, "entities": { "bell": { "schema": 1, "reads": [1], "copy": true, "begin": true, "merge": { "rung": "counter" } } } });
+            let snapshot = serde_json::from_value(json!({ "episodes": { "main/bells#1": bells }, "routes": {}, "tables": {}, "splits": {} })).unwrap();
+            *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", node.config.scopes.clone(), Default::default(), &node.key.public(), 1, snapshot, node.db.clone(), None, false).unwrap()));
+            let word = appd_core::present::enrolment("app", &is(&node), now_ms(), 60_000);
+            node.db.lock().set_meta("origin-key", &signs.public());
+            node.db.lock().set_meta("enrolment", &json!({ "payload": word.payload, "key": signs.public(), "signature": signs.sign(&word.message) }).to_string());
+            node
+        };
+        let reads = |node: &Node| node.db.lock().state_get(BELL, "rung").unwrap().unwrap_or(json!(0));
+        let holds = |node: &Node, by: &[(&str, u64)]| {
+            let (db, doc) = (node.db.lock(), counts(by));
+            db.put_doc(BELL, Some(1), &doc);
+            db.show(BELL, Some(1), &doc);
+        };
+        let (box_, b) = (open("box"), open("b"));
+        let (at_box, at_b) = (box_.key.public(), b.key.public());
+        // Of the origin's three one is the machine's, which nobody knows yet. The other rang once by itself.
+        holds(&b, &[("origin", 3), (&at_b, 1)]);
+        // The machine has not done it yet: it is still being asked for.
+        let passes = box_.passes();
+        assert_eq!(box_.take_docs(Some(&is(&b)), &b.docs_for(Some(&is(&box_)))).0, 1);
+        assert_eq!(reads(&box_), json!(1));
+        // It does it itself, and was told of two of the origin's before.
+        holds(&box_, &[("origin", 2), (&at_box, 1), (&at_b, 1)]);
+        done(&box_, "rings", None);
+        box_.db.lock().write("UPDATE outbox SET mode = 'run', counted = ? WHERE id = 'rings'", rusqlite::params![json!({ BELL: { "rung": 1.0 } }).to_string()]).unwrap();
+        box_.unsure.lock().unwrap().insert("rings".into());
+        drop(passes);
+        // And started again it still does not know.
+        for box_ in [box_.clone(), open("box")] {
+            assert_eq!(box_.take_docs(Some(&is(&b)), &b.docs_for(Some(&is(&box_)))).0, 1);
+            assert_eq!(reads(&box_), json!(4));
+        }
+        b.take_docs(Some(&is(&box_)), &box_.docs_for(Some(&is(&b))));
+        assert_eq!(reads(&b), json!(4));
+        // Once it is known what became of it, the origin's copy is taken from whoever has it.
+        box_.unsure.lock().unwrap().clear();
+        holds(&b, &[("origin", 5), (&at_b, 1)]);
+        box_.take_docs(Some(&is(&b)), &b.docs_for(Some(&is(&box_))));
+        assert_eq!(reads(&box_), json!(7));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Two nodes did the same request. Who decides says whose count stands, and may say otherwise once

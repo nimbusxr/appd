@@ -567,10 +567,11 @@ impl Node {
         }
         let copies = nodes::copies(&exec.published, &self.config.app, &Holder { scopes: Some(asker.node.scopes.clone()), held }, &[], &names.into_iter().collect::<Vec<_>>());
         let db = self.db.lock();
+        let made_there = self.written_there_too(&db);
         let entities: Vec<Value> = copies.allowed.into_iter().filter_map(|copy| {
             let schema = db.holds(&copy.name)?;
             if copy.merge.is_some() {
-                return Some(json!({ "name": copy.name, "schema": schema, "doc": db.doc(&copy.name)?, "unsent": db.unsent(&copy.name) }));
+                return Some(json!({ "name": copy.name, "schema": schema, "doc": db.doc(&copy.name)?, "unsent": db.unsent(&copy.name), "unsure": made_there.contains(&copy.name) }));
             }
             let state: Vec<Value> = db.state_list(&copy.name, "").ok()?.into_iter().map(|(key, value)| json!({ "key": key, "value": value })).collect();
             Some(json!({ "name": copy.name, "schema": schema, "state": state, "unsent": db.unsent(&copy.name), "owed": db.owed(&copy.name).filter(|owed| owed.brought.is_none()).and_then(|owed| owed.at) }))
