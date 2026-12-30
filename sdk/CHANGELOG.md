@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.2026122903](https://github.com/nimbusxr/appd/compare/sdk-v0.1.2026122902...sdk-v0.1.2026122903) (2026-12-29)
+
+
+### Features
+
+* A device has what a change wrote with the answer ([#7](https://github.com/nimbusxr/appd/issues/7)) ([8f22b0b](https://github.com/nimbusxr/appd/commit/8f22b0b36cf26a4b590c252f90a927b8a0541fdd))
+
+
+### Bug Fixes
+
+* **edge:** A device lets go of an unused connection before the origin does ([#9](https://github.com/nimbusxr/appd/issues/9)) ([bb5cb2e](https://github.com/nimbusxr/appd/commit/bb5cb2ea2555bee1d2173ba02ca20327bfaabd9e))
+* **react-native:** A page has as much room around it as on the other phones ([#13](https://github.com/nimbusxr/appd/issues/13)) ([a52cc1d](https://github.com/nimbusxr/appd/commit/a52cc1d819a4fbf222edabad85414a9f2d1f865e))
+
 ## [0.1.2026122902](https://github.com/nimbusxr/appd/compare/sdk-v0.1.2026122901...sdk-v0.1.2026122902) (2026-12-29)
 
 
