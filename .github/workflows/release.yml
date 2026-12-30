@@ -414,7 +414,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
-            || gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "$TAG" --notes "appd is in beta. Nothing says yet that what you write for one version works with the next." --repo "$GITHUB_REPOSITORY"
+            || gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "$TAG" --notes "appd is in beta, and moves fast. Build your first app: https://appd.nimbusxr.us/tutorials/first-app/" --repo "$GITHUB_REPOSITORY"
           gh release upload "$TAG" out/*.tar.gz out/*.spdx.json out/checksums.txt out/install.sh --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "$TAG" --draft=false --prerelease --repo "$GITHUB_REPOSITORY"
       - id: files
