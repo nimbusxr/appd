@@ -44,9 +44,9 @@ It is kept with :rust[`state::put`]:go[`Put`]:kotlin[`state`].      a few words 
 ````
 
 Everything else is for everybody: `component.json`, `library.yaml`, what is typed and what is printed. A heading is always the same, so "On this page", the search and a link to it hold for each. Keep a line of code to
-71 characters, a tab counted as two: that is what fits beside the menu. `check:languages` (in `npm test`) fails where one of the three is missing or a heading is of one language. The pages that are in Rust only so far are in
-`RUST_ONLY` in `src/lib/languages.mjs`: they show their Rust to everybody, and tell whoever picked another. To write one in all three, take it off that list, let `npm run check:languages` say what is missing, and follow it
-with `check:commands`, which has a folder of its own for each language. A guide can come off only after the page it goes on from.
+70 characters, a tab counted as two: that is what fits beside the menu. `check:languages` (in `npm test`) fails where one of the three is missing or a heading is of one language, and `check:commands` follows a page in each, in a folder of its own for each language.
+A page that has to be there before all three are written goes on the list `RUST_ONLY` in `src/lib/languages.mjs`, which is empty now: it shows its Rust to everybody, and tells whoever picked another. What goes on from it has to stay there as
+long as it does.
 
 **How it looks** follows from the logo (`src/components/Mark.astro`, `public/favicon.svg`): its dark, its gray and its blue, flat blocks, and one thin gap between them. The colors are in
 `src/styles/custom.css`, light and dark, and what is drawn is put together from the blocks in `src/lib/blocks.ts`. Blue is what comes, goes or changes, or can be pressed. The

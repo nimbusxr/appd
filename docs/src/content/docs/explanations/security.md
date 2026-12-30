@@ -47,7 +47,9 @@ The numbers are requirements of [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/t
 - **A device speaks HTTPS and checks the certificate first.** Plain HTTP goes to its own machine only, unless it was started for development. (12.2.1, 12.3.2)
 - **What a device asks another one in the building is sealed for that one**, and both prove who they are. (12.3.3, 12.3.5)
 - **Somebody can agree to one request on their own device, for another one to do.** They are asked in a sentence, which is signed with the request, and the other device shows it. A request that differs, a second use and one that is too old are refused, all of it without a connection. (4.1.5)
-- **No key of a system outside reaches a device.** A component whose configuration names a secret is copied to none, and of the systems that a component asks a device is told the names, not the addresses. (13.3.2)
+- **No key of a system outside reaches a device.** It is told the address of what it may ask itself, the name of everything else, and never a key. A composition that would have it otherwise is refused. (13.3.2)
+- **A component that names a key is copied only to a machine that you enrolled to ask the same systems by itself**, such as a server in a building. That one has a key you set there, and is not told of the origin's. (13.3.2)
+- **What a system outside answered is believed only of a machine that you enrolled to ask it.** If any other device says that something was paid or printed, a person gets it to look at. (8.3.1)
 - **Whoever signs out on a device of their own leaves nothing of theirs there.** What they did without a connection is sent first. (14.3.1)
 
 ### Assistants
@@ -71,7 +73,7 @@ These are programs that somebody lets in to act for them, over MCP.
 - **Who may use what.** Put a condition (`when`) on each component that is not for everybody. appd checks what you say, and does not notice what you forgot.
 - **What you take away at once.** A release ends nothing that is under way: what you change in a configuration, or take out, goes on for up to 60 seconds in changes that had begun. If you cannot wait, have a condition say no: within three seconds nothing begins any more, and nothing is taken up again.
 - **Nothing changes on a `GET` or a `QUERY`.** appd does not check that yours keep to it.
-- **Secrets are named, not written down.** Set them with `appd secret` and name them in the configuration. appd refuses a [key of another service](/guides/providers/) that is written out, and what looks like one in the settings of a component that devices are given. It cannot see one in your code or in the files of a web app.
+- **Secrets are named, not written down.** Set them with `appd secret` and name them in the configuration. appd refuses a [key of another service](/guides/providers/) that is written out there, and what looks like one in the settings of a component that devices are given. It cannot see one in your code or in the files of a web app.
 - **What a device may hold.** Whoever has the device can read the components on it and its copies of records, which appd does not encrypt. A phone keeps them encrypted until somebody unlocks it for the first time after it was switched on, and not after that. So allow a copy (`embed`, `copy`) only of what may be lost with the device. One that you enrolled keeps its copies when somebody signs out, because whoever comes next may have no connection.
 - **A web app's scripts.** They run at your application's address, and can do what the person at the page can. Read a release of one as closely as any other code.
 - **Who pressed the button, in another application.** If you let a component of another application steer yours, appd knows which component asks, and not which person used it. That is for the other application to check.
@@ -83,6 +85,7 @@ These are programs that somebody lets in to act for them, over MCP.
 - **The network between machines.** What they say to each other is not encrypted. Give them a network of their own. The same is true for the servers in a building, and their disks should be encrypted.
 - **Too many requests.** How much each may take is limited. How many come is not, nor how many connections stay open: that is for what stands in front.
 - **A name for each application.** All applications of one instance share an address, and a script of one web app can read what the browser keeps for another. Give each a name of its own.
+- **The keys in a building.** What a [server there](/guides/servers/#a-server-in-a-building) asks a service with is in a file on it, which whoever has the machine can read. Give each building a key of its own, so that you can cancel one alone.
 - **Your keys.** The one that `appd dev` and `appd serve` make is in the folder `.appd`, which Git leaves alone. Use another one for each installation, because neither a signature nor a token says which it was meant for. Whoever has an operator's key can do everything, from any machine.
 - **Whom you trust.** What a trusted team signs is run. The limits are there for mistakes: a component that is slow on purpose can still hold up its process for most of a minute.
 - **The log.** It goes to the output of the process. Collect it somewhere else.
@@ -91,7 +94,7 @@ These are programs that somebody lets in to act for them, over MCP.
 
 - **Whether a device is what it says.** appd knows a device by its key. Whether somebody changed the app on it, it cannot tell. That is why the origin decides everything again.
 - **Everything else on the machine.** Where a device is a program with a port of its own, as in a building, any other program on that machine can talk to it, and cut it off. Inside an app, only the app can.
-- **A building's server that somebody has taken over.** It can tell the people there anything. To the origin it is a device like any other, so the damage ends with what its scopes were given.
+- **A building's server that somebody has taken over.** It can tell the people there anything. To the origin it is a device like any other, so the damage ends with what its scopes were given, and with what you let it ask: the keys in its file, and what it says the printer or the provider there answered.
 - **Devices that exchange records with each other directly.** That goes over plain HTTP. What they do is signed, but shared counts can be read on the way.
 - **What stays in memory.** An answer may stay in the memory of the process until nobody has asked for it for five minutes. It is given only to those who would have been given the same. An app on a phone keeps answers in its memory for one person, and they go as soon as that person signs out or somebody else uses it. Other devices keep none. How fast it comes can still tell somebody that another person looked at the same thing.
 - **What a browser writes down by itself.** After somebody has signed out, the titles and addresses of the pages they were on are still in its history, and on its disk there is some of what they had there for working without a connection, until the browser tidies up. On a computer that people share each needs an account of their own.

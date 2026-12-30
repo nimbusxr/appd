@@ -65,7 +65,8 @@ const here = (text) => text.replaceAll('https://github.com/nimbusxr/appd/release
 	.replaceAll('git clone https://github.com/nimbusxr/appd ../appd', `[ -d ../appd ] || git clone ${root} ../appd`)
 	.replaceAll('https://github.com/nimbusxr/appd.git#main:', `${root}/`)
 	.replaceAll('git = "https://github.com/nimbusxr/appd", package = "appd-pieces"', `path = "${root}/starters/pieces", package = "appd-pieces"`).replaceAll('git = "https://github.com/nimbusxr/appd"', `path = "${root}/sdk/rust"`)
-	.replaceAll('go get github.com/nimbusxr/appd/sdk/go', `go mod edit -require=github.com/nimbusxr/appd/sdk/go@v0.0.0 -replace=github.com/nimbusxr/appd/sdk/go=${root}/sdk/go`)
+	// (The number only has to be higher than the one that the pieces ask for: what is taken is what lies here.)
+	.replaceAll(/go get (github\.com\/nimbusxr\/appd\/(sdk\/go|starters\/pieces\/go))$/gm, `go mod edit -require=$1@v0.9.0 -replace=$1=${root}/$2`)
 	.replaceAll('127.0.0.1:8787', url.host).replaceAll('127.0.0.1:8786', `${url.hostname}:${url.port - 1}`)
 	.replaceAll('127.0.0.1:8790', device.host).replaceAll('--port 8790', `--port ${device.port}`).replaceAll('tcp:8787', `tcp:${url.port}`).replaceAll(/(?<=simctl \w+ )booted\b/g, simulator ?? 'booted');
 
@@ -130,6 +131,13 @@ function change(file, text) {
 		if (parts.length !== 2) throw new Error(`these lines are in ${path.relative(folder, file)} ${parts.length - 1} times, and not once:\n${side('+')}`);
 		fs.writeFileSync(file, parts.join(`\n${side('-')}\n`).slice(1));
 	}
+}
+
+/** What is appd's own in Kotlin comes from this checkout too. The reader has no such file, and Gradle asks for none. */
+function beside(file) {
+	const uses = fs.readFileSync(file, 'utf8'), ours = { component: 'sdk/kotlin', pieces: 'starters/pieces/kotlin' };
+	const said = Object.entries(ours).filter(([name]) => uses.includes(`"us.nimbusxr.appd:${name}:`)).map(([name, at]) => `includeBuild("${root}/${at}") { name = "${name}" }\n`);
+	if (said.length) fs.writeFileSync(path.join(path.dirname(file), 'settings.gradle.kts'), said.join(''));
 }
 
 const began = performance.now();
@@ -203,13 +211,11 @@ async function follow(page) {
 				note(`${at}  ${text.split('\n')[0]}`);
 			} else if (lang === 'console' && marked('stays')) {
 				await (marked('last') ? more.at(-1) : first).prints(text, 1);
-			} else if (title && lang === 'diff') {
-				change(file, `${text}\n`);
 			} else if (title) {
 				fs.mkdirSync(path.dirname(file), { recursive: true });
-				fs.writeFileSync(file, `${text}\n`);
-				// (The SDK for Kotlin comes from this checkout too. The reader has no such file, and Gradle asks for none.)
-				if (path.basename(file) === 'build.gradle.kts' && text.includes('us.nimbusxr.appd:component')) fs.writeFileSync(path.join(path.dirname(file), 'settings.gradle.kts'), `includeBuild("${root}/sdk/kotlin")\n`);
+				if (lang === 'diff') change(file, `${text}\n`);
+				else fs.writeFileSync(file, `${text}\n`);
+				if (path.basename(file) === 'build.gradle.kts') beside(file);
 			}
 		} catch (error) {
 			throw new Error(`${at}: ${error.message}`);

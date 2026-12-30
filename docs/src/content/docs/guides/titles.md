@@ -9,11 +9,12 @@ This guide goes on with the library from [Your first screens](/tutorials/screens
 
 ## Say what a screen is about
 
-Every page has a title already: that of its screen, and the name of the application. The component whose screen it is can say more. In `books`, we go from `show_titled` to `show_headed`:
+Every page has a title already: that of its screen, and the name of the application. The component whose screen it is can say more. In `books`, :rust[we go from `show_titled` to `show_headed`]:go[we go from `ShowTitled` to `ShowHeaded`]:kotlin[we give `show` a `head`]:
 
 ```diff lang="rust" title="library/books/src/lib.rs"
 -                Some((_, title, author, _)) => show_titled(*title, [
-+                Some((_, title, author, _)) => show_headed(*title, about(title, author), [
++                Some((_, title, author, _)) => show_headed(*title,
++                    about(title, author), [
 ```
 
 ```diff lang="rust" title="library/books/src/lib.rs"
@@ -26,6 +27,36 @@ Every page has a title already: that of its screen, and the name of the applicat
 +}
 +
  fn handle(r: &Request) -> Result {
+```
+
+```diff lang="go" title="library/books/main.go"
++// What a link to a book shows.
++func about(b book) Head {
++	return Head{
++		Title:       b.Title + ", by " + b.Author,
++		Description: "Borrow " + b.Title + " from our library.",
++		Meta:        []Meta{{Property: "og:type", Content: "book"}},
++	}
++}
++
+ func handle(r *appd.Request) (any, error) {
+ …
+-				return ShowTitled(b.Title,
++				return ShowHeaded(b.Title, about(b),
+```
+
+```diff lang="kotlin" title="library/books/src/wasmWasiMain/kotlin/Books.kt"
++/** What a link to a book shows. */
++fun about(book: Book) = head(
++    title = "${book.title}, by ${book.author}",
++    description = "Borrow ${book.title} from our library.",
++    properties = mapOf("og:type" to "book"),
++)
++
+ @WasmExport("appd_handle")
+ …
+                 title = book.title,
++                head = about(book),
 ```
 
 ```console stays
@@ -47,11 +78,9 @@ curl -s -H "accept: text/html" http://127.0.0.1:8787/library/main/desk/book/emma
 …
 ```
 
-- **A picture** is `.image(…)`: a whole address, or one within the scope that begins with "/". Whoever shows a preview asks for it from elsewhere, so appd makes a whole address of it.
-- **Anything else** goes in with `.name(…)` and `.property(…)`. appd does not know what it means and hands it on. Two things it leaves out: `http-equiv` and `referrer`, which tell a browser what to do.
+- **A picture** is :rust[`.image(…)`]:go[`Image`]:kotlin[`image`]: a whole address, or one within the scope that begins with "/". Whoever shows a preview asks for it from elsewhere, so appd makes a whole address of it.
+- **Anything else** goes in with :rust[`.name(…)` and `.property(…)`]:go[`Meta`, by its `Name` or its `Property`]:kotlin[`names` and `properties`]. appd does not know what it means and hands it on. Two things it leaves out: `http-equiv` and `referrer`, which tell a browser what to do.
 - **What you say is text.** A title with `<script>` in it is a title with strange letters, and not a script.
-
-In Go this is `ShowHeaded`, and in Kotlin `show(…, head = head(…))`.
 
 What a messenger makes of all that is up to the messenger, and you only see it in the messenger itself.
 

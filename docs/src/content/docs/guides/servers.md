@@ -311,6 +311,63 @@ docker compose up --wait
 - **appd closes a connection that nobody has used for 15 seconds.** A balancer that keeps its own for longer may send a request on one just as it is closed. What only looks is sent again; whoever changes something sees the connection close, with no answer. Apps built with the SDKs ask again by themselves, and it is done once. If other programs change things at your application, let the balancer give up a connection sooner than that. The one above keeps a few until appd closes them; with `pool-max-conn 0` after `default-server` it keeps none, and makes a new one for each request.
 - **On Kubernetes** it is the same image with the same settings. `/ready` is the readiness probe, `/state` a volume that user 10001 may write to, and `terminationGracePeriodSeconds` is 30. `APPD_ADDRESS` is not needed there.
 
+## A server in a building
+
+A branch of the library can have a server of its own. It goes on for whoever is there while the origin is out of reach, and it reaches what is only in that building, such as the printer at the desk. You release nothing to it: it fetches your components from the origin.
+
+It runs the same image, with a bucket of its own beside it, and these settings:
+
+```yaml
+environment:
+  APPD_SERVES: edge
+  APPD_ORIGIN: https://library.example.org
+  APPD_APP: library
+  APPD_SCOPES: main           # what of the library it is for
+```
+
+[This Compose file](https://github.com/nimbusxr/appd/blob/main/framework/server/edge/compose.yaml) is such a server as a whole, and [this one](https://github.com/nimbusxr/appd/blob/main/framework/server/edge/compose.three.yaml) makes it three.
+
+### Its own printer, and its own key
+
+Every building has another printer. So the composition only [names it](/guides/providers/#a-printer-in-your-building), and its address is in a file on the server there. That is also the place for a key which this server is to ask a service with:
+
+```json title="library/servers/outside/outside.json"
+{
+  "printer": { "url": "http://192.168.1.20:8080" },
+  "payments": {
+    "url": "https://api.payments.example/v1",
+    "key": "key-of-this-building"
+  }
+}
+```
+
+The names are those in the composition, and `auth`, `headers` and `encoding` mean [the same as there](/guides/providers/#if-the-key-goes-somewhere-else). An address that is asked with a key begins with `https`.
+
+The Compose file above takes it from the folder `outside` beside it, and the server finds it at `/outside/outside.json`. Let only appd read it, which runs as user 10001:
+
+```sh unrun
+sudo chown 10001 outside/outside.json
+sudo chmod 600 outside/outside.json
+```
+
+Then enroll the server at the origin, and say what it may ask. The first command shows the server's own `key`, by which the origin knows it:
+
+```sh unrun
+curl http://192.168.1.10:8787/_mesh/default
+appd enrol library desk --key <its key> --scopes main \
+  --asks printer,payments
+```
+
+Which server asks what is in the answer of `appd embeds library enrolled`.
+
+- **The origin believes nobody else** who says that something was printed or paid.
+- **Is it enrolled already?** Say all of it again, with `--asks`. What you leave out, it no longer has.
+- **No key comes from the origin.** You put each one where it is used. With many buildings, whatever brings files to your servers does it, such as Kubernetes or Ansible.
+- **Give each building a key of its own**, if your provider lets you. Is a server lost, you cancel that one, and the others go on.
+- **Keep the file out of Git.** There is a key in it.
+- **Three servers in one building** need the same file each. To change it, stop all three, put the new one on each, and start them again.
+- **While the server is off, nobody reaches its printer.** Your components [are told](/guides/providers/#when-nobody-knows).
+
 ## A new version of appd
 
 Your components and appd are released apart from each other. A component is released with `appd publish` and `appd apply`, and no server is started again. A new appd is a new image. Say that it was `0.1.1`:

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Whoever picked Go or Kotlin reads a page as whole as whoever reads it in Rust: wherever a page has something of one language, it has it for the
-// others too, one after the other in the order of src/lib/languages.mjs, and headings are the same for all of them. The pages that are in Rust
-// only so far are listed there (RUST_ONLY), and here at the end.
+// others too, one after the other in the order of src/lib/languages.mjs, and headings are the same for all of them. A page that is in Rust
+// only so far is listed there (RUST_ONLY), and here at the end.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,4 +59,4 @@ const pages = ['tutorials', 'guides', 'explanations'].flatMap((folder) => fs.rea
 const found = pages.map((page) => ({ page, ...look(page) })), wrong = found.filter(({ page }) => !RUST_ONLY.includes(page)).flatMap((it) => it.wrong);
 for (const page of RUST_ONLY) if (!found.find((it) => it.page === page)?.wrong.length) wrong.push(`${page} has everything in each language, or is no page: take it off RUST_ONLY in src/lib/languages.mjs`);
 if (wrong.length) { console.error(`check-languages:\n  ${wrong.join('\n  ')}\nWrite it in each (docs/README.md says how).`); process.exit(1); }
-console.log(`check-languages: ${found.filter(({ page, some }) => some && !RUST_ONLY.includes(page)).length} pages in ${all.map((one) => LANGUAGES[one]).join(', ')}; in Rust only so far: ${RUST_ONLY.join(', ')}`);
+console.log(`check-languages: ${found.filter(({ page, some }) => some && !RUST_ONLY.includes(page)).length} pages in ${all.map((one) => LANGUAGES[one]).join(', ')}${RUST_ONLY.length ? `; in Rust only so far: ${RUST_ONLY.join(', ')}` : ''}`);
