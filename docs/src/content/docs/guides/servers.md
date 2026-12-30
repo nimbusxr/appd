@@ -26,7 +26,7 @@ appd keeps nothing on its own server that you could lose. All that your componen
 | Good for | trying it with real people, an office, a club | what should be there day and night |
 | Not for | what people cannot do without for a day | outliving the loss of a whole region |
 
-These times were measured with what this guide builds, on one laptop. appd itself is in [beta](/explanations/limits/), and nobody uses it in production yet.
+These times were measured with what this guide builds, on one laptop.
 
 ## The image
 

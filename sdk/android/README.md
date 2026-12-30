@@ -1,8 +1,8 @@
 # The SDK for Android
 
 For an app in Jetpack Compose that shows the screens which components make. The SDK asks for the screens and sends what is pressed.
-It draws nothing: the composables, the texts in the fields and the way back are the app's. (`blocks/`, a module beside it, is a trial
-that does draw: `Blocks(piece["blocks"], panel, app)` shows what a component made of rows, letters and lines itself, and
+It draws nothing: the composables, the texts in the fields and the way back are the app's. (`blocks/`, a module beside it,
+does draw: `Blocks(piece["blocks"], panel, app)` shows what a component made of rows, letters and lines itself, and
 `BlockScreen(screen, app)` a whole screen of that. `src/main/baseline-prof.txt` in it says what Android compiles before the first start:
 without it the first screens of an app that was just installed take longer. Measured on 2026-12-26 on an emulator, no phone yet (a
 Pixel 9 with Android 16 at 60 Hz, on a Mac): in a row of 200 cards that follow the scroll, a scrolled frame takes 2.7 ms of the main

@@ -11,8 +11,8 @@ Everything here comes from appd's releases on GitHub.
 | | |
 |---|---|
 | macOS 13.5 or newer | Apple silicon and Intel |
-| Linux with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12 | arm64 and x86_64 |
-| Windows | Not yet |
+| Linux: Ubuntu 22.04, Debian 12, or another that is as new (glibc 2.35) | arm64 and x86_64 |
+| Windows, [with WSL](#on-windows) | x86_64 |
 
 It is a download of about 50 MB, and takes about 175 MB of your disk.
 
@@ -49,6 +49,22 @@ appd --version
 To build a component you also need the tools of the language it is written in. For Rust these are [Rust](https://rustup.rs) itself and `rustup target add wasm32-unknown-unknown`. If one is missing, appd tells you which.
 
 [Your first app](/tutorials/first-app/) goes on from here.
+
+### On Windows
+
+appd runs in WSL, the Linux that comes with Windows. In PowerShell, install Ubuntu:
+
+```powershell frame="none"
+wsl --install -d Ubuntu-24.04
+```
+
+Open Ubuntu from the Start menu. From here on everything is as on Linux, the install script too. Rust also needs a linker there:
+
+```sh unrun
+sudo apt update && sudo apt install -y build-essential
+```
+
+Keep your project in the home folder of that Linux, and open the addresses in your browser on Windows as they are written: `http://127.0.0.1:8787` is the same there.
 
 ## On a server
 

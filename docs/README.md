@@ -67,5 +67,5 @@ Then `src/videos.json` gets something new for that name, which is what its addre
 | [`durable-objects.md`](durable-objects.md) | What is recommended for durable objects, what appd does of it and which test holds that, and where it does something else |
 | [`on-workerd.md`](on-workerd.md) | What appd does itself although workerd has a way of its own: what goes, what waits for workerd, and what stays and why |
 | [`deploying.md`](deploying.md) | How appd is put on servers, in a cloud and in a building |
-| [`limitations.md`](limitations.md) | Which properties are shown and how, and the details behind [what appd does not do yet](src/content/docs/explanations/limits.md) |
+| [`limitations.md`](limitations.md) | Which properties are shown and how, and the details behind [the limits](src/content/docs/explanations/limits.md) |
 | [`findings.md`](findings.md) | What was learned about workerd, and what came of the twenty experiments all of this began with |

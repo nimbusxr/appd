@@ -1,6 +1,6 @@
 # The SDK in Dart, for Flutter
 
-A trial. For an app in Flutter that shows the screens which components make. Four packages, and three for those who want them:
+For an app in Flutter that shows the screens which components make. Experimental, as its interface may still change. Four packages, and three for those who want them:
 
 - **`appd`** (this folder) asks for the screens and sends what is pressed. It is Dart alone, and has no word of Flutter in it.
 - **`appd_blocks`** (`blocks/`) draws in Flutter what a component made of [building blocks](../schemas/blocks.schema.json): `Blocks` one
@@ -69,8 +69,7 @@ it is written elsewhere. What the node copied is in no backup either, and what s
 **Long lists**: of more than forty in a list, a table, a column or a grid, only those are drawn that are in sight, and a few on both sides, although it is
 the page around them that scrolls.
 
-**Not here yet**: a map on Android, and an assistant's tools. A code that is shown is the piece `code` of [`starters/flutter`](../../starters/flutter/README.md). No app in Flutter
-has run on a real phone yet, only in the iPhone Simulator and on an Android emulator.
+**Not here yet**: a map on Android, and an assistant's tools. A code that is shown is the piece `code` of [`starters/flutter`](../../starters/flutter/README.md).
 
 `mise run dart:test` runs all the tests, as `mise run test` does where there is a Flutter: `dart test` here those of a press, one that leads outside (`../schemas/visits.json`), a screen and a node, `flutter test` in
 `blocks/` where blocks are (the cases in `../schemas/widths.json`, as for both phones), what somebody hears of a screen who does not see it, the headings that stay while one scrolls, long lists, and what an input begins

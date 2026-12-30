@@ -16,7 +16,7 @@ In this tutorial we'll build the beginning of a library's application: it knows 
 
 There are no screens in it yet. We'll talk to the library with `curl`, and [the next tutorial](/tutorials/screens/) adds them.
 
-You'll need a Mac or a Linux machine. The components are written in Rust. You can follow along without knowing it.
+You'll need a Mac, a Linux machine, or [Windows with WSL](/guides/install/#on-windows). The components are written in Rust. You can follow along without knowing it.
 
 ## Get appd
 
@@ -464,4 +464,4 @@ You built an application out of two components. You changed one while it was in 
 - [How appd works](/explanations/how-it-works/) says what happened behind this.
 - The guides go on with this library: [choosing your records](/guides/records/), [having something happen after a change](/guides/after/), [telling people as it happens](/guides/live/), [working without a connection](/guides/offline/) and [releasing to some people first](/guides/rollout/).
 - [The component manifest](/references/manifest/) and [the composition](/references/composition/) say what else can be in the two files.
-- [What appd does not do yet](/explanations/limits/) is worth reading before you build something bigger.
+- [Limits](/explanations/limits/) has the numbers, for when you build something bigger.

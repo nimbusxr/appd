@@ -21,10 +21,10 @@ people type and the way back are not in it: any UI library has those (ADR 117). 
 | `web/` | For the web, in TypeScript (`@nimbusxr/appd-web`): [how an app uses it](web/README.md). With `"offline": true` in a web app's `web.json`, its pages go on with no connection: `worker/` runs the application's components in the browser (ADR 83) | `starters/react` |
 | `swift/` | For iPhone and iPad (`Appd`): [how an app uses it](swift/README.md) | `starters/swiftui` |
 | `android/` | For Android, in Kotlin (`us.nimbusxr.appd`): [how an app uses it](android/README.md) | `starters/compose` |
-| `dart/` | For Flutter, in Dart (`appd`; in it `blocks/` draws building blocks, `phone/` is what is asked of a phone, `node/` for going on with no connection, and `camera/`, `scene/` and `map/` are pieces), a trial: [how an app uses it](dart/README.md) | `starters/flutter` |
-| `react-native/` | For both phones, in React Native (`@nimbusxr/appd-react-native`; beside it `node/` for going on with no connection, `camera/`, which reads codes, `scene/` for things in three dimensions and `map/` for Apple's map): [how an app uses it](react-native/README.md). A trial, and for screens in blocks only. The application in it is that of `web/` | `starters/react-native` |
+| `dart/` | For Flutter, in Dart (`appd`; in it `blocks/` draws building blocks, `phone/` is what is asked of a phone, `node/` for going on with no connection, and `camera/`, `scene/` and `map/` are pieces), experimental: [how an app uses it](dart/README.md) | `starters/flutter` |
+| `react-native/` | For both phones, in React Native (`@nimbusxr/appd-react-native`; beside it `node/` for going on with no connection, `camera/`, which reads codes, `scene/` for things in three dimensions and `map/` for Apple's map): [how an app uses it](react-native/README.md). Experimental, and for screens in blocks only. The application in it is that of `web/` | `starters/react-native` |
 
-**Blocks (a trial).** A component can also draw its screen itself, from rows, columns, layers, letters, pictures, lines and what can
+**Blocks.** A component can also draw its screen itself, from rows, columns, layers, letters, pictures, lines and what can
 be typed or pressed, in the words of CSS. The app shows it with the device's own views, and need not be built again for a screen or
 a look that nobody had thought of. For SwiftUI that is another product of the same package, `AppdBlocks` (`swift/Sources/AppdBlocks`),
 for Compose a module beside the SDK, `android/blocks`; for React Native it is all there is. An app uses them for one panel, for all, or not at all. A row that is pulled

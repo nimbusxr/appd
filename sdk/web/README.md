@@ -95,7 +95,7 @@ the same to somebody else. A query (`?…`) is the page's own, and `app.place()`
 **No connection.** With `"offline": true` in the app's `web.json` the browser runs the application's components itself (`worker/`, ADR 83). Nothing in the code above is
 different then.
 
-**Blocks** (a trial). A component may draw a screen itself, out of rows, texts, pictures and shapes ([what there is](../schemas/blocks.schema.json)): its panel has one
+**Blocks**. A component may draw a screen itself, out of rows, texts, pictures and shapes ([what there is](../schemas/blocks.schema.json)): its panel has one
 piece `{ "blocks": [ … ] }`. `blocks/` makes the page's own elements of them, without any library, and brings them up to date in place: a field that somebody types into stays that field.
 
 ```ts

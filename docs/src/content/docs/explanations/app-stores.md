@@ -7,7 +7,7 @@ video:
   shows: A page of a book in the library, in a browser and beside it in four apps for phones, made with SwiftUI, Compose, Flutter and React Native. The code of one of them is shown, and no word in it is about books. Then the design team releases another version of the component that draws the covers. All five show the new cover, and no app was built for it.
 ---
 
-With appd you release a component, and people see the change without a new version of the app. Apple and Google have rules about that. We read them on December 27, 2026. No app made with appd has been through a review yet, and the store decides, not we: read the rules yourself before you count on this page.
+With appd you release a component, and people see the change without a new version of the app. Apple and Google have rules about that. This is how we read them on December 27, 2026. The store decides about each app, so read them yourself as well.
 
 ## What reaches a phone
 
@@ -52,4 +52,4 @@ The app then downloads no code for it. While it has a connection it shows the sa
 
 If only the devices of your own organization are to have it, name a [condition](/references/composition/#embed) there instead that holds for those alone. The component `registered-device`, which comes with appd, answers one: whether you have enrolled the device. Everybody else's phone then downloads nothing of `loans`, and yours go on without a connection.
 
-An app may also bring its components along, so that it works before it ever had a connection. Newer versions of them then come from your origin, or only with a new version of the app if you say so. That is still a trial.
+An app may also bring its components along, so that it works before it ever had a connection. Newer versions of them then come from your origin, or only with a new version of the app if you say so. This is experimental.
