@@ -78,7 +78,8 @@ struct State { built: Vec<Option<Artifact>>, failed: HashMap<PathBuf, String>, o
 /// Rust, Go and Kotlin are built as what is in the folder says (Cargo.toml, go.mod, build.gradle.kts). Any other language says how in its
 /// manifest (`build.command`, which leaves a module at $OUT), and so may these if they want to.
 /// One that cannot be built keeps no other from it: what there is now, and the folders of the others, each with why.
-pub fn build(dirs: &[PathBuf], told: Tell) -> Done<(Vec<Artifact>, Vec<(PathBuf, String)>)> {
+/// `again`: the same are built again soon, as in `appd dev`, so a tool that takes long to start stays for the next time.
+pub fn build(dirs: &[PathBuf], again: bool, told: Tell) -> Done<(Vec<Artifact>, Vec<(PathBuf, String)>)> {
     let artifacts = kept("artifacts");
     keep(artifacts.parent().unwrap_or(Path::new(".")))?;
     fs::create_dir_all(&artifacts).map_err(|e| format!("{}: {e}", artifacts.display()))?;
@@ -140,7 +141,7 @@ pub fn build(dirs: &[PathBuf], told: Tell) -> Done<(Vec<Artifact>, Vec<(PathBuf,
             }
         });
         for (no, job, web) in &others {
-            let made = if *web { build_web(job, told).map(|it| is_built(*no, it)) } else { otherwise(job, told).and_then(|module| finish(*no, job, module)) };
+            let made = if *web { build_web(job, told).map(|it| is_built(*no, it)) } else { otherwise(job, again, told).and_then(|module| finish(*no, job, module)) };
             over(&job.dir, made.err().map(|e| e.message));
         }
     });
@@ -150,7 +151,7 @@ pub fn build(dirs: &[PathBuf], told: Tell) -> Done<(Vec<Artifact>, Vec<(PathBuf,
 }
 /// The same for whoever goes on only with all of them.
 pub fn build_all(dirs: &[PathBuf], told: Tell) -> Done<Vec<Artifact>> {
-    let (built, failed) = build(dirs, told)?;
+    let (built, failed) = build(dirs, false, told)?;
     if failed.is_empty() { Ok(built) } else { Err(not_built(&failed).join("\n").into()) }
 }
 /// Which could not be built, and why: in a line for all of which the same is true.
@@ -358,7 +359,7 @@ fn contents(all: &[PathBuf]) -> String {
     sign::sha256hex(&said)
 }
 /// One at a time, whichever components they are of: each builds the SDK with its own, in the SDK's folder, and two of these compilers in one folder break each other.
-fn gradle(dir: &Path, told: Tell) -> Done<Vec<u8>> {
+fn gradle(dir: &Path, again: bool, told: Tell) -> Done<Vec<u8>> {
     // (What a build includes besides, as its settings say: the SDK.)
     let settings = fs::read_to_string(dir.join("settings.gradle.kts")).unwrap_or_default();
     let mut all: Vec<PathBuf> = settings.split("includeBuild(\"").skip(1).filter_map(|it| it.split('"').next()).map(|it| resolved_from(dir, Path::new(it))).collect();
@@ -368,7 +369,9 @@ fn gradle(dir: &Path, told: Tell) -> Done<Vec<u8>> {
         // It takes four seconds to find that nothing is new. So what it was made from is written down beside it.
         let (from, now) = (dir.join("build/appd.from"), contents(&all));
         if fs::read_to_string(&from).ok().as_ref() != Some(&now) {
-            run("gradle", &["--no-daemon", "-q", "compileProductionExecutableKotlinWasmWasiOptimize"], dir, &[], told)?;
+            // (More than half of the time goes into its start. One that stays ends by itself, ten minutes after it had something to do.)
+            let stays = if again { "-Dorg.gradle.daemon.idletimeout=600000" } else { "--no-daemon" };
+            run("gradle", &[stays, "-q", "compileProductionExecutableKotlinWasmWasiOptimize"], dir, &[], told)?;
             let _ = fs::write(&from, now);
         }
         let at = dir.join("build/compileSync/wasmWasi/main/productionExecutable/optimized");
@@ -377,7 +380,7 @@ fn gradle(dir: &Path, told: Tell) -> Done<Vec<u8>> {
     })
 }
 /// The module of a component that is not built by cargo, or that says itself how it is built.
-fn otherwise(job: &Job, told: Tell) -> Done<Vec<u8>> {
+fn otherwise(job: &Job, again: bool, told: Tell) -> Done<Vec<u8>> {
     let own = job.own();
     let made = || fs::read(&own).map_err(|e| Wrong::from(format!("no module was left at {}: {e}", own.display())));
     let there = |what: &str| job.dir.join(what).exists();
@@ -387,7 +390,7 @@ fn otherwise(job: &Job, told: Tell) -> Done<Vec<u8>> {
     } else if there("go.mod") {
         run("go", &["build", "-buildmode=c-shared", "-trimpath", "-ldflags=-s -w", &format!("-tags={}", job.features().join(",")), "-o", &out, "."], &job.dir, &[("GOOS", "wasip1".into()), ("GOARCH", "wasm".into())], told).and_then(|()| made())
     } else if there("build.gradle.kts") {
-        return gradle(&job.dir, told);
+        return gradle(&job.dir, again, told);
     } else {
         return Err(format!("there is no code in it: no Cargo.toml, go.mod or build.gradle.kts, and {} says no \"build\": {{ \"command\": … }}", job.file).into());
     };

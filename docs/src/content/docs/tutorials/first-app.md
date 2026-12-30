@@ -499,7 +499,7 @@ fun run() = component { r ->
 fun main() {}
 ```
 
-Save both files. `appd dev` builds the component again, which takes :rust[about a second]:go[less than a second]:kotlin[about ten seconds], puts it in the place of the one that ran, and says so in the first terminal:
+Save both files. `appd dev` builds the component again, which takes :rust[about a second]:go[less than a second]:kotlin[a few seconds], puts it in the place of the one that ran, and says so in the first terminal:
 
 ```console stays
 [appd] library has the new loans (… s)

@@ -16,10 +16,17 @@ use std::time::{Duration, Instant, SystemTime};
 /// A file as it was last seen. What is in it is looked at only where the rest is not what it was: editors, and builds too, write some that end as they were.
 #[derive(Clone, PartialEq)]
 struct Seen { folder: bool, bytes: u64, at: Option<SystemTime>, inode: u64, holds: Option<[u8; 32]> }
-/// What is in this folder, apart from what tools leave there.
-fn look(were: &BTreeMap<PathBuf, Seen>) -> BTreeMap<PathBuf, Seen> {
+/// Where the host keeps what it has (`--data`), from this folder if it is in it: what it writes there is nobody's saving.
+fn kept_in(said: Option<&str>) -> PathBuf {
+    let whole = said.map_or_else(PathBuf::new, |it| resolved(Path::new(it)));
+    whole.strip_prefix(here()).ok().filter(|it| !it.as_os_str().is_empty()).map_or_else(|| whole.clone(), PathBuf::from)
+}
+/// Whether a path is in that. (One of nothing is in no folder, though each path begins with it.)
+fn is_kept(data: &Path, path: &Path) -> bool { !data.as_os_str().is_empty() && path.starts_with(data) }
+/// What is in this folder, apart from what tools leave there and what the host keeps.
+fn look(were: &BTreeMap<PathBuf, Seen>, data: &Path) -> BTreeMap<PathBuf, Seen> {
     use std::os::unix::fs::MetadataExt;
-    within(Path::new("."), &left).into_iter().map(|(path, is)| {
+    within(Path::new("."), &left).into_iter().filter(|(path, _)| !is_kept(data, path)).map(|(path, is)| {
         let mut it = Seen { folder: is.is_dir(), bytes: if is.is_dir() { 0 } else { is.len() }, at: is.modified().ok().filter(|_| !is.is_dir()), inode: is.ino(), holds: None };
         match were.get(&path) {
             Some(was) if (was.folder, was.bytes, was.at, was.inode) == (it.folder, it.bytes, it.at, it.inode) => it = was.clone(),
@@ -38,15 +45,15 @@ fn news(were: &BTreeMap<PathBuf, Seen>, are: &BTreeMap<PathBuf, Seen>) -> BTreeM
 }
 
 /// Hears that something may have changed below a folder. What it was, `look` finds out: a system says too much and too little about that, each in its own way.
-struct Watch { at: PathBuf, wake: Sender<()>, wakes: Receiver<()>, system: Option<RecommendedWatcher>, seen: HashSet<PathBuf> }
+struct Watch { at: PathBuf, data: PathBuf, wake: Sender<()>, wakes: Receiver<()>, system: Option<RecommendedWatcher>, seen: HashSet<PathBuf> }
 impl Watch {
-    fn of(at: &Path) -> Watch {
+    fn of(at: &Path, data: &Path) -> Watch {
         let (at, (wake, wakes)) = (resolved(at), channel());
-        let (root, wakes_it) = (at.clone(), wake.clone());
+        let (root, theirs, wakes_it) = (at.clone(), data.to_path_buf(), wake.clone());
         // (Where it says no more than that something happened somewhere, that may be here.)
-        let is_news = move |it: &Event| it.paths.is_empty() || it.need_rescan() || it.paths.iter().any(|path| path.strip_prefix(&root).map_or(true, |it| !is_left(it)));
+        let is_news = move |it: &Event| it.paths.is_empty() || it.need_rescan() || it.paths.iter().any(|path| path.strip_prefix(&root).map_or(true, |it| !is_left(it) && !is_kept(&theirs, it)));
         let system = RecommendedWatcher::new(move |it: notify::Result<Event>| if it.map_or(true, |it| is_news(&it)) { let _ = wakes_it.send(()); }, Config::default().with_event_kinds(EventKindMask::CORE)).ok();
-        let mut it = Watch { at, wake, wakes, system, seen: HashSet::new() };
+        let mut it = Watch { at, data: data.into(), wake, wakes, system, seen: HashSet::new() };
         it.watches();
         it
     }
@@ -56,7 +63,7 @@ impl Watch {
         let Some(system) = &mut self.system else { return false };
         let below = cfg!(target_os = "macos");
         if below && !self.seen.is_empty() { return false; }
-        let folders: HashSet<PathBuf> = std::iter::once(self.at.clone()).chain(within(&self.at, &left).into_iter().filter(|(_, is)| is.is_dir() && !below).map(|(path, _)| self.at.join(path))).collect();
+        let folders: HashSet<PathBuf> = std::iter::once(self.at.clone()).chain(within(&self.at, &left).into_iter().filter(|(path, is)| is.is_dir() && !below && !is_kept(&self.data, path)).map(|(path, _)| self.at.join(path))).collect();
         // (One that went and came again is another, so each is said again. One that went meanwhile is none.)
         let all = folders.iter().all(|path| system.watch(path, if below { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive }).is_ok() || !path.exists());
         let new = folders.iter().any(|path| !self.seen.contains(path));
@@ -113,7 +120,7 @@ impl Dev {
         if !wanted.is_empty() {
             let names: Vec<String> = others.iter().map(|path| path.display().to_string()).collect();
             let why = if names.is_empty() { String::new() } else { format!("{} changed: ", make::in_words(&names, 2)) };
-            let (built, mut failed) = make::build(&wanted, &building(&wanted, &why))?;
+            let (built, mut failed) = make::build(&wanted, true, &building(&wanted, &why))?;
             for (artifact, said) in make::publish_each(&built, None) {
                 match said {
                     Ok(it) => if it.at("created").is_true() { fresh.push(format!("{}@{}", it.at("artifact").at("name").said(), it.at("artifact").at("version").said())) },
@@ -197,19 +204,20 @@ pub fn dev(args: &Args) -> Done<()> {
     let file = args.rest.first().cloned().map_or_else(composition::here, Ok)?;
     let secrets = args.flag("secrets").map(String::from);
     let mut dev = Dev { file, called: args.flag("as").map(String::from), done: BTreeSet::new(), broken: BTreeSet::new(), applied: None, refused: false };
+    let data = kept_in(args.flag("data"));
     host::hosting(args, &[("APPD_DEV_BUILDS", "1")], move |_| {
         make::publish_defaults(None, None)?;
         if let Some(file) = &secrets { crate::ask::provide(file)?; }
         crate::ask::opened()?;
-        let mut watch = Watch::of(Path::new("."));
-        let mut were = look(&BTreeMap::new());
+        let mut watch = Watch::of(Path::new("."), &data);
+        let mut were = look(&BTreeMap::new(), &data);
         dev.round(&BTreeMap::new(), &were)?;
         // One round after the other. What is saved during one waits for its end, and is one round then, however much it is.
         loop {
             // (What cargo wrote down for itself is no news.)
-            for (path, it) in look(&were) { if path.file_name().is_some_and(|name| name == "Cargo.lock") { were.insert(path, it); } }
+            for (path, it) in look(&were, &data) { if path.file_name().is_some_and(|name| name == "Cargo.lock") { were.insert(path, it); } }
             watch.next();
-            let are = look(&were);
+            let are = look(&were, &data);
             let saved = news(&were, &are);
             were = are;
             if !saved.is_empty() { dev.round(&saved, &were).unwrap_or_else(|e| say(&e.message)); }
@@ -231,10 +239,16 @@ mod tests {
         assert_eq!(said, [("gone".into(), true), ("never read".into(), true), ("new".into(), false), ("saved".into(), true)]);
     }
     #[test]
+    fn what_the_host_keeps_is_left_out_wherever_that_is() {
+        let within = |said: Option<&str>, path: &str| is_kept(&kept_in(said), Path::new(path));
+        assert!(within(Some("stored"), "stored/one") && within(Some("./a/../stored/"), "stored/one") && within(Some(&here().join("stored").display().to_string()), "stored/one"));
+        assert!(!within(Some("stored"), "stored-books/one") && !within(Some("."), "books/one") && !within(Some("/elsewhere"), "books/one") && !within(None, "books/one"));
+    }
+    #[test]
     fn it_hears_of_a_file_in_a_folder_that_was_not_there() {
         let at = std::env::temp_dir().join(format!("appd-watch-{}", std::process::id()));
-        fs::create_dir_all(at.join("target")).unwrap();
-        let mut watch = Watch::of(&at);
+        for folder in ["target", "stored/files"] { fs::create_dir_all(at.join(folder)).unwrap(); }
+        let mut watch = Watch::of(&at, Path::new("stored"));
         let (said, hears) = channel();
         std::thread::spawn(move || while { watch.next(); said.send(()).is_ok() } {});
         let news = |within: u64| hears.recv_timeout(Duration::from_millis(within)).is_ok();
@@ -245,8 +259,8 @@ mod tests {
         fs::write(at.join("books/one"), "1").unwrap();
         assert!(news(5000));
         while news(500) {}
-        // What tools leave is no news.
-        fs::write(at.join("target/one"), "1").unwrap();
+        // What tools leave is no news, nor what the host keeps.
+        for file in ["target/one", "stored/files/one"] { fs::write(at.join(file), "1").unwrap(); }
         assert!(!news(1000));
         fs::remove_dir_all(&at).unwrap();
     }
