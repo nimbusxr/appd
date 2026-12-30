@@ -59,6 +59,11 @@ impl Error {
     pub fn offline(&self) -> bool {
         self.status == Some(503) && self.message.starts_with("offline:")
     }
+    /// Is this the host saying that a system outside was asked to do something, did not answer, and nobody knows whether it
+    /// did it ([`outside`])? It may be done, so nobody asks again by themselves: whoever asked is told, and can look.
+    pub fn unknown(&self) -> bool {
+        self.status == Some(504) && self.message.starts_with("unknown:")
+    }
     /// What the host tells of an error.
     fn told(error: &Value) -> Self {
         let fields = error["fields"].as_object().into_iter().flatten().map(|(part, reason)| (part.clone(), text(reason))).collect();
@@ -721,6 +726,10 @@ pub fn address(path: &str, names: &[(&str, &str)]) -> Result<String> {
 /// that follows from it: if whatever runs this dies, it is run again and the same question is
 /// asked under the same name, so it is done once. If the system does not answer, this component
 /// does not hear of it: it is run again later.
+///
+/// The code is the same wherever this component runs. Where the origin cannot be reached, or cannot reach the system itself, a server
+/// in a building or a device asks, if it may. Then two errors say what became of it. [`Error::offline`]: it was certainly not
+/// asked. [`Error::unknown`]: it was, and may have done it, so tell the person, and do not ask again by yourself.
 pub fn outside(system: &str, path: &str, body: Value) -> Result {
     host(json!({ "op": "outside", "system": system, "path": path, "body": body }))
 }

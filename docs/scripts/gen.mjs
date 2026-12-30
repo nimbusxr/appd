@@ -223,8 +223,8 @@ const GROUPS = [
 		kotlin: 'Http',
 	}],
 	['Answers and refusals', '', {
-		rust: 'ok created respond respond_with answer_with html page going_on refuse Refusal Result Error Error::new Error::status Error::offline found',
-		go: 'OK Created Respond Page Text GoingOn Response Refuse Error Error.At Error.Why Rename StatusOf Offline Found',
+		rust: 'ok created respond respond_with answer_with html page going_on refuse Refusal Result Error Error::new Error::status Error::offline Error::unknown found',
+		go: 'OK Created Respond Page Text GoingOn Response Refuse Error Error.At Error.Why Rename StatusOf Offline MaybeDone Found',
 		kotlin: 'ok created respond html page goingOn refuse Refused rename found',
 	}],
 	['Records', 'What is kept, and where: [Choosing your records](/guides/records/) says what belongs in one.', {

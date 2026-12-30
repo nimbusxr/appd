@@ -31,13 +31,26 @@ func why(err error) any {
 	if e, is := err.(*appd.Error); is && e.Reason != "" {
 		word = e.Reason
 	}
-	return with{"message": err.Error(), "status": status, "offline": appd.Offline(err), "fields": fields, "why": word}
+	return with{"message": err.Error(), "status": status, "offline": appd.Offline(err), "unknown": appd.MaybeDone(err), "fields": fields, "why": word}
 }
 func orWhy(said raw, err error) any {
 	if err != nil {
 		return why(err)
 	}
 	return said
+}
+
+func unanswered(said appd.Reply, err error) any {
+	if err != nil {
+		return why(err)
+	}
+	return said
+}
+
+// unfound: what may have been done is not taken for something that is not there.
+func unfound() any {
+	_, _, err := appd.Found(appd.Outside("printer", "/slips", with{"n": 2}))
+	return why(err)
 }
 
 // must: this component stops at the first thing that goes wrong, which nothing should.
@@ -146,8 +159,9 @@ func hosts() (any, error) {
 		"presented": list{who.ID, who.Subject, who.KnownIn, who.For.Scope, who.For.Method, who.For.Path, who.For.Body, who.Records},
 		"now":       appd.Now(), "minute": appd.Minute(), "uuid": appd.UUID(), "sequence": must(appd.Sequence("orders")),
 		"outside": must(appd.Outside("bank", "/charge", with{"cents": 5})), "look": must(appd.OutsideLook("bank", "/rate", nil)), "put": must(appd.OutsideHTTP("PUT", "bank", "/limits/ada", with{"cents": 7})), "get": must(appd.OutsideHTTP("GET", "bank", "/limits/ada", nil)), "check": must(appd.OutsideHTTPLook("PUT", "bank", "/limits/check", with{"cents": 7})),
-		"tools": tools,
-		"used":  must(appd.UseTool[raw]("shop.ui", "find", with{"q": "tee"})), "refused": orWhy(appd.UseTool[raw]("shop.ui", "refuse", with{})), "wordless": orWhy(appd.UseTool[raw]("shop.ui", "wordless", with{})),
+		"unanswered": list{unanswered(appd.Outside("printer", "/slips", with{"n": 1})), unanswered(appd.Outside("mail", "/letters", with{"n": 1})), unanswered(appd.OutsideLook("slow", "/rate", nil)), unfound()},
+		"tools":      tools,
+		"used":       must(appd.UseTool[raw]("shop.ui", "find", with{"q": "tee"})), "refused": orWhy(appd.UseTool[raw]("shop.ui", "refuse", with{})), "wordless": orWhy(appd.UseTool[raw]("shop.ui", "wordless", with{})),
 		"assistants": letIn, "cut": list{must(appd.CutOff("q1")), must(appd.CutOff("q9"))},
 		"missing": orWhy(appd.Call[raw]("stock", "missing")), "away": orWhy(appd.Call[raw]("stock", "away")), "broken": orWhy(appd.Call[raw]("stock", "broken")),
 		"found": list{found("level", 1), found("missing"), found("away"), found("hidden"), found("broken")},

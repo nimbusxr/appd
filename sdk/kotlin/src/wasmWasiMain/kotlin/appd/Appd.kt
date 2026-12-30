@@ -31,6 +31,10 @@ class Refused(message: String, val status: Int? = null, val fields: Map<String, 
      *  device or a machine that is cut off, and what it called does not run there? Whoever asked
      *  decides what that means. */
     val offline: Boolean get() = status == 503 && message.orEmpty().startsWith("offline:")
+    /** Is this the host saying that a system outside was asked to do something, did not answer, and nobody
+     *  knows whether it did it ([outside])? It may be done, so nobody asks again by themselves: whoever
+     *  asked is told, and can look. */
+    val unknown: Boolean get() = status == 504 && message.orEmpty().startsWith("unknown:")
 }
 
 /** Refuse with a status: `refuse(409, "Ada has it")`. It can say more, if its status is one of 400 to 499:
@@ -406,7 +410,12 @@ fun address(path: String, vararg names: Pair<String, String>): String = buildStr
  *  is a name; where it is, and the key it is asked with, the composition says. If whatever runs
  *  this dies, the same question is asked again under the same name, so it is done once. If the
  *  system does not answer, this component does not hear of it: it is run again later. The answer
- *  is its `status` and `body`. */
+ *  is its `status` and `body`.
+ *
+ *  The code is the same wherever this component runs. Where the origin cannot be reached, or cannot reach
+ *  the system itself, a server in a building or a device asks, if it may. Then two errors say what became of
+ *  it. [Refused.offline]: it was certainly not asked. [Refused.unknown]: it was, and may have done it, so tell
+ *  the person, and do not ask again by yourself. */
 fun outside(system: String, path: String, body: Any? = null): JsonElement = host("outside", "system" to system, "path" to path, "body" to body)
 /** As [outside], for a question that changes nothing there. If nobody answers, this component is
  *  told so (status 504) and goes on with what it has. So a request that only looks may use it too. */
