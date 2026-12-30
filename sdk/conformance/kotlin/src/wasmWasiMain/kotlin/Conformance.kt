@@ -4,7 +4,7 @@ import appd.screens.*
 import kotlin.wasm.ExperimentalWasmInterop
 import kotlin.wasm.WasmExport
 
-private fun why(e: Refused) = obj("message" to e.message, "status" to e.status, "offline" to e.offline, "fields" to e.fields, "why" to e.why)
+private fun why(e: Refused) = obj("message" to e.message, "status" to e.status, "offline" to e.offline, "unknown" to e.unknown, "fields" to e.fields, "why" to e.why)
 private fun orWhy(ask: () -> Any?): Any? = try { ask() } catch (e: Refused) { why(e) }
 
 /** What is said to a system that does not speak HTTP. (The bytes that come have no text in them.) */
@@ -51,6 +51,7 @@ private fun hosts(): Any {
         "presented" to arr(who.id, who.subject, who.knownIn, who.scope, who.method, who.path, who.body, who.records),
         "now" to now(), "minute" to minute(), "uuid" to uuid(), "sequence" to sequence("orders"),
         "outside" to outside("bank", "/charge", obj("cents" to 5)), "look" to outsideLook("bank", "/rate"), "put" to outsideHttp("PUT", "bank", "/limits/ada", obj("cents" to 7)), "get" to outsideHttp("GET", "bank", "/limits/ada"), "check" to outsideHttpLook("PUT", "bank", "/limits/check", obj("cents" to 7)),
+        "unanswered" to listOf(orWhy { outside("printer", "/slips", obj("n" to 1)) }, orWhy { outside("mail", "/letters", obj("n" to 1)) }, orWhy { outsideLook("slow", "/rate") }, orWhy { found { outside("printer", "/slips", obj("n" to 2)) } }),
         "tools" to offered.map { listOf(it.name, it.description, it.input, it.acts, it.team) },
         "used" to useTool("shop.ui", "find", obj("q" to "tee")), "refused" to orWhy { useTool("shop.ui", "refuse", obj()) }, "wordless" to orWhy { useTool("shop.ui", "wordless", obj()) },
         "assistants" to letIn.map { listOf(it.id, it.name, it.address, it.shell, it.acts, it.since, it.used, it.ends) }, "cut" to arr(cutOff("q1"), cutOff("q9")),

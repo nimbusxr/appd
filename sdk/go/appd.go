@@ -121,6 +121,13 @@ func Offline(err error) bool {
 	return StatusOf(err) == 503 && strings.HasPrefix(err.Error(), "offline:")
 }
 
+// MaybeDone says whether an error is the host saying that a system outside was asked to do something, did
+// not answer, and nobody knows whether it did it (Outside). It may be done, so nobody asks again by
+// themselves: whoever asked is told, and can look.
+func MaybeDone(err error) bool {
+	return StatusOf(err) == 504 && strings.HasPrefix(err.Error(), "unknown:")
+}
+
 // Found is what a call found, and whether it is there for whoever asks: it may not exist, they
 // may not see it, or it does not run here and cannot be reached. Any other failure stays an error.
 //
@@ -726,6 +733,11 @@ func (r Reply) Read(into any) error { return json.Unmarshal(r.Body, into) }
 // name; where it is, and the key it is asked with, the composition says. If whatever runs this
 // dies, the same question is asked again under the same name, so it is done once. If the system
 // does not answer, this component does not hear of it: it is run again later.
+//
+// The code is the same wherever this component runs. Where the origin cannot be reached, or cannot reach the
+// system itself, a server in a building or a device asks, if it may. Then two errors say what became of it.
+// Offline: it was certainly not asked. MaybeDone: it was, and may have done it, so tell the person, and do not
+// ask again by yourself.
 func Outside(system, path string, body any) (Reply, error) {
 	return To[Reply](ask{"op": "outside", "system": system, "path": path, "body": body})
 }

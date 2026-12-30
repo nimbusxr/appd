@@ -24,7 +24,8 @@ const host = (kept) => ({
   info: () => ({ app: "a", scope: "main", name: "outer>own~next", entry: "e", artifact: "x@1.0.0", config: { limit: 5, of: ["a"] } }),
   subject: () => "ada",
   presented: () => ({ id: "p1", subject: "ada", scope: "shop", for: { scope: "main", method: "POST", path: "/returns", body: { a: 1 } }, records: ["a/b/c/d"] }),
-  outside: (q) => ({ status: 200, body: q.body }),
+  // (A printer that may have printed, a mail that nobody asked to be sent, and one that only looked and heard nothing.)
+  outside: (q) => ({ printer: () => refuse('[504] unknown: "printer" was asked and did not answer, so nobody knows whether it was done'), mail: () => refuse('[503] offline: only the origin asks "mail" anything'), slow: () => refuse('[504] "slow" does not answer') })[q.system]?.() ?? { status: 200, body: q.body },
   tool: (q) => ({ find: { status: 200, body: { hits: 1 } }, refuse: { status: 403, body: { error: { code: "REFUSED", message: "not yours", ...MORE } } }, wordless: { status: 422, body: null } })[q.name],
   // (Two systems that do not speak HTTP. On the way to the second nothing goes as it should.)
   connect: (q) => ({ away: () => refuse('[503] offline: only the origin asks "away" anything'), nowhere: () => refuse('[504] "nowhere" does not answer at db.example:5432'), quiet: () => ({ line: 1, at: q.at, user: null, mechanism: null }) }[q.system] ?? (() => ({ line: 0, at: "log-1.example:9092", user: "reader", mechanism: "SCRAM-SHA-256" })))(),

@@ -8,7 +8,7 @@ mod starter;
 component!(handle);
 
 fn why(e: Error) -> Value {
-    json!({ "message": e.message, "status": e.status, "offline": e.offline(), "fields": e.fields.into_iter().collect::<std::collections::BTreeMap<_, _>>(), "why": e.why })
+    json!({ "message": e.message, "status": e.status, "offline": e.offline(), "unknown": e.unknown(), "fields": e.fields.into_iter().collect::<std::collections::BTreeMap<_, _>>(), "why": e.why })
 }
 fn or_why(answer: Result) -> Value {
     answer.unwrap_or_else(why)
@@ -42,6 +42,7 @@ fn hosts() -> Result {
         "presented": [who.id, who.subject, who.known_in, who.scope, who.method, who.path, who.body, who.records],
         "now": now(), "minute": minute(), "uuid": uuid(), "sequence": sequence("orders")?,
         "outside": outside("bank", "/charge", json!({ "cents": 5 }))?, "look": outside_look("bank", "/rate", Value::Null)?, "put": outside_http("PUT", "bank", "/limits/ada", json!({ "cents": 7 }))?, "get": outside_http("GET", "bank", "/limits/ada", Value::Null)?, "check": outside_http_look("PUT", "bank", "/limits/check", json!({ "cents": 7 }))?,
+        "unanswered": [or_why(outside("printer", "/slips", json!({ "n": 1 }))), or_why(outside("mail", "/letters", json!({ "n": 1 }))), or_why(outside_look("slow", "/rate", Value::Null)), or_why(found(outside("printer", "/slips", json!({ "n": 2 }))).map(|_| json!("found")))],
         "tools": tool.iter().map(|t| json!([t.name, t.description, t.input, t.acts, t.team])).collect::<Vec<_>>(),
         "used": tools::look("shop.ui", "find", &json!({ "q": "tee" }))?, "refused": or_why(tools::look("shop.ui", "refuse", &json!({}))), "wordless": or_why(tools::look("shop.ui", "wordless", &json!({}))),
         "assistants": let_in.iter().map(|a| json!([a.id, a.name, a.address, a.shell, a.acts, a.since, a.used, a.ends])).collect::<Vec<_>>(), "cut": [assistants::cut_off("q1")?, assistants::cut_off("q9")?],
