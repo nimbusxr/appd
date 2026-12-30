@@ -11,7 +11,7 @@ A record is a small object with a name and a storage of its own. There is one of
 
 It is also the limit. Whoever wants something of a record waits for those who came before.
 
-Nobody creates one. `entity("loan", "emma", …)` reaches the record of that name whether anything was ever stored in it or not, and one that was only looked at leaves nothing behind.
+Nobody creates one. Whoever asks the `loan` called `emma` for something reaches the record of that name, whether anything was ever stored in it or not, and one that was only looked at leaves nothing behind.
 
 ## One record for each thing that is decided about
 
@@ -66,6 +66,44 @@ In the code, the loan asks the reader before it writes anything down:
 +        }
 ```
 
+```diff lang="go" title="library/loans/main.go"
+ 			to := appd.Arg[string](r, 0)
++			_, err := appd.Entity[any]("reader", to, "take", r.ID)
++			if err != nil {
++				return nil, err
++			}
+ 			appd.Put("to", to)
+ 			return map[string]any{"book": r.ID, "to": to}, nil
++		case "end":
++			who := appd.Get[string]("to")
++			if who == "" {
++				return nil, appd.Refuse(404, "nobody has it")
++			}
++			_, err := appd.Entity[any]("reader", who, "bring", r.ID)
++			if err != nil {
++				return nil, err
++			}
++			appd.Delete("to")
++			return map[string]any{"book": r.ID, "to": nil}, nil
+ 		case "look":
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+                 val who = state["to"]
+                 if (!who.none) refuse(409, "${who.text} has it")
++                entity("reader", r.arg(0).text, "take", r.id)
+                 state["to"] = r.arg(0)
+                 obj("book" to r.id, "to" to r.arg(0))
+             }
++            "end" -> {
++                val who = state["to"]
++                if (who.none) refuse(404, "nobody has it")
++                entity("reader", who.text, "bring", r.id)
++                state.delete("to")
++                obj("book" to r.id, "to" to null)
++            }
+```
+
 And this is the reader, with the two new addresses:
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
@@ -83,9 +121,11 @@ And this is the reader, with the two new addresses:
 +        // What one reader does. `r.id` is who it is about.
 +        ("entity:reader", "take") => {
 +            if state::list("book:").len() >= 3 {
-+                return refuse(409, format!("{} has three books", r.id));
++                let who = &r.id;
++                return refuse(409, format!("{who} has three books"));
 +            }
-+            state::put(&format!("book:{}", text(r.arg(0))), &json!(now()));
++            let row = format!("book:{}", text(r.arg(0)));
++            state::put(&row, &json!(now()));
 +            Ok(Value::Null)
 +        }
 +        ("entity:reader", "bring") => {
@@ -100,6 +140,83 @@ And this is the reader, with the two new addresses:
 +            Ok(json!({ "reader": r.id, "books": books }))
 +        }
          _ => unknown(r),
+```
+
+```diff lang="go" title="library/loans/main.go"
+-import appd "github.com/nimbusxr/appd/sdk/go"
++import (
++	"strings"
++
++	appd "github.com/nimbusxr/appd/sdk/go"
++)
+ …
++	// DELETE /loans/:book
++	case "Return":
++		book := r.HTTP().Param("book")
++		loan, err := appd.Entity[any]("loan", book, "end")
++		if err != nil {
++			return nil, err
++		}
++		return appd.OK(loan)
++	// GET /readers/:name
++	case "Reader":
++		name := r.HTTP().Param("name")
++		reader, err := appd.Entity[any]("reader", name, "look")
++		if err != nil {
++			return nil, err
++		}
++		return appd.OK(reader)
++
++	// What one reader does. `r.ID` is who it is about.
++	case "entity:reader":
++		switch r.Method {
++		case "take":
++			if len(appd.List("book:")) >= 3 {
++				return nil, appd.Refuse(409, "%s has three books", r.ID)
++			}
++			appd.Put("book:"+appd.Arg[string](r, 0), appd.Now())
++			return nil, nil
++		case "bring":
++			appd.Delete("book:" + appd.Arg[string](r, 0))
++			return nil, nil
++		case "look":
++			books := []string{}
++			for _, row := range appd.List("book:") {
++				books = append(books, strings.TrimPrefix(row.Key, "book:"))
++			}
++			return map[string]any{"reader": r.ID, "books": books}, nil
++		}
+ 	}
+ 	return appd.Unknown(r)
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
++        // DELETE /loans/:book
++        "Return" -> ok(entity("loan", r.http.param("book"), "end"))
++        // GET /readers/:name
++        "Reader" -> ok(entity("reader", r.http.param("name"), "look"))
++
++        // What one reader does. `r.id` is who it is about.
++        "entity:reader" -> when (r.method) {
++            "take" -> {
++                val books = state.list("book:")
++                if (books.size >= 3) {
++                    refuse(409, "${r.id} has three books")
++                }
++                state["book:${r.arg(0).text}"] = now()
++            }
++            "bring" -> state.delete("book:${r.arg(0).text}")
++            "look" -> {
++                val books = state.list("book:").map { (key) ->
++                    key.removePrefix("book:")
++                }
++                obj("books" to books, "reader" to r.id)
++            }
++            else -> unknown(r)
++        }
+         else -> unknown(r)
+     }
+ }
 ```
 
 The order in `lend` matters: first the loan looks whether it is free, then it asks the reader, and only then it stores something. If the reader says no, nothing has changed anywhere.
@@ -219,7 +336,20 @@ Then store it in the new form:
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
 -            state::put("to", r.arg(0));
-+            state::put("to", &json!({ "reader": r.arg(0), "since": now() }));
++            let had = json!({ "reader": r.arg(0), "since": now() });
++            state::put("to", &had);
+```
+
+```diff lang="go" title="library/loans/main.go"
+-			appd.Put("to", to)
++			had := map[string]any{"reader": to, "since": appd.Now()}
++			appd.Put("to", had)
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+-                state["to"] = r.arg(0)
++                val had = obj("reader" to r.arg(0), "since" to now())
++                state["to"] = had
 ```
 
 The first terminal says what is wrong with that:
@@ -252,10 +382,13 @@ Now let the code read both. The old form is told from the new one in one place, 
 ```diff lang="rust" title="library/loans/src/lib.rs"
  component!(handle);
  
-+/// Who has the book, and since when. At schema 1 there was only a name.
++/// Who has the book, and since when. At schema 1 it was only a name.
 +fn had() -> Option<Value> {
 +    let to = state::get("to")?;
-+    Some(if to.is_string() { json!({ "reader": to, "since": null }) } else { to })
++    if to.is_string() {
++        return Some(json!({ "reader": to, "since": null }));
++    }
++    Some(to)
 +}
 +
  fn handle(r: &Request) -> Result {
@@ -263,7 +396,8 @@ Now let the code read both. The old form is told from the new one in one place, 
 -            if let Some(who) = state::get("to") {
 -                return refuse(409, format!("{} has it", text(&who)));
 +            if let Some(had) = had() {
-+                return refuse(409, format!("{} has it", text(&had["reader"])));
++                let who = text(&had["reader"]);
++                return refuse(409, format!("{who} has it"));
              }
  …
 -            let Some(who) = state::get("to") else {
@@ -271,11 +405,75 @@ Now let the code read both. The old form is told from the new one in one place, 
                  return refuse(404, "nobody has it");
              };
 -            entity("reader", &text(&who), "bring", json!([r.id]))?;
-+            entity("reader", &text(&had["reader"]), "bring", json!([r.id]))?;
++            let who = text(&had["reader"]);
++            entity("reader", &who, "bring", json!([r.id]))?;
  …
 -            Ok(json!({ "book": r.id, "to": state::get("to") }))
 +            let had = had().unwrap_or_default();
-+            Ok(json!({ "book": r.id, "to": had["reader"], "since": had["since"] }))
++            let (who, since) = (&had["reader"], &had["since"]);
++            Ok(json!({ "book": r.id, "to": who, "since": since }))
+```
+
+```diff lang="go" title="library/loans/main.go"
+ func main() {}
+ 
++// Who has the book, and since when. At schema 1 it was only a name.
++func loaned() map[string]any {
++	switch to := appd.Get[any]("to").(type) {
++	case string:
++		return map[string]any{"reader": to, "since": nil}
++	case map[string]any:
++		return to
++	}
++	return nil
++}
++
+ func handle(r *appd.Request) (any, error) {
+ …
+-			if who := appd.Get[string]("to"); who != "" {
++			if who := loaned()["reader"]; who != nil {
+ 				return nil, appd.Refuse(409, "%s has it", who)
+ 			}
+ …
+-			who := appd.Get[string]("to")
++			who, _ := loaned()["reader"].(string)
+ 			if who == "" {
+ …
+-			to := appd.Get[any]("to")
+-			return map[string]any{"book": r.ID, "to": to}, nil
++			had := loaned()
++			return map[string]any{
++				"book":  r.ID,
++				"to":    had["reader"],
++				"since": had["since"],
++			}, nil
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+ import kotlin.wasm.WasmExport
+ 
++// Who has the book, and since when. At schema 1 it was only a name.
++fun loaned() = state["to"].let { had ->
++    if (had.none || !had["reader"].none) had
++    else obj("reader" to had, "since" to null)
++}
++
+ @WasmExport("appd_handle")
+ …
+-                val who = state["to"]
++                val who = loaned()["reader"]
+                 if (!who.none) refuse(409, "${who.text} has it")
+ …
+-                val who = state["to"]
++                val who = loaned()["reader"]
+                 if (who.none) refuse(404, "nobody has it")
+ …
+-            "look" -> obj("book" to r.id, "to" to state["to"])
++            "look" -> {
++                val had = loaned()
++                val (who, since) = had["reader"] to had["since"]
++                obj("book" to r.id, "since" to since, "to" to who)
++            }
 ```
 
 And say so:
@@ -320,12 +518,12 @@ Leave a number in `reads` for as long as there may be such a record. appd keeps 
 
 ## While you write one
 
-- **Store it before you answer.** A record's memory is gone when nobody has asked it for some seconds, or its machine is replaced. What matters goes through `state::put`, never into a variable.
-- **Many small rows, not one that grows.** The reader has a row for each book, `book:emma`, and reads them with `state::list("book:")`. One list that everything is added to is read and written whole each time, and is slower every day.
+- **Store it before you answer.** A record's memory is gone when nobody has asked it for some seconds, or its machine is replaced. What matters goes through :rust[`state::put`]:go[`Put`]:kotlin[`state`], never into a variable.
+- **Many small rows, not one that grows.** The reader has a row for each book, `book:emma`, and reads them with :rust[`state::list("book:")`]:go[`List("book:")`]:kotlin[`state.list("book:")`]. One list that everything is added to is read and written whole each time, and is slower every day.
 - **Name it by something you can work out, and not by a person's name.** The loan of *Emma* is `loan/emma`, so nobody has to ask where it is. Our readers are called `Ada` and `Grace` because nobody signs in to this library yet. Where people have accounts, use the account's id: a name can change, and it says who it is about to everybody who sees the address.
-- **Ask appd for the time, for ids and for numbers**: `now()`, `uuid()`, `sequence()`. A machine can fail between any two steps. appd then runs the change again and hands out the same ones, so nothing happens twice.
-- **Never count to a number that somebody is told.** "Loan 17", worked out from how many loans a record holds, may be loan 18 once a device without a connection has sent in what it did meanwhile. A number from `sequence()` stays with the change it was handed out for, wherever that is run again. For a device to have some to hand out while it is cut off, the manifest gives the [sequence](/references/manifest/#sequences) a `lease`. Such numbers have gaps. "Three people are before you" may be counted, as long as you show it as something that changes.
-- **A record asks nobody outside the application.** While it waited for a payment provider, everybody who wants the record would wait too, so appd refuses it. The component does it, before or after, with `outside`.
+- **Ask appd for the time, for ids and for numbers**: :rust[`now()`, `uuid()`, `sequence()`]:go[`Now()`, `UUID()`, `Sequence()`]:kotlin[`now()`, `uuid()`, `sequence()`]. A machine can fail between any two steps. appd then runs the change again and hands out the same ones, so nothing happens twice.
+- **Never count to a number that somebody is told.** "Loan 17", worked out from how many loans a record holds, may be loan 18 once a device without a connection has sent in what it did meanwhile. A number from :rust[`sequence()`]:go[`Sequence()`]:kotlin[`sequence()`] stays with the change it was handed out for, wherever that is run again. For a device to have some to hand out while it is cut off, the manifest gives the [sequence](/references/manifest/#sequences) a `lease`. Such numbers have gaps. "Three people are before you" may be counted, as long as you show it as something that changes.
+- **A record asks nobody outside the application.** While it waited for a payment provider, everybody who wants the record would wait too, so appd refuses it. The component does it, before or after, with :rust[`outside`]:go[`Outside`]:kotlin[`outside`].
 - **What has to be done every so often** is said in the manifest with [`every`](/references/manifest/#every).
 
 ## How much one record can do

@@ -25,7 +25,7 @@ The address comes first:
    ],
 ```
 
-`Follow` looks at the loan as `Look` does, and answers with `going_on`:
+`Follow` looks at the loan as `Look` does, and answers with :rust[`going_on`]:go[`GoingOn`]:kotlin[`goingOn`]:
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
              ok(entity("loan", &book, "look", json!([]))?)
@@ -34,7 +34,8 @@ The address comes first:
 +        ("Follow", _) => {
 +            let asked = r.http();
 +            let book = asked.param("book");
-+            let now = entity("loan", &book, "look", json!([]))?.to_string();
++            let loan = entity("loan", &book, "look", json!([]))?;
++            let now = loan.to_string();
 +            let news = if now == asked.follows {
 +                String::new()
 +            } else {
@@ -44,7 +45,42 @@ The address comes first:
 +        }
 ```
 
-`going_on` takes the kind of text it is, what there is to tell, and a note of where you left off. appd sends the text and keeps the connection open. As soon as the loan changes, it asks `Follow` again and gives it the note back, as `follows`. The first time that is empty.
+```diff lang="go" title="library/loans/main.go"
+-import appd "github.com/nimbusxr/appd/sdk/go"
++import (
++	"encoding/json"
++
++	appd "github.com/nimbusxr/appd/sdk/go"
++)
+ …
+ 		return appd.OK(loan)
++	// GET /loans/:book/live
++	case "Follow":
++		book := r.HTTP().Param("book")
++		loan, err := appd.Entity[json.RawMessage]("loan", book, "look")
++		if err != nil {
++			return nil, err
++		}
++		now, news := string(loan), ""
++		if now != r.HTTP().Follows {
++			news = "data: " + now + "\n\n"
++		}
++		return appd.GoingOn("text/event-stream", news, now)
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+         "Look" -> ok(entity("loan", r.http.param("book"), "look"))
++        // GET /loans/:book/live
++        "Follow" -> {
++            val book = r.http.param("book")
++            val now = entity("loan", book, "look").toString()
++            val told = now == r.http.follows
++            val news = if (told) "" else "data: $now\n\n"
++            goingOn("text/event-stream", news, now)
++        }
+```
+
+:rust[`going_on`]:go[`GoingOn`]:kotlin[`goingOn`] takes the kind of text it is, what there is to tell, and a note of where you left off. appd sends the text and keeps the connection open. As soon as the loan changes, it asks `Follow` again and gives it the note back, as :rust[`follows`]:go[`Follows`]:kotlin[`follows`]. The first time that is empty.
 
 Here the note is the loan as Maya was last told of it. If it is still the same, there is no news, and an empty text sends nothing. A note has room for 4 KB.
 
@@ -94,6 +130,35 @@ So far no book can be brought back. We'll add that now, and leave Maya's termina
          ("entity:loan", "look") => {
 ```
 
+```diff lang="go" title="library/loans/main.go"
++	// DELETE /loans/:book
++	case "Return":
++		book := r.HTTP().Param("book")
++		loan, err := appd.Entity[any]("loan", book, "end")
++		if err != nil {
++			return nil, err
++		}
++		return appd.OK(loan)
+ 	// GET /loans/:book/live
+ …
++		case "end":
++			appd.Delete("to")
++			return map[string]any{"book": r.ID, "to": nil}, nil
+ 		case "look":
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
++        // DELETE /loans/:book
++        "Return" -> ok(entity("loan", r.http.param("book"), "end"))
+         // GET /loans/:book/live
+ …
++            "end" -> {
++                state.delete("to")
++                obj("book" to r.id, "to" to null)
++            }
+             "look" -> obj("book" to r.id, "to" to state["to"])
+```
+
 ```console stays
 [appd] library has the new loans (… s)
 ```
@@ -131,7 +196,7 @@ There, give each thing a number when you store it, and make the note the number 
 
 ## When it ends
 
-- **After half an hour.** Whoever wants more asks again. Where nothing may be missed, let the address say where they are, as in `/live?after=41`, and begin there when `follows` is empty.
+- **After half an hour.** Whoever wants more asks again. Where nothing may be missed, let the address say where they are, as in `/live?after=41`, and begin there when :rust[`follows`]:go[`Follows`]:kotlin[`follows`] is empty.
 - **When somebody may not hear it any more.** appd asks as the person who listens, each time. Once they have signed out, the answer ends instead of telling them the next change. Where nothing changes, it ends within 20 seconds.
 - **Never because others began.** One person can have 100 of these open at once, and an application 4,000, unless its [composition](/references/composition/#answers-that-go-on) says otherwise. Whoever asks for one more is told `429`, with `retry-after`, and those that are open go on.
 - **When a device loses its connection, and when it is back.** Whoever asks a [device](/guides/offline/) hears what happens at the origin, and once the device is cut off, what happens there. In between the answer ends, because somebody else gives it from then on. Whoever wants more asks again.

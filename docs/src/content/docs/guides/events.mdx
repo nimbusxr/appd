@@ -16,36 +16,75 @@ In this guide the library of the [tutorial](/tutorials/first-app/) says that a b
 ```diff lang="rust" title="library/loans/src/lib.rs"
 -            created(entity("loan", &book, "lend", json!([to]))?)
 +            let loan = entity("loan", &book, "lend", json!([to]))?;
-+            event("loan.begun", &book, json!({ "to": to }))?;
++            let begun = json!({ "to": to });
++            event("loan.begun", &book, begun)?;
++            created(loan)
+```
+
+```diff lang="go" title="library/loans/main.go"
++		begun := map[string]any{"to": to}
++		if err := appd.Event("loan.begun", book, begun); err != nil {
++			return nil, err
++		}
+ 		return appd.Created(loan)
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+-            created(entity("loan", book, "lend", to))
++            val loan = entity("loan", book, "lend", to)
++            val begun = obj("to" to to)
++            event("loan.begun", book, begun)
 +            created(loan)
 ```
 
 | | |
 |---|---|
 | `loan.begun` | What happened. The part before the dot says to what |
-| `&book` | What it is about. Use the same for all that happens to one thing |
-| `json!({ "to": to })` | What others may know. They hear this, and nothing else that the component keeps |
+| `book` | What it is about. Use the same for all that happens to one thing |
+| `begun` | What others may know. They hear this, and nothing else that the component keeps |
 
-If the book is on loan already, `lend` refuses, the `?` ends the request there, and nobody is told anything. The same is true where the request fails later on, in another component.
-
-The line is `appd.Event("loan.begun", book, …)` in Go and `event("loan.begun", book, …)` in Kotlin.
+If the book is on loan already, `lend` refuses, the request ends there, and nobody is told anything. The same is true where the request fails later on, in another component.
 
 ## Say which is newer
 
 Two events may arrive in another order than they happened. Dune comes back and goes out again, and whoever listens hears of the second loan first. The truth is in the record. So let the record count its own changes, and say that number as well:
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
-             let loan = entity("loan", &book, "lend", json!([to]))?;
--            event("loan.begun", &book, json!({ "to": to }))?;
-+            event("loan.begun", &book, json!({ "to": to, "nth": loan["nth"] }))?;
-             created(loan)
-…
+-            let begun = json!({ "to": to });
++            let begun = json!({ "to": to, "nth": loan["nth"] });
+ …
              state::put("to", r.arg(0));
 -            Ok(json!({ "book": r.id, "to": r.arg(0) }))
 +            let nth = state::get("nth").map_or(0, |n| int(&n)) + 1;
 +            state::put("nth", &json!(nth));
 +            Ok(json!({ "book": r.id, "to": r.arg(0), "nth": nth }))
          }
+```
+
+```diff lang="go" title="library/loans/main.go"
+-		loan, err := appd.Entity[any]("loan", book, "lend", to)
++		loan, err := appd.Entity[map[string]any]("loan", book, "lend", to)
+ …
+-		begun := map[string]any{"to": to}
++		begun := map[string]any{"to": to, "nth": loan["nth"]}
+ …
+ 			appd.Put("to", to)
+-			return map[string]any{"book": r.ID, "to": to}, nil
++			nth := appd.Get[int]("nth") + 1
++			appd.Put("nth", nth)
++			return map[string]any{"book": r.ID, "to": to, "nth": nth}, nil
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+-            val begun = obj("to" to to)
++            val begun = obj("nth" to loan["nth"], "to" to to)
+ …
+                 state["to"] = r.arg(0)
+-                obj("book" to r.id, "to" to r.arg(0))
++                val nth = state["nth"].int + 1
++                state["nth"] = nth
++                obj("book" to r.id, "nth" to nth, "to" to r.arg(0))
+             }
 ```
 
 A record does one thing at a time, so no number is given twice. Whoever listens keeps the highest number they have heard for each book, and leaves out what comes with a lower one.
@@ -62,8 +101,8 @@ A record does one thing at a time, so no number is given twice. Whoever listens 
 
 ## When not to
 
-- **For what the reader is waiting for.** Whether a deposit was paid has to be known before the book goes out. Ask that system directly, with `outside`.
-- **For another component of the same application.** It is asked with `call`.
+- **For what the reader is waiting for.** Whether a deposit was paid has to be known before the book goes out. Ask that system directly, with :rust[`outside`]:go[`Outside`]:kotlin[`outside`].
+- **For another component of the same application.** It is asked with :rust[`call`]:go[`Call`]:kotlin[`call`].
 - **If your application runs in two regions.** A region that is lost may take something back that others have heard of already. That is not solved yet.
 
 ## An example: into Kafka

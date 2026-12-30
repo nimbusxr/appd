@@ -111,7 +111,13 @@ Nothing is fetched from any address of ours. These are the hosts, found by insta
 | Homebrew | `github.com` for the formula, `release-assets.githubusercontent.com` for the download, and what Homebrew itself needs |
 | Checking where a download was built | `api.github.com`, `tuf-repo.github.com`, `tuf-repo-cdn.sigstore.dev`, `tmaproduction.blob.core.windows.net` |
 
-Once it is installed, appd asks nobody outside for anything by itself. Building a component does: for one in Rust, Cargo asks `index.crates.io` and `static.crates.io`, and `github.com` for the SDK.
+Once it is installed, appd asks nobody outside for anything by itself. Building a component does, for the SDK and for what else it is made with:
+
+| For a component in | Hosts |
+|---|---|
+| Rust | `index.crates.io`, `static.crates.io`, and `github.com` for the SDK |
+| Go | `proxy.golang.org`, `sum.golang.org`, and `storage.googleapis.com` where Go has to fetch a newer Go |
+| Kotlin | `plugins.gradle.org`, `repo.maven.apache.org`, and `github.com` with `release-assets.githubusercontent.com` for Binaryen, which makes the module small |
 
 ### A mirror of your own
 

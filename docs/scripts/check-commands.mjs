@@ -37,7 +37,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { fences } from '../src/lib/fences.mjs';
+import { fences, linesOf } from '../src/lib/fences.mjs';
 import { LANGUAGES, RUST_ONLY } from '../src/lib/languages.mjs';
 
 const docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), root = path.resolve(docs, '..');
@@ -148,7 +148,7 @@ function release() {
 }
 /** The images that a page names, each built here, under its name. One that somebody has already is theirs, and is not replaced. */
 function images(page) {
-	const text = [...(AFTER[page] ? [AFTER[page]] : []), page].map((one) => fs.readFileSync(`src/content/docs/${one}.md`, 'utf8')).join('\n');
+	const text = [...(AFTER[page] ? [AFTER[page]] : []), page].flatMap(linesOf).join('\n');
 	const ours = new Set(text.match(/ghcr\.io\/nimbusxr\/appd:\d+\.\d+\.\d+/g));
 	for (const name of ours) {
 		if (made.includes(name)) continue;

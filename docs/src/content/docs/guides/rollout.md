@@ -56,10 +56,28 @@ For a [server somewhere else](/guides/servers/) the commands are the same. `APPD
 
 ```diff lang="rust" title="library/holds/src/lib.rs"
          ("entity:hold", "keep") => {
-+            if let Some(had) = state::get("for").filter(|had| had != r.arg(0)) {
-+                return refuse(409, format!("already kept for {}", text(&had)));
++            let had = text(&state::get("for").unwrap_or_default());
++            if !had.is_empty() && had != text(r.arg(0)) {
++                return refuse(409, format!("already kept for {had}"));
 +            }
              state::put("for", r.arg(0));
+```
+
+```diff lang="go" title="library/holds/main.go"
+ 			who := appd.Arg[string](r, 0)
++			if had := appd.Get[string]("for"); had != "" && had != who {
++				return nil, appd.Refuse(409, "already kept for %s", had)
++			}
+ 			appd.Put("for", who)
+```
+
+```diff lang="kotlin" title="library/holds/src/wasmWasiMain/kotlin/Holds.kt"
+             "keep" -> {
++                val had = state["for"]
++                if (!had.none && had != r.arg(0)) {
++                    refuse(409, "already kept for ${had.text}")
++                }
+                 state["for"] = r.arg(0)
 ```
 
 We also want to know whether people still get what they came for. A component can count that. It does so where it happens, and says in its manifest what it counts:
@@ -68,6 +86,24 @@ We also want to know whether people still get what they came for. A component ca
 -            created(entity("hold", &book, "keep", json!([who]))?)
 +            let kept = entity("hold", &book, "keep", json!([who]))?;
 +            count("kept", 1)?;
++            created(kept)
+```
+
+```diff lang="go" title="library/holds/main.go"
+ 		hold, err := appd.Entity[any]("hold", book, "keep", who)
+ 		if err != nil {
+ 			return nil, err
+ 		}
++		if err := appd.Count("kept", 1); err != nil {
++			return nil, err
++		}
+ 		return appd.Created(hold)
+```
+
+```diff lang="kotlin" title="library/holds/src/wasmWasiMain/kotlin/Holds.kt"
+-            created(entity("hold", book, "keep", who))
++            val kept = entity("hold", book, "keep", who)
++            count("kept")
 +            created(kept)
 ```
 
