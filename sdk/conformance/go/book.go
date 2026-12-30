@@ -94,6 +94,9 @@ func allBlocks() (any, error) {
 		Grid(2, Text("Remove").Press(Send("DELETE", "/loans/emma", nil).Disabled(true))),
 		Text("Lend").Press(Post("/lend/emma", Object{}).Owner("To lend this book")),
 		Text("Pay the fee").Press(Post("/fees", Object{"loan": "l-7", "came": Chosen("came")}).Visiting("{address}", "came")),
+		Text("Hand it back").Press(Post("/returns", Object{"book": "emma"}).Sign(blocks.Sign{Agrees: "Hand back Emma", Into: "code", Holds: new("30s"), Records: &[]string{"main/card/ada"}, Came: new("answer")})),
+		Agreed("a-7"),
+		Piece("code", Object{"text": Slip("a-7")}),
 		Piece("scanner", Object{"name": "code"}).On("found", To("book", map[string]string{"id": "emma"})).On("lost", Put("code", "")),
 		Over(Text("Lend it").Drag(blocks.Drag{Y: &blocks.Dragged{Name: "lend", OfSize: new(true), Stops: &[]blocks.Stop{{At: 0}, {At: 1, Label: new("Close")}}}}).
 			Follow(blocks.Follow{TranslateY: &blocks.Followed{Chosen: "lend", OfSize: new(true)}})).Close(Put("lend", 1)).Show(Below("lend", 1)),

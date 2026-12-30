@@ -125,6 +125,14 @@ func Day(date string) Block { return TextOf(blocks.Text{Date: &date}) }
 // Refusal is why the last press was refused, for the field of this name. While there is nothing to say, it is not there.
 func Refusal(field string) Block { return TextOf(blocks.Text{Refusal: &field}) }
 
+// Agreed is the sentence somebody said yes to on their own device, on the screen of what they came for: Agreed(who.ID), of appd.WhoPresented. The device that
+// read it draws it, and no component is told it.
+func Agreed(id string) Block { return TextOf(blocks.Text{Agreed: &id}) }
+
+// Slip is this device's signed word on what it did for somebody who had agreed to it, for a piece that hands it to theirs:
+// Piece("code", Object{"text": Slip(who.ID)}). The piece is told nothing for it until that is done.
+func Slip(id string) Object { return Object{"$slip": id} }
+
 // Line is one line in parts, each a text with a style of its own: Line(Text("Due back on "), Time(due, blocks.Date)).
 func Line(parts ...Block) Block {
 	spans := []map[string]any{}
@@ -418,6 +426,11 @@ func (p Press) Aside() Press { p.Press.Aside = new(true); return p }
 // Owner: the device asks for its owner first, and says what for: "To lend this book". Without their yes nothing happens. It protects
 // who left their device lying open; nothing of it is sent, and it proves nothing to a component.
 func (p Press) Owner(whatFor string) Press { p.Press.Owner = &whatFor; return p }
+
+// Sign: the device signs it instead of sending it, once the person said yes to the sentence in Agrees. What was signed then stands under the name in Into, for a
+// Piece that hands it to another device: Post("/returns", body).Sign(blocks.Sign{Agrees: "Hand back Emma at the main library", Into: "code"}). There it is
+// done in their name, and neither side needs a connection. Where a device cannot sign, Refusal of that name says why.
+func (p Press) Sign(what blocks.Sign) Press { p.Press.Sign = &what; return p }
 
 // Visiting: somebody goes to an address outside for it, does something there that only they can do, and what they come back with is sent under
 // the name came: Post("/fees", Object{"loan": "l-7", "came": Chosen("came")}).Visiting("{address}", "came"). Where to names something of

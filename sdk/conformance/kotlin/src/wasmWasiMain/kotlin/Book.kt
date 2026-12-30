@@ -77,6 +77,9 @@ fun allBlocks() = show(
     grid(listOf(text("Remove").press(send("DELETE", "/loans/emma").disabled(true))), columns = 2),
     text("Lend").press(post("/lend/emma", obj()).owner("To lend this book")),
     text("Pay the fee").press(post("/fees", obj("loan" to "l-7", "came" to chosen("came"))).visiting("{address}", "came")),
+    text("Hand it back").press(post("/returns", obj("book" to "emma")).sign("Hand back Emma", "code", "30s", listOf("main/card/ada"), "answer")),
+    agreed("a-7"),
+    piece("code", obj("text" to slip("a-7"))),
     piece("scanner", obj("name" to "code")).on("found", to("book", "id" to "emma")).on("lost", put("code", "")),
     over(text("Lend it").drag(Drag(y = Dragged(name = "lend", ofSize = true, stops = listOf(Stop(0.0), Stop(1.0, "Close")))))
         .follow(Follow(translateY = Followed("lend", ofSize = true))), close = put("lend", 1)).show(below("lend", 1.0)),
