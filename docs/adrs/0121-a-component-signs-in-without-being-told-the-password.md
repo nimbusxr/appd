@@ -20,7 +20,7 @@ outside:
     tcp: log-1.example:9093
     tls: true                              # or `own`: see below
     user: reader
-    password: { $secret: log/reader }      # or the password itself
+    password: { $secret: log/reader }      # never the password itself (ADR 156)
     mechanism: SCRAM-SHA-256               # only where the password is good for one of several ways
 ```
 

@@ -20,8 +20,8 @@ const manages = managementOf(flags.to);
 function pass(req, res, to, headers, body) {
   const { hostname, port } = new URL(to);
   const on = request({ hostname: flags.through ?? hostname, port, method: req.method, path: req.url, headers }, (said) => { res.writeHead(said.statusCode, said.rawHeaders); said.pipe(res); said.on("error", () => res.destroy()); });
-  // Where nobody answers, nobody answers here.
-  on.on("error", () => res.destroy());
+  // Where nobody answers, nobody answers here. (Unless whoever asked had gone first, the log says why.)
+  on.on("error", (error) => { if (!res.destroyed) console.error(`[operator] ${new Date().toISOString()} ${req.method} ${req.url}: ${error.message}${on.reusedSocket ? ", on a connection that was there" : ""}`); res.destroy(); });
   res.on("close", () => on.destroy());
   if (body === undefined) req.pipe(on); else on.end(body);
 }

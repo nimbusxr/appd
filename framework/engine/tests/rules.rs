@@ -662,6 +662,28 @@ fn a_component_whose_configuration_names_a_secret_stays_at_the_origin() {
 }
 
 #[test]
+fn a_component_whose_configuration_has_a_key_written_out_is_on_no_device() {
+    let u = universe();
+    let said = |config: Json| {
+        let mut s = Sim::new(&u);
+        install_entry(&mut s.state, "main", "bag", held(&u, "bag@1.0.0", None, config)).unwrap();
+        s.settle();
+        embedding_of(&s, "bag")
+    };
+    let (stays, goes) = (json!([null, true, "key"]), json!([true, true, null]));
+    // By what it is called, wherever it stands, and by what the best known begin with.
+    for key in [json!({ "apiKey": "made-up-1" }), json!({ "maps": [{ "access_token": "made-up-made-up-made-up" }] }), json!({ "client-secret": "made-up-2" }), json!({ "of": format!("sk_{}_made_up_1", "live") }), json!({ "certificate": "-----BEGIN PRIVATE KEY-----\nMC4" })] {
+        assert_eq!(said(key.clone()), stays, "{key}");
+    }
+    // The name of a secret is no key, and says by itself where the component runs.
+    assert_eq!(said(json!({ "apiKey": { "$secret": "maps/provider-key-1" } })), json!([null, true, "secret"]));
+    // What is no key, what anybody may see, and what no device is sent.
+    for fine in [json!({ "token": "/token", "keys": "https://sign-in.example/keys" }), json!({ "labels": { "password": "Password" } }), json!({ "publicKey": "made-up-3" }), json!({ "publishable_api_key": "made-up-made-up-made-up" }), json!({ "tokens": 30, "secret": true }), json!({ "passwords": "at-least-12" }), json!({ "outside": { "mail": { "password": "made-up-4" } } })] {
+        assert_eq!(said(fine.clone()), goes, "{fine}");
+    }
+}
+
+#[test]
 fn holding_a_component_back_restarts_nothing_at_the_origin() {
     let u = universe();
     let mut s = Sim::new(&u);

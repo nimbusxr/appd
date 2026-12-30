@@ -86,7 +86,7 @@ Feature: Independent replacement
     Given a PUT request to /_admin/apps/replacement-inflight/composition
     And a request payload using an application/json ../examples/omnichannel/compositions/online-store.json resource
     And the request payload properties are:
-      | scopes.ecommerce.components.payments | {"artifact":"payments@1.0.0","config":{"outside":{"provider":{"url":"http://provider.localhost:8789/v1","key":"sk_replacement_inflight"}}}} |
+      | scopes.ecommerce.components.payments | {"artifact":"payments@1.0.0","config":{"outside":{"provider":{"url":"http://provider.localhost:8789/v1","key":{"$secret":"made-up/sk_replacement_inflight"}}}}} |
     And the request is executed
     And a 2nd ordered GET request to /replacement-inflight/ecommerce/payments/pay-slow
     When the helper command is run with 'overlap acceptance/features/appd/independent-replacement/slow-charge.json acceptance/features/appd/independent-replacement/replace-payments.json --once http://127.0.0.1:8789/books/sk_replacement_inflight:times=1'

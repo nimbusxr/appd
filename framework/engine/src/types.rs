@@ -552,7 +552,8 @@ pub struct EntrySpec {
     /// Which component, and which version of it.
     pub artifact: ArtifactRef,
     pub manifest: Manifest,
-    /// The settings its code is given.
+    /// The settings its code is given. A system that it asks is under `outside`: where it is, and the name of the key it is asked with.
+    /// The code is told neither.
     #[serde(default)]
     pub config: Json,
     /// Offered to these subjects only; to everyone when left out. Changing it restarts nothing.

@@ -93,7 +93,7 @@ pub struct EpisodeView {
     #[ts(optional)]
     pub may: Option<Allow>,
     /// Why it is embedded on less than its team says: "composition" (the composition holds it
-    /// back) or "secret" (its configuration names one, and a secret never leaves the origin).
+    /// back), "secret" (its configuration names one, and a secret never leaves the origin), or "key" (something in it looks like one, written out).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub held: Option<String>,

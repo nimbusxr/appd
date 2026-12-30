@@ -28,7 +28,7 @@ compositions:
               hosts: ["localhost:19294", "localhost:19295"]
               tls: own
               user: console
-              password: made-up-for-the-scenarios
+              password: { $secret: made-up/made-up-for-the-scenarios }
               # (As in examples/kafka/README.md.)
               says:
                 - { size: 4, of: [{ hex: 0011 0001 00000000 ffff }, { size: 2, of: PLAIN }] }

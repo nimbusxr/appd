@@ -15,13 +15,14 @@
 //! status. A GET changes nothing, and is for a request that only looks as well; so is a POST or a PUT of which the component says
 //! that it changes nothing there either. It is believed: only it knows the system.
 use crate::carries::CARRIES_SAID;
+use crate::passwords;
 use crate::refusals::plain;
 use crate::sign;
 use crate::tools::encode;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use ts_rs::TS;
-use appd_engine::Json;
+use appd_engine::{names_a_secret, typed_key, Json};
 
 /// What a component was told by a system outside.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -280,6 +281,48 @@ pub fn given(config: &Value) -> Value {
     given
 }
 
+/// The configuration as a node is told it: of the systems outside the names, and nothing beside them. (Not a list of them, as `given` has:
+/// a node with an earlier appd makes that out of this.)
+pub fn named(config: &Value) -> Value {
+    let mut named = config.clone();
+    if let Some(outside) = named.get_mut("outside") {
+        *outside = Value::Object(outside.as_object().into_iter().flatten().map(|(system, _)| (system.clone(), json!({}))).collect());
+    }
+    named
+}
+
+/// Is a key written out in what a composition says of the systems outside? Then why it is refused, which has the key nowhere in it. A composition is
+/// a file that people send each other, and what it says can be read again: so it names a secret, and `appd secret` keeps what that is.
+pub fn typed(config: &Value) -> Option<String> {
+    let instead = |what: String, say: String| Some(format!("{what} is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> <value>`, and say {say}: {{ $secret: <name> }}"));
+    config["outside"].as_object()?.iter().find_map(|(system, to)| {
+        if let Some(what) = ["key", "password"].into_iter().find(|what| to[what].is_string()) {
+            return instead(format!("the {what} of \"{system}\""), what.into());
+        }
+        let tells = |header: &str| ["key", "token", "secret", "auth", "password"].iter().any(|word| header.to_ascii_lowercase().contains(word));
+        let header = to["headers"].as_object()?.iter().find(|(header, value)| value.is_string() && tells(header))?.0;
+        instead(format!("the header \"{header}\" of \"{system}\", which looks like a key,"), header.clone())
+    })
+}
+
+/// Why a composition is refused for what it says of keys and passwords.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct Miswritten {
+    pub code: String,
+    pub message: String,
+}
+/// Is it? Asked when a composition is applied, so that whoever writes one hears of it. `manifest` is the component's, and `embed` what the composition says of
+/// embedding it: a component that devices are given takes its configuration there, so nothing that looks like a key may be in that.
+pub fn miswritten(config: &Value, manifest: &Value, embed: &Value) -> Option<Miswritten> {
+    let no = |code: &str, message: String| Some(Miswritten { code: code.into(), message });
+    if let Some(why) = typed(config) { return no("TYPED_KEY", why); }
+    if let Some(why) = passwords::unsaid(config) { return no("BAD_OUTSIDE", why); }
+    let embedded = !matches!(manifest["embed"], Value::Null | Value::Bool(false)) && *embed != Value::Bool(false);
+    // (One that names a secret is at the origin whatever it says.)
+    let at = typed_key(config).filter(|_| embedded && !names_a_secret(config))?;
+    no("TYPED_KEY", format!("devices are given this component and its configuration, and \"{at}\" in it looks like a key. If it is one, keep it with `appd secret <name> <value>` and say {{ $secret: <name> }}: the component then stays at the origin. If anybody may see it, let its name say so, as \"publicKey\" does"))
+}
+
 /// What a system's answer means. One that is busy, or says that this same question is being
 /// answered right now, has not answered yet. No body: it was more than a host takes in (carries.rs), and
 /// would be the next time.
@@ -394,6 +437,47 @@ mod tests {
         for there in ["/books/War%20and%20Peace", "/books/%C3%A9", "/books/shop%2Fv1%2Fmoney.proto", "/books?title=100%25%20%2F%20a.b&page=2"] {
             assert!(place(&config, "provider", there).is_ok(), "{there}");
         }
+    }
+
+    #[test]
+    fn a_node_is_told_the_names_and_nothing_beside_them() {
+        let config = json!({ "theme": "dark", "outside": { "provider": { "url": "https://pay.example/v1/", "key": "sk_1", "headers": { "x-api-key": "k_2" } }, "log": { "tcp": "log:1", "user": "me", "password": "p_3", "says": ["p_4"] } } });
+        assert_eq!(named(&config), json!({ "theme": "dark", "outside": { "provider": {}, "log": {} } }));
+        // What a component is told there is what it is told here, also by an earlier appd.
+        assert_eq!(given(&named(&config)), given(&config));
+        assert_eq!([named(&json!({ "theme": "dark" })), named(&Value::Null), named(&json!({ "outside": "sk_1" }))], [json!({ "theme": "dark" }), Value::Null, json!({ "outside": {} })]);
+    }
+
+    #[test]
+    fn a_key_is_named_and_not_written_out() {
+        let of = |to: Value| typed(&json!({ "outside": { "books": { "url": "https://books" }, "provider": to } }));
+        for (to, what) in [(json!({ "key": "sk_1" }), "the key of \"provider\""), (json!({ "password": "p_3" }), "the password of \"provider\""), (json!({ "headers": { "X-Api-Key": "k_2" } }), "the header \"X-Api-Key\" of \"provider\"")] {
+            let why = of(to).unwrap();
+            assert!(why.starts_with(what) && why.contains("$secret") && !["sk_1", "p_3", "k_2"].iter().any(|key| why.contains(key)), "{why}");
+        }
+        let secret = json!({ "$secret": "pay/key" });
+        for fine in [json!({ "key": secret }), json!({ "password": secret, "user": "me" }), json!({ "headers": { "x-api-key": secret, "anthropic-version": "2023-06-01" } }), json!({ "auth": "signed" }), json!({ "auth": "x-api-key", "key": secret })] {
+            assert_eq!(of(fine), None);
+        }
+        assert_eq!([typed(&Value::Null), typed(&json!({ "outside": ["log"] }))], [None, None]);
+    }
+
+    #[test]
+    fn nothing_that_looks_like_a_key_goes_where_a_component_is_embedded() {
+        let (key, nowhere) = (json!({ "maps": { "apiKey": "made-up-1" } }), Value::Null);
+        let said = |config: &Value, manifest: Value, embed: &Value| miswritten(config, &manifest, embed).map(|no| no.code);
+        for embedded in [json!({ "embed": true }), json!({ "embed": { "when": ["is-staff"] } })] {
+            let no = miswritten(&key, &embedded, &nowhere).unwrap();
+            assert!(no.code == "TYPED_KEY" && no.message.contains("\"maps.apiKey\"") && !no.message.contains("made-up"), "{no:?}");
+            // The composition holds it back: no device is given it.
+            assert_eq!(said(&key, embedded, &json!(false)), None);
+        }
+        assert_eq!([said(&key, json!({}), &nowhere), said(&key, json!({ "embed": false }), &nowhere)], [None, None]);
+        // One that names a secret stays at the origin, and may have any setting: so does the name itself.
+        assert_eq!([said(&json!({ "key": { "$secret": "maps/provider-key-1" } }), json!({ "embed": true }), &nowhere), said(&json!({ "of": { "$secret": "a" }, "apiKey": "made-up-1" }), json!({ "embed": true }), &nowhere)], [None, None]);
+        // Written out for a system outside it is refused wherever the component runs.
+        let provider = json!({ "outside": { "provider": { "url": "https://pay", "key": "sk_1" } } });
+        assert_eq!([said(&provider, json!({}), &nowhere), said(&provider, json!({ "embed": true }), &json!(false))].map(|code| code.unwrap()), ["TYPED_KEY", "TYPED_KEY"]);
     }
 
     #[test]
