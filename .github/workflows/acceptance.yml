@@ -185,7 +185,7 @@ jobs:
           path: .data/connector
           key: connector-${{ hashFiles('examples/kafka/connector/**') }}
       - if: steps.connector.outputs.cache-hit != 'true'
-        run: docker build --quiet --target plugin --output .data/connector examples/kafka/connector
+        run: docker build --quiet --output .data/connector examples/kafka/connector
       - if: env.KEEP == 'true' && steps.connector.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

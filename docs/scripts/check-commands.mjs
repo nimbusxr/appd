@@ -134,14 +134,13 @@ function release() {
 	fs.symlinkSync(to, path.join(shelf, 'latest/download'));
 	note('made a release of appd out of this checkout');
 }
-/** The images that a page names, each built here, under its name, and those that it has the reader build. One that somebody has already is theirs, and is not replaced. */
+/** The images that a page names, each built here, under its name. One that somebody has already is theirs, and is not replaced. */
 function images(page) {
 	const text = [...(AFTER[page] ? [AFTER[page]] : []), page].map((one) => fs.readFileSync(`src/content/docs/${one}.md`, 'utf8')).join('\n');
-	const ours = new Set(text.match(/ghcr\.io\/nimbusxr\/appd:\d+\.\d+\.\d+/g)), theirs = new Set([...text.matchAll(/docker build -t (\S+)/g)].map(([, name]) => name));
-	for (const name of [...theirs, ...ours]) {
+	const ours = new Set(text.match(/ghcr\.io\/nimbusxr\/appd:\d+\.\d+\.\d+/g));
+	for (const name of ours) {
 		if (made.includes(name)) continue;
 		if (spawnSync('docker', ['image', 'inspect', name], { stdio: 'ignore' }).status === 0) throw new Error(`there is an image ${name} on this machine already, and this would put another in its place`);
-		if (theirs.has(name)) { made.push(name); continue; }
 		execFileSync(process.execPath, [path.join(root, 'framework/cli/image.mjs'), '--tag', name, '--version', name.split(':')[1]], { stdio: ['ignore', 'ignore', 'inherit'] });
 		made.push(name);
 		note(`built ${name} out of this checkout`);

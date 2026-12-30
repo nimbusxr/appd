@@ -22,13 +22,13 @@ and what a message looks like is Debezium's.
 
 ## Start it
 
-You need an instance of appd that has a bucket ([docs/deploying.md](../../../docs/deploying.md)), a Kafka, and Docker for the image. The image is Kafka's own with this connector and Debezium's router in it:
+You need an instance of appd that has a bucket ([docs/deploying.md](../../../docs/deploying.md)), a Kafka, and Docker, which compiles the connector and puts it into a folder, with Debezium's router beside it:
 
 ```sh
-docker build -t kafka-connect-appd examples/kafka/connector
+docker build --output plugins examples/kafka/connector
 ```
 
-Run it as you run Kafka Connect, with `/plugins` in its `plugin.path`. Then tell it of the application:
+Mount `plugins/appd-events` into Kafka Connect at `/plugins/appd-events`, with `/plugins` in its `plugin.path`. Kafka's own image will do. Then tell it of the application:
 
 ```sh
 curl -X PUT http://127.0.0.1:8083/connectors/library-events/config -H 'content-type: application/json' -d '{

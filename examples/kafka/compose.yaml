@@ -136,11 +136,8 @@ services:
       SCHEMA_REGISTRY_HEAP_OPTS: -Xmx96m
       SCHEMA_REGISTRY_LOG4J_ROOT_LOGLEVEL: WARN
     healthcheck: { test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8081/subjects')"], interval: 1m, start_period: 2m, start_interval: 2s }
-  # (With the connector that reads what happened in an application of appd: connector/.)
   connect:
     <<: *tools
-    build: connector
-    image: kafka-example-connect
     mem_limit: 500m
     ports: ["127.0.0.1:18083:8083"]
     environment: { <<: *java, KAFKA_HEAP_OPTS: -Xmx160m }
@@ -172,7 +169,7 @@ configs:
     content: |
       bootstrap.servers=broker-1:9092,broker-2:9092,broker-3:9092
       group.id=connect
-      plugin.path=/opt/kafka/libs/connect-file-4.4.0.jar,/plugins
+      plugin.path=/opt/kafka/libs/connect-file-4.4.0.jar
       # (A plugin says itself that it is one. To search all of Kafka's libraries for some takes four times the memory.)
       plugin.discovery=service_load
       key.converter=org.apache.kafka.connect.storage.StringConverter

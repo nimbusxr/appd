@@ -69,7 +69,7 @@ services:
       timeout: 900s
   small-kafka:
     # Two brokers, and Kafka Connect with our connector, which reads what happened in the bucket (kafka/compose.yaml).
-    command: docker compose -f kafka/compose.yaml up --wait && exec docker compose -f kafka/compose.yaml logs --follow --since 1s
+    command: docker build --quiet --output ../.data/connector ../examples/kafka/connector && docker compose -f kafka/compose.yaml up --wait && exec docker compose -f kafka/compose.yaml logs --follow --since 1s
     shell: true
     env:
       COMPOSE_PROFILES: events

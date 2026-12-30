@@ -85,6 +85,7 @@ Feature: What somebody changed is on their device with the answer
     And the response payload property has.hat is "left by grace" for 4th ordered response on edge
 
   Scenario: What was tapped in quick succession and went out in one request is all there
+    An answer has as much of the list as was done within half a second, and an app sends the rest once more.
     Given a PUT request to /_admin/apps/after-taps/composition
     And a request payload using an application/json empty content template
     And the request payload properties are:
@@ -102,22 +103,28 @@ Feature: What somebody changed is on their device with the answer
     And the request payload properties for 2nd ordered request on edge are:
       | scope | main                                                                                                                                                                                                       |
       | asks  | [{"key":"first","method":"PUT","path":"/cloakroom/hook/ada/coat","body":"{\"note\":\"the red one\"}"},{"key":"second","method":"PUT","path":"/cloakroom/hook/grace/hat","body":"{\"note\":\"of straw\"}"}] |
-    And a 3rd ordered POST request to /_edge/nodes/after-taps/link on edge
+    And a 3rd ordered POST request to /@after-taps/after-taps/_together on edge
     And a request payload using an application/json empty content template for 3rd ordered request on edge
     And the request payload properties for 3rd ordered request on edge are:
+      | scope | main                                                                                                                                                                                                       |
+      | asks  | [{"key":"first","method":"PUT","path":"/cloakroom/hook/ada/coat","body":"{\"note\":\"the red one\"}"},{"key":"second","method":"PUT","path":"/cloakroom/hook/grace/hat","body":"{\"note\":\"of straw\"}"}] |
+    And a 4th ordered POST request to /_edge/nodes/after-taps/link on edge
+    And a request payload using an application/json empty content template for 4th ordered request on edge
+    And the request payload properties for 4th ordered request on edge are:
       | up | false |
-    And a 4th ordered GET request to /@after-taps/after-taps/main/cloakroom/hook/ada on edge
-    And a 5th ordered GET request to /@after-taps/after-taps/main/cloakroom/hook/grace on edge
+    And a 5th ordered GET request to /@after-taps/after-taps/main/cloakroom/hook/ada on edge
+    And a 6th ordered GET request to /@after-taps/after-taps/main/cloakroom/hook/grace on edge
     When the 2nd ordered request is executed on edge
     And the 3rd ordered request is executed on edge
     And the 4th ordered request is executed on edge
     And the 5th ordered request is executed on edge
-    Then the 2nd ordered response status code is 200 on edge
-    And the response payload properties for 2nd ordered response on edge are:
+    And the 6th ordered request is executed on edge
+    Then the 3rd ordered response status code is 200 on edge
+    And the response payload properties for 3rd ordered response on edge are:
       | answers[0].status | 201 |
       | answers[1].status | 201 |
-    And the response payload property has.coat is "the red one" for 4th ordered response on edge
-    And the response payload property has.hat is "of straw" for 5th ordered response on edge
+    And the response payload property has.coat is "the red one" for 5th ordered response on edge
+    And the response payload property has.hat is "of straw" for 6th ordered response on edge
 
   Scenario: The way out of a building goes right after a change, and the machine in it shows that to whoever asks there
     Given a PUT request to /_admin/apps/after-way-out/composition
