@@ -257,6 +257,12 @@ pub struct Node {
     pub(crate) serial: Turn,
     /// Another node did something for whoever uses this one, which the copies here may lack (`one`).
     pub(crate) lacking: AtomicBool,
+    /// Changes made here, by name, that the origin may have made as well: it was asked for them and did not answer, or says that it is
+    /// still at them. (On no disk: what waits is sent before copies are asked for, and then it is known.)
+    pub(crate) unsure: Mutex<BTreeSet<String>>,
+    /// The changes that the origin is being asked for, each by a number of its own, and the last number there was; and word that one of them is
+    /// answered, or done here (`passes`).
+    passed_on: (Mutex<(u64, BTreeSet<u64>)>, Condvar),
     /// The changes somebody is being answered about, by name; and word that one of them is over.
     going: (Mutex<BTreeSet<String>>, Condvar),
     /// One catch-up at a time.
@@ -362,6 +368,15 @@ impl Drop for Alone<'_> {
     }
 }
 
+/// As long as somebody has this, nobody knows whether the origin did what it was asked for (`Node::passes`).
+pub(crate) struct Passes<'a> { node: &'a Node, number: u64 }
+impl Drop for Passes<'_> {
+    fn drop(&mut self) {
+        self.node.passed_on.0.lock().unwrap_or_else(|e| e.into_inner()).1.remove(&self.number);
+        self.node.passed_on.1.notify_all();
+    }
+}
+
 pub(crate) struct Answered {
     pub(crate) status: u16,
     pub(crate) headers: Vec<(String, String)>,
@@ -451,7 +466,7 @@ impl Node {
         }
         let node = Arc::new(Node {
             name: name.to_string(), config, db: Arc::new(Held::new(db)), key, kept, exec: RwLock::new(None), forced_down: AtomicBool::new(false), reachable: AtomicBool::new(reachable), instead: Mutex::new(None),
-            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), taken: Mutex::default(), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), spoke: Mutex::new(None), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
+            dirty: AtomicBool::new(reachable), last_sync: AtomicU64::new(if alone { now_ms() } else { 0 }), how: Default::default(), awaited: Default::default(), questions: Default::default(), late: Default::default(), left: AtomicU64::new(0), serial: Turn::default(), lacking: AtomicBool::new(true), unsure: Default::default(), passed_on: Default::default(), going: Default::default(), catching_up: Turn::default(), sending: Turn::default(), telling: Mutex::new(None), sent: AtomicU64::new(0), taken: Mutex::default(), again: Mutex::default(), wire, removed: AtomicBool::new(removed), clock: Mutex::new((Instant::now(), latest)), watchers: Mutex::new(Vec::new()), following: Mutex::default(), problem: Mutex::new(None), rests: AtomicU64::new(0), declined: Default::default(), failed: Default::default(), answers: Default::default(), stopping: AtomicBool::new(false), forwarding: Turn::default(), meshing: Turn::default(), peers: RwLock::new(peers), first: RwLock::new(first.into_iter().map(|url| Arc::new(First::new(url))).collect()), asks: AtomicU64::new(0), answered: AtomicU64::new(0), apart: AtomicBool::new(false), told: AtomicU64::new(0), since: sign::uuid(), lists: AtomicU64::new(0), heard_of: Mutex::default(), last_mesh: AtomicU64::new(0), last_probe: AtomicU64::new(0), spoke: Mutex::new(None), looked: AtomicU64::new(0), woken: Mutex::default(), measuring: Mutex::default(),
         });
         if !removed {
             node.load();
@@ -1277,6 +1292,7 @@ impl Node {
         if own && ahead && changes && first.is_none() && self.tells_now() {
             return Response::error(503, "NOT_TOLD", "the origin has yet to hear what was done on this device while it could not be reached, and this may depend on that").with("retry-after", "1").with("x-appd-offline", "true");
         }
+        let passes = (online && first.is_none() && changes).then(|| self.passes());
         if online && first.is_none() {
             let waits = if own { DEVICE_WAITS.saturating_sub(began.elapsed()) } else { ENROLLED_WAITS };
             if let Ok(response) = self.through(incoming, &scope, &rest, &session, shows.as_ref(), key.as_deref(), named.as_deref().zip(promised.as_ref()), on, waits) {
@@ -1296,6 +1312,7 @@ impl Node {
             Ok(first) => first,
             Err(refused) => return refused,
         };
+        drop(passes);
         if on.is_none() && first.status < 400 && !incoming.goes_on() && left == self.left.load(Ordering::SeqCst) {
             self.recognised(incoming, &scope, &rest, &session, shows.is_none() && is_data(&first.content_type));
         }
@@ -1649,6 +1666,9 @@ impl Node {
                 }
                 q.touched = Some(touched);
                 q.counted = exec.counted();
+                if unheard || db.was_passed(&q.id) {
+                    self.unsure.lock().unwrap().insert(q.id.clone());
+                }
                 if let Err(e) = db.enqueue(&q) {
                     return Ok(offline(format!("this could not be kept here: {e}")));
                 }
@@ -1855,6 +1875,8 @@ impl Node {
     }
     /// What was heard of one that was sent, if anything was.
     fn heard_of(&self, q: &Queued, i: usize, answer: Result<Became, Lost>, sending: &Mutex<Sending>) {
+        // (What never got there is not done there.)
+        let there = !answer.as_ref().is_err_and(|lost| !lost.there && !lost.sent);
         let (over, tried, why, lost) = match answer {
             Ok(said) => {
                 // (Said before it no longer waits: see `pull`.)
@@ -1869,6 +1891,10 @@ impl Node {
         };
         if tried {
             self.db.lock().tried(&q.id);
+        }
+        {
+            let mut unsure = self.unsure.lock().unwrap();
+            if over { unsure.remove(&q.id); } else if there { unsure.insert(q.id.clone()); }
         }
         let mut now = sending.lock().unwrap();
         now.over[i] = over || q.attempts + u32::from(tried) >= TRIES;
@@ -2064,6 +2090,8 @@ impl Node {
             Ok(said)
         };
         let answers = several(&requests, take)?;
+        // Any change that the origin is asked for by now may be in these already.
+        self.none_passes();
         let given = |what: &str| -> Vec<Value> { answers.iter().flat_map(|said| said[what].as_array().cloned().unwrap_or_default()).collect() };
         let (mut entities, refused, said) = (given("entities"), given("refused"), &answers[0]);
         match said["generation"].as_u64() {
@@ -2108,6 +2136,11 @@ impl Node {
             entities.retain(|e| !ours(&named(e)));
             refused.retain(|name| !ours(name));
         }
+        // Nor does this node know of what the origin may have made as well whether it is in these: done again on top of them, it would be
+        // there twice. What it wrote stays as it is here until the origin says what became of it, and that is asked before the next copies.
+        let made_there = self.written_there_too(&db);
+        entities.retain(|e| !made_there.contains(&named(e)));
+        refused.retain(|name| !made_there.contains(name));
         // What is here may have come later than this was made (framework/core/src/nodes.rs, `newer`).
         let at = |e: &Value| serde_json::from_value::<Written>(e["at"].clone()).ok();
         let had = entities.len() + refused.len();
@@ -2194,6 +2227,49 @@ impl Node {
             self.redo(waiting);
         }
         Ok(true)
+    }
+
+    /// The records that something was written in here which the origin may have made as well (`unsure`), and so what follows it. One that was
+    /// sent often enough is waited for no longer.
+    fn written_there_too(&self, db: &Db) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        if self.unsure.lock().unwrap().is_empty() {
+            return names;
+        }
+        let waiting = db.waiting();
+        let unsure = {
+            let mut unsure = self.unsure.lock().unwrap();
+            unsure.retain(|id| waiting.iter().any(|q| q.id == *id));
+            unsure.clone()
+        };
+        for q in waiting.iter().filter(|q| !["queue", "with"].contains(&q.mode.as_str()) && q.state == "pending" && q.attempts < TRIES) {
+            let follows = || after::asked(q.path.split('?').next().unwrap_or("")).is_some_and(|(kind, id)| names.contains(&format!("{}/{}/{kind}/{id}", self.config.app, q.scope)));
+            if unsure.contains(&q.id) || follows() {
+                names.extend(q.touched.iter().flatten().filter(|(_, wrote)| **wrote).map(|(name, _)| name.clone()));
+                // (And where it counted something in a record settled by merge: the origin's count and this node's would both be in there.)
+                names.extend(q.counted.keys().cloned());
+            }
+        }
+        names
+    }
+
+    /// The origin is about to be asked for a change. Whoever asks keeps this until there is an answer, or until the change was done here in its place.
+    pub(crate) fn passes(&self) -> Passes<'_> {
+        let mut all = self.passed_on.0.lock().unwrap_or_else(|e| e.into_inner());
+        all.0 += 1;
+        let number = all.0;
+        all.1.insert(number);
+        Passes { node: self, number }
+    }
+    /// Wait until it is known of every change that the origin is being asked for now whether it was done there or here. A copy that came
+    /// meanwhile may have it in it: were it taken before, and the change then done here, it would be there twice. What is asked for
+    /// from here on is not waited for, so this takes no longer than an answer may.
+    fn none_passes(&self) {
+        let mut all = self.passed_on.0.lock().unwrap_or_else(|e| e.into_inner());
+        let last = all.0;
+        while all.1.first().is_some_and(|first| *first <= last) {
+            all = os::wait(&self.passed_on.1, &self.passed_on.0, all);
+        }
     }
 
     /// Whoever is to run something here has the turn. What another node did for whoever uses this one, and is in no copy here yet, is
