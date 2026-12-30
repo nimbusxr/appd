@@ -285,6 +285,8 @@ appd embeds library default
       main/holds   on "loans": rule "held"   its team does not say it may be embedded
 ```
 
+What somebody else runs, such as the service that sends your text messages, the van cannot ask by itself either, because the key for it is at the origin. What needs no secret key it can, if you say so, and a server in a building can have an address and a key of its own: see [who does the asking](/guides/providers/#who-does-the-asking).
+
 ## Not everything has to run there
 
 A route that a device cannot decide about need not run on it. In the manifest, each may say what happens while the origin is out of reach:

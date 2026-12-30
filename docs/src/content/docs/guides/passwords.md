@@ -22,7 +22,7 @@ components:
           password: { $secret: mail/library }
 ```
 
-`appd secret mail/library <password>` keeps the password beside the application, so that it stands in no file. In the component, :rust[`connect("mail", "")`]:go[`Connect("mail", "")`]:kotlin[`connect("mail")`] opens the connection. It tells you whom to sign in as (:rust[`line.user`]:go[`line.User`]:kotlin[`line.user`]), and not with what.
+`appd secret mail/library <password>` keeps the password beside the application, so that it stands in no file. In the component, :rust[`connect("mail", "")`]:go[`Connect("mail", "")`]:kotlin[`connect("mail")`] opens the connection. It tells you whom to sign in as (:rust[`line.user`]:go[`line.User`]:kotlin[`line.user`]), and not with what. Only the origin connects to such a system: on a device or a server in a building that is cut off, `connect` says that it is offline.
 
 ## If both sides prove that they know the password
 

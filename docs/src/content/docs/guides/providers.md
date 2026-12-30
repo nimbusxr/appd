@@ -1,6 +1,6 @@
 ---
 title: Call an API with a key
-description: Have a component use a service that somebody else runs, without the component, a file or a device ever having the key.
+description: Have a component use a service that somebody else runs, or a printer in your building, without the component or a phone ever having a key.
 ---
 
 Sooner or later an application needs something that another company does: charge a card, send a text message, look up an address. Such a service has an API, and gives you a key for it.
@@ -169,7 +169,7 @@ The refusal went to whoever asked, and *Villette* is on its shelf again. That wa
 
 You need to write nothing for that. appd asks again, for as long as it takes, even if the machine it runs on dies in between. Each time it sends the same `idempotency-key`. Many services know this header, and then do a thing once, however often they are asked.
 
-If yours does not know it, find out first whether it was done, with a question of its own.
+If yours does not know it, find out first whether it was done, with a question of its own. What a server in your building asks is [asked once](#when-nobody-knows).
 
 | To | Use |
 |---|---|
@@ -191,16 +191,116 @@ If nobody answers a question that changes nothing, your component is told so aft
 [The SDK's reference](/references/sdk-kotlin/#systems-outside) has each of them.
 :::
 
+## Who does the asking
+
+Your component says `texts` and what to send. Who asks is not its business: it is whoever has what it takes, and the origin wherever that is one of them.
+
+| | Asks | With |
+|---|---|---|
+| The origin | everything that has an address in the composition | the key you gave to `appd secret` |
+| A server in your building | what only it can reach, and what you let it ask while the origin is out of reach | an address and a key from a file on that server |
+| A phone, a tablet or a browser | what needs no secret key, while it has no connection | the address from the composition |
+
+**A key stays where you put it.** The origin sends it to nobody, a server has only the keys you gave to that server, and a phone has none.
+
+## A printer in your building
+
+Say that the library prints a slip with each loan. The printer is at the desk, and only the server in that building reaches it. So the composition names it, and gives no address:
+
+```yaml
+outside:
+  printer: {}
+```
+
+The address is in a file on that server, and you say once that this server may ask it. [A server in a building](/guides/servers/#a-server-in-a-building) shows both. The component asks as it asks any other service:
+
+```rust
+let slip = json!({ "text": format!("{book}, for {to}") });
+outside("printer", "/slips", slip)?;
+```
+
+```go
+slip := map[string]any{"text": book + ", for " + to}
+_, err := appd.Outside("printer", "/slips", slip)
+```
+
+```kotlin
+val slip = obj("text" to "$book, for $to")
+outside("printer", "/slips", slip)
+```
+
+**With a connection** the origin decides about the loan, and has that server print. The server has opened the connection itself, so you let nothing into the building. A loan that somebody makes at home comes out of the printer at the desk as well.
+
+**Without one** the server decides and prints by itself. When the connection is back, the origin does the loan again and goes by what the printer had answered, so nothing is printed twice. Should the origin come to something else, because somebody else has the book by then, you find the loan among the [claims](/guides/offline/#give-it-back), with the printer's answer.
+
+## When nobody knows
+
+A printer may stop in the middle of an answer. Did it print? A server or a device does not ask again then, since a second slip could come out, or a second payment go through. Your component is told, and it can tell this from a printer that was never asked:
+
+| | What happened | What to do |
+|---|---|---|
+| :rust[`error.offline()`]:go[`appd.Offline(err)`]:kotlin[`error.offline`] | It was not asked. | Go on without it, or refuse. |
+| :rust[`error.unknown()`]:go[`appd.MaybeDone(err)`]:kotlin[`error.unknown`] | It was asked, and may have done it. | Tell the person, who can look. Do not ask again by yourself. |
+
+If a server loses its connection while its printer has the origin's question, the origin waits until that server is back and can say what the printer did. A server that never comes back you remove, and the waiting is over: your component hears that nobody knows.
+
+```sh
+appd unenrol library desk
+```
+
+Many payment providers do a thing once, however often they are asked with the same `idempotency-key`. If a service does, say so. Then it is asked again, and your component hears the answer:
+
+```yaml
+outside:
+  payments:
+    url: https://api.payments.example/v1
+    key: { $secret: payments/key }
+    idempotent: true
+```
+
+Say it also where your server is to ask such a service in the origin's place. The origin may have asked already when the connection broke, so without `idempotent` the server changes nothing there.
+
 ## On a device
 
-**A key never leaves the origin.** A component whose configuration names one is not copied to any device: not to a phone, not to a browser, and not to a server in a building. As long as they have a connection that makes no difference, because the origin does the work.
+A service that wants no key, or one that anybody may see, can be asked by a phone or a browser itself while it has no connection to the origin. `embed` gives devices its address, as it gives them [a component](/guides/offline/#allow-it):
 
-If the component is to go on [without a connection](/guides/offline/), give the service to a component of its own:
+```yaml
+outside:
+  catalog:
+    url: https://catalog.example/v1
+    publicKey: catalog-1843     # sent as a key is, and no secret
+    embed: true
+  labels:
+    embed:
+      url: http://printer.local   # where devices find it
+      when: [house-device]        # only those this holds for
+```
+
+- **They look something up**, with a `GET` or with :rust[`outside_look`]:go[`OutsideLook`]:kotlin[`outsideLook`]. The origin asks again before anything is stored, since whoever has a phone can make it say what they like.
+- **To change something there**, as the printer of labels does, a device has to be yours: [enroll it](/references/cli/#appd-enrol) with `--asks labels`.
+- **In a browser the service has a say.** It has to allow calls from your pages (CORS), and as a rule a page that was opened over `https` cannot call an `http` address.
+- **An iPhone asks its person**, once, before an app may reach other devices on the Wi-Fi.
+
+`embed` beside a key is refused. A component that names a key is copied to a server that you let ask the same services, and to nothing else. If a phone is to go on [without a connection](/guides/offline/) all the same, give the service to a component of its own:
 
 - `messages` has the `outside` in its configuration, and [provides](/tutorials/first-app/#let-others-have-a-say) something that sends a message. It stays at the origin.
 - `loans` asks `messages`, and may be copied to devices.
 
-On a device that is cut off, `loans` then hears that `messages` cannot be reached (:rust[`error.offline()`]:go[`appd.Offline(err)`]:kotlin[`error.offline`]), and can lend the book all the same. When the device is connected again the origin does the loan once more, and this time the message goes out.
+On a phone that is cut off, `loans` then hears that `messages` cannot be reached (:rust[`error.offline()`]:go[`appd.Offline(err)`]:kotlin[`error.offline`]), and can lend the book all the same. When the phone is connected again the origin does the loan once more, and this time the message goes out.
+
+## What your app calls itself
+
+Not every call needs a component. The code of your web app or phone app can call other services directly: a map, a payment provider's card form, analytics. appd doesn't stand in between.
+
+Many of these come with a key that is meant to be seen, often called a public or publishable key. That one may be in your app. If a component hands it to the app, put it into the component's settings under a name that says so, such as `publicKey`:
+
+```yaml
+config:
+  maps:
+    publicKey: maps-1843
+```
+
+A key that must stay secret belongs in `appd secret`, and the call into a component.
 
 ## If the key goes somewhere else
 
@@ -217,14 +317,15 @@ outside:
     encoding: form              # a form in place of JSON
 ```
 
-For a system that does not speak HTTP, such as a database or a mail server, see [Sign in to another system](/guides/passwords/).
+For a system that does not speak HTTP, such as a database or a mail server, see [Sign in to another system](/guides/passwords/). Only the origin connects to one: whoever is cut off hears that it is offline.
 
 ## What you can rely on
 
 - **A key that is written out is refused.** Put one into a composition by mistake, and `appd dev` and `appd apply` say `TYPED_KEY` and what to write in its place.
-- **So is anything that looks like a key** in the settings of a component that devices are given.
-- **Devices know the names of your services and nothing more**, neither an address nor a header.
+- **So is anything that looks like a key** in the settings of a component that devices are given, and a `publicKey` that begins as a secret one does.
+- **A device is told the address of what it may ask itself**, and of everything else the name. It is never told a key.
+- **Only a machine that you enrolled for it is believed** when it says what a printer or a provider answered.
 - **The key goes over HTTPS only**, except to your own machine and to names that end in `.internal`.
-- **A new key needs no restart.** Run `appd secret` again with the same name. The next request uses it.
+- **A new key needs no restart.** Run `appd secret` again with the same name. The origin's next request uses it.
 
-appd reads the composition, and not your code. A key in the source of a component, or in the files of a web app, goes wherever these go: keep it with `appd secret` instead.
+appd reads the composition, and not your code. A secret key in the source of a component, or in the files of a web app, goes wherever these go: keep it with `appd secret` instead.
