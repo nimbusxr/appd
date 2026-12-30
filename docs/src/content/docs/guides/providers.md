@@ -244,7 +244,7 @@ A printer may stop in the middle of an answer. Did it print? A server or a devic
 
 If a server loses its connection while its printer has the origin's question, the origin waits until that server is back and can say what the printer did. A server that never comes back you remove, and the waiting is over: your component hears that nobody knows.
 
-```sh
+```sh unrun
 appd unenrol library desk
 ```
 
