@@ -73,6 +73,8 @@ const REQUESTS = {
   "what has to be there": call("Needs", { ...http, body: { word: "tee", many: 5, half: 1.5, empty: "", none: null, deep: ["tee"] } }), "what has to be there, of nothing": call("Needs", { ...http, body: null }),
   "a yes": call("Holds", { subject: "ada" }), "a no": call("Holds", { subject: null }),
   "a screen in blocks": call("Book"), "whatever else there is in blocks": call("Blocks"), "more of a list in blocks": call("MoreBlocks"), "cards of another component, and what it does not draw, in blocks": call("Cards"),
+  // (These are no part of an SDK. They are said in the same three languages, and so they are compared here too.)
+  "what the starter package has (starters/pieces), in blocks": call("Pieces"),
   "a screen in blocks, and what its page says of itself": call("HeadedBlocks"),
   "what is drawn for another component in blocks": call("DrawEach", ["Emma", "", "Walden"]),
   "a page": call("Html"), "a text": call("Text"), "an answer that goes on": call("GoesOn"), nothing: call("Hidden"),

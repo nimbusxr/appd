@@ -8,6 +8,7 @@ def libraries = [
     "appd-node"  : ["android-node", "sdk", "What an Android app names to go on with no connection: appd's edge host, inside the app"],
     "appd-camera": ["android-camera", "sdk", "What the camera sees and reads there: a piece for an Android app that shows an appd application"],
     "appd-scene" : ["android-scene", "sdk", "Things in three dimensions that one turns and presses: a piece for an Android app that shows an appd application"],
+    "pieces"     : ["pieces", "starters", "A button, a field, a sheet and the like, for a component of an appd application that draws its screens itself, in Kotlin"],
     "appd-compose": ["compose", "starters", "A whole Android app for one appd application, in Jetpack Compose, or some of its parts"],
 ]
 allprojects { project ->

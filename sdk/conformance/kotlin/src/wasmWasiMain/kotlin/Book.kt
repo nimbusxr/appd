@@ -5,6 +5,7 @@ import appd.*
 import appd.screens.*
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import pieces.blocks.*
 
 private const val RING = "M 32 4 A 28 28 0 1 1 31.99 4"
 private const val STAR = "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21 7 14.2 2 9.3l6.9-1z"
@@ -94,6 +95,28 @@ fun allBlocks() = show(
 
 /** More of a list that was asked for, and where it goes on. */
 fun moreBlocks() = showMore(listOf(text("Emma")), obj("after" to "emma"))
+
+/** What the starter package has (`starters/pieces`), each once, and where a piece goes by how many it is given, with others too. */
+fun starterPieces() = show(
+    title("Emma"),
+    title(chosen("name")),
+    button("Borrow", post("/loans", obj("book" to "emma"))),
+    button("Emma", to("book", "id" to "emma")),
+    field("to", "Reader"),
+    field("mail", "E-mail", InputKind.Email, "ada@example.org"),
+    sheet("lend", "Lend it", text("For three weeks"), text("To Ada")),
+    dialog("sure", "Stop waiting", text("Stop waiting?")),
+    carousel("new", points(264), listOf("Emma", "Walden", "Villette", "Persuasion").map { text(it) }),
+    carousel("one", percent(80), text("Emma")),
+    carousel("none", points(264)),
+    swiped("emma", text("Emma"), "Give it back", post("/loans/emma/back", obj())),
+    heading("All books"),
+    heading(chosen("shelf")),
+    chart("month", "How often it was lent", listOf("3 in May" to 3.0, "5 in June" to 5.0)),
+    chart("days", "How often it was looked at", (0..16).map { "Day $it" to it * it % 7 - 1.5 }),
+    chart("once", "Lent once", listOf("" to 0.35)),
+    chart("never", "Never lent", listOf()),
+)
 
 /** Cards that another component draws, or does not. */
 fun cards(): JsonElement {

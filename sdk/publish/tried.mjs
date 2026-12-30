@@ -85,22 +85,24 @@ const does = {
   },
   kotlin() {
     const at = project("kotlin", {
-      "settings.gradle.kts": `pluginManagement { repositories { mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositories { ${published("sdk")}; mavenCentral() } }\nrootProject.name = "loans"\n`,
-      "build.gradle.kts": `plugins { kotlin("multiplatform") version "2.5.0" }\nkotlin {\n    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)\n    wasmWasi { nodejs(); binaries.executable() }\n    sourceSets.commonMain.dependencies { implementation("us.nimbusxr.appd:component:${version("sdk")}") }\n}\n`,
-      "src/wasmWasiMain/kotlin/Loans.kt": `@file:OptIn(kotlin.wasm.ExperimentalWasmInterop::class)\n\nimport appd.*\nimport kotlin.wasm.WasmExport\n\n@WasmExport("appd_handle")\nfun run() = component { r -> if (r.target == "Get") respond(200, obj("book" to r.http.param("id"))) else unknown(r) }\n\nfun main() {}\n`,
+      "settings.gradle.kts": `pluginManagement { repositories { mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositories { ${["sdk", "starters"].map(published).join("; ")}; mavenCentral() } }\nrootProject.name = "loans"\n`,
+      "build.gradle.kts": `plugins { kotlin("multiplatform") version "2.5.0" }\nkotlin {\n    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)\n    wasmWasi { nodejs(); binaries.executable() }\n    sourceSets.commonMain.dependencies { implementation("us.nimbusxr.appd:component:${version("sdk")}"); implementation("us.nimbusxr.appd:pieces:${version("starters")}") }\n}\n`,
+      "src/wasmWasiMain/kotlin/Loans.kt": `@file:OptIn(kotlin.wasm.ExperimentalWasmInterop::class)\n\nimport appd.*\nimport appd.blocks.*\nimport kotlin.wasm.WasmExport\nimport pieces.blocks.button\n\n@WasmExport("appd_handle")\nfun run() = component { r ->\n    when (r.target) {\n        "Get" -> respond(200, obj("book" to r.http.param("id")))\n        "Desk" -> show(button("Borrow", post("/loans", obj("book" to "emma"))))\n        else -> unknown(r)\n    }\n}\n\nfun main() {}\n`,
     });
     run("gradle", ["--quiet", "--console=plain", ...offline, "compileProductionExecutableKotlinWasmWasi"], at);
     there("the component", readdirSync(join(at, "build"), { recursive: true }).some((it) => it.endsWith("loans.wasm")));
   },
   go() {
-    // The repository as it will be: this commit, and the tag that Go looks for.
-    const tag = `v${version("sdk")}`, its = join(home, "appd.git");
-    run("git", ["clone", "--quiet", "--bare", "--no-local", "--depth", "1", `file://${ROOT}`, its]); run("git", ["update-ref", `refs/tags/sdk/go/${tag}`, "HEAD"], its);
+    // The repository as it will be: this commit, and the tags that Go looks for. (The pieces name the SDK they were released with, which may be an
+    // older one than this.)
+    const tag = `v${version("sdk")}`, pieces = `v${version("starters")}`, its = join(home, "appd.git");
+    const named = readFileSync(join(ROOT, "starters/pieces/go/go.mod"), "utf8").match(/^require \S+\/sdk\/go (v\S+)/m)[1];
+    run("git", ["clone", "--quiet", "--bare", "--no-local", "--depth", "1", `file://${ROOT}`, its]); for (const it of new Set([`sdk/go/${tag}`, `sdk/go/${named}`, `starters/pieces/go/${pieces}`])) run("git", ["update-ref", `refs/tags/${it}`, "HEAD"], its);
     const at = project("go", {
-      "main.go": `package main\n\nimport (\n\tappd "github.com/nimbusxr/appd/sdk/go"\n\t"github.com/nimbusxr/appd/sdk/go/screens"\n)\n\nfunc init() { appd.Handle(handle) }\nfunc main() {}\n\nvar _ = screens.Text("Loans")\n\nfunc handle(r *appd.Request) (any, error) {\n\tif r.Target() == "Get" {\n\t\treturn appd.Respond(200, map[string]any{"book": r.HTTP().Param("id")})\n\t}\n\treturn appd.Unknown(r)\n}\n`,
+      "main.go": `package main\n\nimport (\n\tappd "github.com/nimbusxr/appd/sdk/go"\n\t"github.com/nimbusxr/appd/sdk/go/screens"\n\tpieces "github.com/nimbusxr/appd/starters/pieces/go"\n)\n\nfunc init() { appd.Handle(handle) }\nfunc main() {}\n\nfunc handle(r *appd.Request) (any, error) {\n\tswitch r.Target() {\n\tcase "Get":\n\t\treturn appd.Respond(200, map[string]any{"book": r.HTTP().Param("id")})\n\tcase "Desk":\n\t\treturn screens.Show(pieces.Button("Borrow", screens.Post("/loans", screens.Object{"book": "emma"})))\n\t}\n\treturn appd.Unknown(r)\n}\n`,
     }), env = { GOPROXY: "direct", GONOSUMDB: "*", GONOSUMCHECK: "1", GOMODCACHE: join(home, "go-modules"), GOFLAGS: "-modcacherw", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.file://${its}.insteadOf`, GIT_CONFIG_VALUE_0: "https://github.com/nimbusxr/appd" };
     run("go", ["mod", "init", "library.example/loans"], at, env);
-    run("go", ["get", `github.com/nimbusxr/appd/sdk/go@${tag}`], at, env);
+    run("go", ["get", `github.com/nimbusxr/appd/sdk/go@${tag}`, `github.com/nimbusxr/appd/starters/pieces/go@${pieces}`], at, env);
     run("go", ["build", "-buildmode=c-shared", "-o", "loans.wasm", "."], at, { ...env, GOOS: "wasip1", GOARCH: "wasm" });
     there("the component", existsSync(join(at, "loans.wasm")));
   },

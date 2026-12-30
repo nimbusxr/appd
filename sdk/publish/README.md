@@ -7,8 +7,8 @@ What somebody writes a component or an app with comes from where their tools loo
 | For | From | Named |
 |---|---|---|
 | A component in Rust | this repository, by a tag | `appd = { git = "https://github.com/nimbusxr/appd", tag = "sdk-v…" }`, and `appd-pieces` with a tag `starters-v…` |
-| A component in Go | this repository, by a tag `sdk/go/v…` | `github.com/nimbusxr/appd/sdk/go` |
-| A component in Kotlin | Maven Central | `us.nimbusxr.appd:component` |
+| A component in Go | this repository, by a tag `sdk/go/v…`, and `starters/pieces/go/v…` for the pieces | `github.com/nimbusxr/appd/sdk/go`, and `github.com/nimbusxr/appd/starters/pieces/go` |
+| A component in Kotlin | Maven Central | `us.nimbusxr.appd:component`, and `us.nimbusxr.appd:pieces` |
 | The web | npm | `@nimbusxr/appd-web`, `@nimbusxr/appd-react`, `@nimbusxr/appd-pieces` |
 | React Native | npm | `@nimbusxr/appd-react-native`, with `-node`, `-camera`, `-map` and `-scene`, and `-ui` for a whole app |
 | Android | Maven Central | `us.nimbusxr.appd:android`, with `android-blocks`, `-node`, `-camera` and `-scene`, and `compose` for a whole app |
@@ -18,7 +18,8 @@ What somebody writes a component or an app with comes from where their tools loo
 `appd build` needs none of it for a web app: it brings `@nimbusxr/appd-web`, `-react` and `-pieces` along.
 
 A version is appd's major and minor, and then the day: `0.1.2026122801`. What is in `sdk/` has one, what is in `starters/` another, and a starter
-says from which SDK on it works.
+says from which SDK on it works. (Of the pieces in Go that is a line in `starters/pieces/go/go.mod`, which each release of the SDKs brings up to
+date: `extra-files` in `release-please-config.json`.)
 
 | Here | |
 |---|---|

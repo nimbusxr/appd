@@ -19,7 +19,8 @@
       "package-name": "appd-sdk",
       "component": "sdk",
       "include-component-in-tag": true,
-      "changelog-path": "CHANGELOG.md"
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": ["conformance/go/go.mod", "/starters/pieces/go/go.mod"]
     },
     "starters": {
       "release-type": "simple",

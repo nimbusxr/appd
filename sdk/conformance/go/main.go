@@ -238,6 +238,8 @@ func handle(r *appd.Request) (any, error) {
 		return allBlocks()
 	case "MoreBlocks":
 		return moreBlocks()
+	case "Pieces":
+		return starterPieces()
 	case "Cards":
 		return cards()
 	case "HeadedBlocks":

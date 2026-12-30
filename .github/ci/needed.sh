@@ -32,7 +32,7 @@ case "${1:-}" in
         # What is in no download and in no image, and builds none. Here too, what no line knows needs it. (README.md is in each: as a text it breaks nothing.)
         "" | *.md | docs/* | acceptance/* | examples/* | lefthook.yml) ;;
         sdk/go/* | sdk/kotlin/* | sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/* | sdk/publish/*) ;;
-        starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/*) ;;
+        starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/* | starters/pieces/go/* | starters/pieces/kotlin/*) ;;
         # What release-please goes by: release.yml tries that each time.
         .github/release-please/* | release-please-config.json | .release-please-manifest.json) ;;
         .github/workflows/release.yml) download=true ;;
@@ -43,6 +43,7 @@ case "${1:-}" in
         # What is in none of the scenarios that need no phone: the website, the videos, the phones, and what only other workflows go by.
         "" | *.md | docs/* | LICENSE | NOTICE | lefthook.yml | .gitignore) ;;
         sdk/swift/* | sdk/android/* | sdk/dart/* | sdk/react-native/* | sdk/conformance/* | starters/swiftui/* | starters/compose/* | starters/flutter/* | starters/react-native/*) ;;
+        starters/pieces/go/* | starters/pieces/kotlin/*) ;;
         acceptance/demos/* | acceptance/test-ios/* | acceptance/test-android/* | acceptance/test-flutter/* | */ios/* | */android/* | */flutter/* | examples/library/react-native/*) ;;
         acceptance/android-phone.sh | .github/actions/apple-signing/*) ;;
         .github/actions/* | .github/workflows/acceptance.yml | .github/workflows/ci.yml) acceptance=true server=true ;;

@@ -6,6 +6,7 @@ import (
 	appd "github.com/nimbusxr/appd/sdk/go"
 	"github.com/nimbusxr/appd/sdk/go/blocks"
 	. "github.com/nimbusxr/appd/sdk/go/screens"
+	pieces "github.com/nimbusxr/appd/starters/pieces/go"
 )
 
 const (
@@ -137,4 +138,32 @@ func drawEach(r *appd.Request) (any, error) {
 		}
 		return Text(title), nil
 	})
+}
+
+// What the starter package has (starters/pieces), each once, and where a piece goes by how many it is given, with others too.
+func starterPieces() (any, error) {
+	var days []pieces.Point
+	for n := range 17 {
+		days = append(days, pieces.Point{Says: fmt.Sprintf("Day %d", n), N: float64(n*n%7) - 1.5})
+	}
+	return Show(
+		pieces.Title("Emma"),
+		pieces.Title(blocks.Text{Chosen: new("name")}),
+		pieces.Button("Borrow", Post("/loans", Object{"book": "emma"})),
+		pieces.Button("Emma", To("book", map[string]string{"id": "emma"})),
+		pieces.Field("to", "Reader"),
+		pieces.Field(blocks.Input{Name: "mail", Kind: new(blocks.Email), Placeholder: new("ada@example.org")}, "E-mail"),
+		pieces.Sheet("lend", "Lend it", Text("For three weeks"), Text("To Ada")),
+		pieces.Dialog("sure", "Stop waiting", Text("Stop waiting?")),
+		pieces.Carousel("new", Points(264), Text("Emma"), Text("Walden"), Text("Villette"), Text("Persuasion")),
+		pieces.Carousel("one", Percent(80), Text("Emma")),
+		pieces.Carousel("none", Points(264)),
+		pieces.Swiped("emma", Text("Emma"), "Give it back", Post("/loans/emma/back", Object{})),
+		pieces.Heading("All books"),
+		pieces.Heading(blocks.Text{Chosen: new("shelf")}),
+		pieces.Chart("month", "How often it was lent", []pieces.Point{{Says: "3 in May", N: 3}, {Says: "5 in June", N: 5}}),
+		pieces.Chart("days", "How often it was looked at", days),
+		pieces.Chart("once", "Lent once", []pieces.Point{{N: 0.35}}),
+		pieces.Chart("never", "Never lent", nil),
+	)
 }
