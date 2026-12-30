@@ -7,6 +7,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { packages } from "./build.mjs";
 
 const HERE = import.meta.dirname, SCRIPT = join(HERE, "install.sh"), all = mkdtempSync(join(tmpdir(), "appd-install-"));
 after(() => rmSync(all, { recursive: true, force: true }));
@@ -95,4 +96,18 @@ test("what is published was made out of nothing that is in a cache: a run of oth
     assert.doesNotMatch(jobs, /uses: actions\/cache|uses: \.\/\.github\/actions\/(built|browser)\b|^\s+cache: (?!false\b)/m, name);
     assert.equal(jobs.match(/uses: jdx\/mise-action/g)?.length, jobs.match(/^\s+cache: false\b/gm)?.length, name);
   }
+});
+
+test("what draws in React draws from where a release has it, and not in this checkout only", () => {
+  const at = join(all, "drawn"), modules = join(at, "lib/node_modules"), web = join(at, "web"), root = join(HERE, "../..");
+  mkdirSync(modules, { recursive: true });
+  packages(modules);
+  written(join(web, "app.ts"), `import { Squares, start } from "@nimbusxr/appd-react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+console.log(renderToStaticMarkup(createElement(Squares, { rows: ["10", "01"], name: "A code" })), typeof start);
+`);
+  execFileSync(join(root, "node_modules/.bin/esbuild"), ["app.ts", "--bundle", "--platform=node", "--outfile=app.cjs", "--log-level=warning", "--banner:js=globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });"], { cwd: web, env: { ...process.env, NODE_PATH: modules } });
+  assert.match(execFileSync(process.execPath, ["app.cjs"], { cwd: web, encoding: "utf8" }), /^<svg .*A code.* function$/m);
+  assert.doesNotMatch(readFileSync(join(web, "app.cjs"), "utf8"), /\bReact\.createElement\(/);
 });

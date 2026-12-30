@@ -1,6 +1,6 @@
 #!/bin/sh
 # Whether what is about to be released is all that somebody needs: installs it as they do, on a PATH that has only what the system came with, runs a
-# host, applies an application, asks it something, and builds a web app.
+# host, applies an application, asks it something, builds a web app and opens it.
 #
 #   sh framework/cli/tried.sh <folder>            the release that release.mjs left in a folder
 #   sh framework/cli/tried.sh <folder> <image>    the same, and the host is this image: on a server that is set up as the website's guide says, with a
@@ -36,7 +36,7 @@ export PATH="$home/there/bin:$PATH"
 appd --version
 
 mkdir -p library/web && cd library
-printf 'application: library\ncomponents:\n  desk: { artifact: shell@1.0.0, config: { title: Library } }\n' > library.yaml
+printf 'application: library\ncomponents:\n  desk: { artifact: shell@1.0.0, web: pages@1.0.0, config: { title: Library } }\n' > library.yaml
 echo '{ "name": "pages", "version": "1.0.0", "offline": true, "build": "esbuild app.ts index.html --bundle --minify --loader:.html=copy --outdir=dist --log-level=warning" }' > web/web.json
 echo '<!doctype html><title>Library</title><script type="module" src="app.js"></script>' > web/index.html
 printf 'import { start } from "@nimbusxr/appd-react";\nimport "@nimbusxr/appd-react/style.css";\n\nstart();\n' > web/app.ts
@@ -56,10 +56,21 @@ if [ -n "$image" ]; then
   cd ..
   appd publish shell web
 else
-  appd serve --threads 1 > host.log 2>&1 & host=$!
+  appd serve --threads 1 web > host.log 2>&1 & host=$!
   n=0; until grep -q "host ready" host.log; do n=$((n + 1)); if [ $n -gt 60 ] || ! kill -0 "$host" 2> /dev/null; then exit 1; fi; sleep 1; done
 fi
 appd apply library.yaml
 # (No component has put a screen on this desk. It says so, and what it is.)
 curl -sS "$APPD_URL/library/main/desk" | grep -q '"brand":"desk"' || { echo "tried: the application did not answer as it should" >&2; exit 1; }
-echo "tried: appd works ${image:+on $image, }with nothing beside it"
+# The web app draws it, in a browser if this machine has one: nothing else shows that what this release builds a web app out of runs where it is to.
+browser=; for one in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" /usr/bin/google-chrome; do [ ! -x "$one" ] || browser=$one; done
+if [ -n "$browser" ]; then
+  # (A Mac's keychain is in the home folder, and this one has none: Chrome would wait for somebody to make one.)
+  "$browser" --headless --disable-gpu --no-first-run --use-mock-keychain --user-data-dir="$home/browser" --enable-logging=stderr --virtual-time-budget=10000 --dump-dom "$APPD_URL/library/main/desk" > page.html 2> browser.log & opened=$!
+  n=0; while kill -0 "$opened" 2> /dev/null; do n=$((n + 1)); if [ $n -gt 60 ]; then kill "$opened"; fi; sleep 1; done
+  grep -q 'id="brand">desk<' page.html || { echo "tried: the web app shows nothing" >&2; grep CONSOLE browser.log >&2; exit 1; }
+  seen=", and its web app was looked at"
+else
+  seen=". No browser is here to look at its web app"
+fi
+echo "tried: appd works ${image:+on $image, }with nothing beside it$seen"
