@@ -83,7 +83,7 @@ Open `http://127.0.0.1:8787/library/main/desk` in your browser. It says "Nothing
 
 A new component, `books`, knows which books there are:
 
-```sh
+```sh rust
 mkdir -p books/src
 ```
 
@@ -99,6 +99,34 @@ crate-type = ["cdylib"]
 [dependencies]
 appd = { git = "https://github.com/nimbusxr/appd" }
 ```
+
+```sh go
+mkdir books
+cd books
+go mod init books
+go get github.com/nimbusxr/appd/sdk/go
+cd ..
+```
+
+```sh kotlin
+mkdir -p books/src/wasmWasiMain/kotlin
+```
+
+```kotlin title="library/books/build.gradle.kts"
+plugins { kotlin("multiplatform") version "2.5.0" }
+
+repositories { mavenCentral() }
+
+kotlin {
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmWasi { binaries.executable() }
+    sourceSets.commonMain.dependencies {
+        implementation("us.nimbusxr.appd:component:0.1.+")
+    }
+}
+```
+
+This is its code:
 
 ```rust title="library/books/src/lib.rs"
 //! Which books there are, and a screen for each.
@@ -117,24 +145,32 @@ const BOOKS: [(&str, &str, &str, &str); 4] = [
 
 fn handle(r: &Request) -> Result {
     match r.target() {
-        // When this component starts: two screens, and a panel on each.
+        // When this component starts: two screens, each with a panel.
         ("activate", _) => {
             DESK.screen("books", "Books")?;
-            DESK.panel(Panel::new("list").screen("books").entrypoint("List"))?;
+            let list = Panel::new("list").screen("books");
+            DESK.panel(list.entrypoint("List"))?;
             DESK.screen("book/:id", "Book")?;
-            DESK.panel(Panel::new("about").screen("book").entrypoint("About"))?;
+            let about = Panel::new("about").screen("book");
+            DESK.panel(about.entrypoint("About"))?;
             Ok(Value::Null)
         }
-        // The panel "list": every book, and each leads to its own screen.
-        ("List", _) => show(column(BOOKS.map(|(id, title, author, color)| {
-            entry(title, author, color).press(to("book", &[("id", id)]))
-        }))),
+        // The panel "list": every book, each a way to its own screen.
+        ("List", _) => {
+            let all = BOOKS.map(|(id, title, author, color)| {
+                let way = to("book", &[("id", id)]);
+                entry(title, author, color).press(way)
+            });
+            show(column(all))
+        }
         // The panel "about": the book whose screen this is.
         ("About", _) => {
             let id = Asked::of(r.arg(0)).id;
             match BOOKS.iter().find(|book| book.0 == id) {
                 Some((_, title, author, _)) => show_titled(*title, [
-                    text(*title).role(Role::Heading).style(style! { text_style: LargeTitle }),
+                    text(*title)
+                        .role(Role::Heading)
+                        .style(style! { text_style: LargeTitle }),
                     text(*author),
                 ]),
                 None => show([text("We have no such book")]),
@@ -147,7 +183,9 @@ fn handle(r: &Request) -> Result {
 /// One book in the list.
 fn entry(title: &str, author: &str, color: &str) -> Block {
     row([
-        column([]).style(style! { width: 8, border_radius: 4, background: color }),
+        column([]).style(style! {
+            width: 8, border_radius: 4, background: color,
+        }),
         column([
             text(title).style(style! { text_style: Headline }),
             text(author).style(style! { color: "soft" }),
@@ -157,13 +195,173 @@ fn entry(title: &str, author: &str, color: &str) -> Block {
 }
 ```
 
-A screen consists of panels, and a panel is some component's part of it. It has a name, the screen it is on, and an *entrypoint*: what of the component answers for it. The rest can be left out: the panel is then in the part of the screen called `main`, and has no title. `order` says how far up it is. The lowest comes first, and left out it is 10.
+```go title="library/books/main.go"
+// Which books there are, and a screen for each.
+package main
+
+import (
+	"errors"
+
+	appd "github.com/nimbusxr/appd/sdk/go"
+	"github.com/nimbusxr/appd/sdk/go/blocks"
+	. "github.com/nimbusxr/appd/sdk/go/screens"
+)
+
+func init() { appd.Handle(handle) }
+func main() {}
+
+var desk = Face{Shell: "desk.ui", Team: "Catalog"}
+
+type book struct{ ID, Title, Author, Color string }
+
+var books = []book{
+	{"emma", "Emma", "Jane Austen", "#8a3b2f"},
+	{"middlemarch", "Middlemarch", "George Eliot", "#3f5b45"},
+	{"persuasion", "Persuasion", "Jane Austen", "#2f4c6b"},
+	{"villette", "Villette", "Charlotte Brontë", "#5b4478"},
+}
+
+func handle(r *appd.Request) (any, error) {
+	switch r.Target() {
+	// When this component starts: two screens, each with a panel.
+	case "activate":
+		return nil, errors.Join(
+			desk.Screen("books", "Books"),
+			desk.Panel("list", Panel{Screen: "books", Entrypoint: "List"}),
+			desk.Screen("book/:id", "Book"),
+			desk.Panel("about", Panel{Screen: "book", Entrypoint: "About"}),
+		)
+	// The panel "list": every book, each a way to its own screen.
+	case "List":
+		var all []Block
+		for _, b := range books {
+			way := To("book", map[string]string{"id": b.ID})
+			all = append(all, entry(b).Press(way))
+		}
+		return Show(Column(all...))
+	// The panel "about": the book whose screen this is.
+	case "About":
+		id := AskedOf(r).ID
+		for _, b := range books {
+			if b.ID == id {
+				large := blocks.Style{TextStyle: new(blocks.LargeTitle)}
+				return ShowTitled(b.Title,
+					Text(b.Title).Role(blocks.Heading).Style(large),
+					Text(b.Author),
+				)
+			}
+		}
+		return Show(Text("We have no such book"))
+	}
+	return appd.Unknown(r)
+}
+
+// One book in the list.
+func entry(b book) Block {
+	return Row(
+		Column().Style(blocks.Style{
+			Width: Points(8), BorderRadius: new(4.0), Background: &b.Color,
+		}),
+		Column(
+			Text(b.Title).Style(blocks.Style{
+				TextStyle: new(blocks.Headline),
+			}),
+			Text(b.Author).Style(blocks.Style{Color: new("soft")}),
+		),
+	).Style(blocks.Style{Gap: new(14.0), PaddingY: new(10.0)})
+}
+```
+
+```kotlin title="library/books/src/wasmWasiMain/kotlin/Books.kt"
+// Which books there are, and a screen for each.
+@file:OptIn(ExperimentalWasmInterop::class)
+
+import appd.*
+import appd.blocks.*
+import appd.screens.*
+import kotlin.wasm.ExperimentalWasmInterop
+import kotlin.wasm.WasmExport
+
+val desk = Face("desk.ui", "Catalog")
+
+class Book(
+    val id: String, val title: String,
+    val author: String, val color: String,
+)
+
+val books = listOf(
+    Book("emma", "Emma", "Jane Austen", "#8a3b2f"),
+    Book("middlemarch", "Middlemarch", "George Eliot", "#3f5b45"),
+    Book("persuasion", "Persuasion", "Jane Austen", "#2f4c6b"),
+    Book("villette", "Villette", "Charlotte Brontë", "#5b4478"),
+)
+
+@WasmExport("appd_handle")
+fun run() = component { r ->
+    when (r.target) {
+        // When this component starts: two screens, each with a panel.
+        "activate" -> {
+            desk.screen("books", "Books")
+            desk.panel("list", screen = "books", entrypoint = "List")
+            desk.screen("book/:id", "Book")
+            desk.panel("about", screen = "book", entrypoint = "About")
+        }
+        // The panel "list": every book, each a way to its own screen.
+        "List" -> {
+            val all = books.map {
+                entry(it).press(to("book", "id" to it.id))
+            }
+            show(column(all))
+        }
+        // The panel "about": the book whose screen this is.
+        "About" -> {
+            val book = books.find { it.id == r.asked.id }
+            if (book == null) show(text("We have no such book"))
+            else show(
+                text(book.title).role(Role.Heading)
+                    .style(Style(textStyle = TextStyle.LargeTitle)),
+                text(book.author),
+                title = book.title,
+            )
+        }
+        else -> unknown(r)
+    }
+}
+
+/** One book in the list. */
+fun entry(book: Book) = row(
+    column().style(Style(
+        width = points(8), borderRadius = 4.0,
+        background = book.color,
+    )),
+    column(
+        text(book.title).style(Style(textStyle = TextStyle.Headline)),
+        text(book.author).style(Style(color = "soft")),
+    ),
+).style(Style(gap = 14.0, paddingY = 10.0))
+
+fun main() {}
+```
+
+A screen consists of panels, and a panel is some component's part of it. It has a name, the screen it is on, and an *entrypoint*: what of the component answers for it. The rest can be left out: the panel is then in the part of the screen called `main`, and has no title. :rust[`order`]:go[`Order`]:kotlin[`order`] says how far up it is. The lowest comes first, and left out it is 10.
 
 Each time somebody looks at a screen, the shell asks for what is in its panels, and here `List` and `About` answer, in blocks. A block says three things, and each has its place:
 
-- **What it is** is inside: `row([…])` holds other blocks, one beside the other, and `text(title)` holds words.
-- **How it looks** is its `style`, in the words of CSS. `border_radius` is `border-radius`. A length is a plain number, and `soft` is one of the few colors that an application has a name for.
-- **What it does** stands beside that. `press` makes anything a button, and `to` says to which screen it leads.
+- **What it is** is inside: :rust[`row(…)`]:go[`Row(…)`]:kotlin[`row(…)`] holds other blocks, one beside the other, and :rust[`text(…)`]:go[`Text(…)`]:kotlin[`text(…)`] holds words.
+- **How it looks** is its :rust[`style`]:go[`Style`]:kotlin[`style`], in the words of CSS. :rust[`border_radius`]:go[`BorderRadius`]:kotlin[`borderRadius`] is `border-radius`. A length is a number, and `soft` is one of the few colors that an application has a name for.
+- **What it does** stands beside that. :rust[`press`]:go[`Press`]:kotlin[`press`] makes anything a button, and :rust[`to`]:go[`To`]:kotlin[`to`] says to which screen it leads.
+
+:::rust
+Everything in a `style!` can be left out. A number goes in as it is, `gap: 14`. A width can also be a share of the room there is, `"80%"`.
+:::
+
+:::go
+Everything in a `Style` can be left out, so what you do say stands in `new(…)`: `Gap: new(14.0)`. A width is `Points(8)`, or a share of the room there is, `Percent(80)`.
+:::
+
+:::kotlin
+Everything in a `Style` can be left out. A number has its decimal point, `gap = 14.0`. A width is `points(8)`, or a share of the room there is, `percent(80)`.
+:::
 
 [The reference](/references/blocks/) has every block there is, and what can be said of each.
 
@@ -208,7 +406,7 @@ This is what the component said of its list, and all that an app is told:
 curl "http://127.0.0.1:8787/library/main/desk/books?panel=list&part=blocks"
 ```
 
-```console
+```console rust
 [
   {
     "blocks": [
@@ -232,6 +430,56 @@ curl "http://127.0.0.1:8787/library/main/desk/books?panel=list&part=blocks"
 …
 ```
 
+```console go
+[
+  {
+    "blocks": [
+      {
+        "column": {
+          "children": [
+            {
+              "press": {
+                "to": "book/emma"
+              },
+              "row": {
+…
+                        {
+                          "style": {
+                            "textStyle": "headline"
+                          },
+                          "text": {
+                            "value": "Emma"
+                          }
+                        },
+…
+```
+
+```console kotlin
+[
+  {
+    "blocks": [
+      {
+        "column": {
+          "children": [
+            {
+              "row": {
+…
+                        {
+                          "text": {
+                            "value": "Emma"
+                          },
+                          "style": {
+                            "textStyle": "headline"
+                          }
+                        },
+…
+              "press": {
+                "to": "book/emma"
+              }
+            },
+…
+```
+
 ## A form, and what is wrong in it
 
 `loans` knows who has a book. So the form to lend one is its part of a book's screen, and we write it there. The screen belongs to `books`, but any component may put a panel on it.
@@ -241,6 +489,19 @@ curl "http://127.0.0.1:8787/library/main/desk/books?panel=list&part=blocks"
  appd = { git = "https://github.com/nimbusxr/appd" }
 +pieces = { git = "https://github.com/nimbusxr/appd", package = "appd-pieces" }
 ```
+
+```sh go
+cd loans
+go get github.com/nimbusxr/appd/starters/pieces/go
+cd ..
+```
+
+```diff lang="kotlin" title="library/loans/build.gradle.kts"
+         implementation("us.nimbusxr.appd:component:0.1.+")
++        implementation("us.nimbusxr.appd:pieces:0.1.+")
+```
+
+The form itself:
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
 -use appd::*;
@@ -255,7 +516,8 @@ curl "http://127.0.0.1:8787/library/main/desk/books?panel=list&part=blocks"
  fn handle(r: &Request) -> Result {
      match r.target() {
 +        ("activate", _) => {
-+            DESK.panel(Panel::new("lend").screen("book").entrypoint("Lending").order(20))?;
++            let lend = Panel::new("lend").screen("book").order(20);
++            DESK.panel(lend.entrypoint("Lending"))?;
 +            Ok(Value::Null)
 +        }
 +        // On a book's screen: who has it, or a form to lend it.
@@ -265,7 +527,8 @@ curl "http://127.0.0.1:8787/library/main/desk/books?panel=list&part=blocks"
 +            if let Some(who) = loan["to"].as_str() {
 +                return show([blocks::text(format!("{who} has it"))]);
 +            }
-+            let lend = post("/loans", json!({ "book": book, "to": chosen("to") }));
++            let sent = json!({ "book": book, "to": chosen("to") });
++            let lend = post("/loans", sent);
 +            show([
 +                field("to", "Who takes it?"),
 +                button("Lend it", lend.done("Lent to {to}")),
@@ -276,9 +539,99 @@ curl "http://127.0.0.1:8787/library/main/desk/books?panel=list&part=blocks"
              let sent = r.http();
              let (book, to) = (sent.text("book")?, sent.text("to")?);
 +            if !READERS.contains(&to.as_str()) {
-+                return refuse(422, "Not lent").at("to", "Nobody is called that");
++                return refuse(422, "Not lent")
++                    .at("to", "Nobody is called that");
 +            }
              for rule in entries("loans", "rule")? {
+```
+
+```diff lang="go" title="library/loans/main.go"
+-import appd "github.com/nimbusxr/appd/sdk/go"
++import (
++	"slices"
++
++	appd "github.com/nimbusxr/appd/sdk/go"
++	. "github.com/nimbusxr/appd/sdk/go/screens"
++	pieces "github.com/nimbusxr/appd/starters/pieces/go"
++)
+ 
+ func init() { appd.Handle(handle) }
+ func main() {}
+ 
++var desk = Face{Shell: "desk.ui", Team: "Loans"}
++var readers = []string{"Ada", "Emil", "Grace", "Maya"}
++
+ func handle(r *appd.Request) (any, error) {
+ 	switch r.Target() {
++	case "activate":
++		lend := Panel{Screen: "book", Entrypoint: "Lending", Order: 20}
++		return nil, desk.Panel("lend", lend)
++	// On a book's screen: who has it, or a form to lend it.
++	case "Lending":
++		book := AskedOf(r).ID
++		who, err := appd.Entity[struct{ To string }]("loan", book, "look")
++		if err != nil {
++			return nil, err
++		}
++		if who.To != "" {
++			return Show(Text(who.To + " has it"))
++		}
++		lend := Post("/loans", Object{"book": book, "to": Chosen("to")})
++		return Show(
++			pieces.Field("to", "Who takes it?"),
++			pieces.Button("Lend it", lend.Done("Lent to {to}")),
++		)
+ 	// POST /loans
+ 	case "Lend":
+ …
++		if !slices.Contains(readers, to) {
++			return nil, appd.Refuse(422, "Not lent").
++				At("to", "Nobody is called that")
++		}
+ 		rules, err := appd.Entries("loans", "rule")
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+ import appd.*
++import appd.blocks.*
++import appd.screens.*
+ import kotlin.wasm.ExperimentalWasmInterop
+ import kotlin.wasm.WasmExport
++import pieces.blocks.button
++import pieces.blocks.field
++
++val desk = Face("desk.ui", "Loans")
++val readers = listOf("Ada", "Emil", "Grace", "Maya")
+ 
+ @WasmExport("appd_handle")
+ fun run() = component { r ->
+     when (r.target) {
++        "activate" -> desk.panel(
++            "lend", screen = "book", entrypoint = "Lending",
++            order = 20,
++        )
++        // On a book's screen: who has it, or a form to lend it.
++        "Lending" -> {
++            val book = r.asked.id
++            val who = entity("loan", book, "look")["to"]
++            val sent = obj("book" to book, "to" to chosen("to"))
++            val lend = post("/loans", sent)
++            if (!who.none) show(text("${who.text} has it"))
++            else show(
++                field("to", "Who takes it?"),
++                button("Lend it", lend.done("Lent to {to}")),
++            )
++        }
+         // POST /loans
+         "Lend" -> {
+             val book = r.http.text("book")
+             val to = r.http.text("to")
++            if (to !in readers) {
++                refuse(
++                    422, "Not lent", "to" to "Nobody is called that",
++                )
++            }
+             for (rule in entries("loans", "rule")) {
 ```
 
 ```diff lang="json" title="library/loans/component.json"
@@ -288,9 +641,9 @@ curl "http://127.0.0.1:8787/library/main/desk/books?panel=list&part=blocks"
 +  "activate": "Join",
 ```
 
-`field` and `button` are from a small package that comes with appd, and there is nothing special about them. Each is a function that puts a few blocks together: a field is a text, an input, and below that a place for what is wrong in it. [You can write your own](/guides/look/).
+:rust[`field`]:go[`Field`]:kotlin[`field`] and :rust[`button`]:go[`Button`]:kotlin[`button`] are from a small package that comes with appd, and there is nothing special about them. Each is a function that puts a few blocks together: a field is a text, an input, and below that a place for what is wrong in it. [You can write your own](/guides/look/).
 
-The button sends what it always took to lend a book: `POST /loans`, with the book and a name. `chosen("to")` stands for whatever is in the field `to` when it is pressed. "Lent to {to}" is what the page says when it worked, with the name from the answer.
+The button sends what it always took to lend a book: `POST /loans`, with the book and a name. :rust[`chosen("to")`]:go[`Chosen("to")`]:kotlin[`chosen("to")`] stands for whatever is in the field `to` when it is pressed. "Lent to {to}" is what the page says when it worked, with the name from the answer.
 
 ```console stays
 [appd] library has the new loans (… s)
@@ -330,6 +683,19 @@ Now lend it to Grace. The form is gone, and the screen says "Grace has it", also
 +pieces = { git = "https://github.com/nimbusxr/appd", package = "appd-pieces" }
 ```
 
+```sh go
+cd holds
+go get github.com/nimbusxr/appd/starters/pieces/go
+cd ..
+```
+
+```diff lang="kotlin" title="library/holds/build.gradle.kts"
+         implementation("us.nimbusxr.appd:component:0.1.+")
++        implementation("us.nimbusxr.appd:pieces:0.1.+")
+```
+
+Then the code:
+
 ```diff lang="rust" title="library/holds/src/lib.rs"
 -use appd::*;
 +use appd::{blocks::post, screens::*, *};
@@ -344,21 +710,104 @@ Now lend it to Grace. The form is gone, and the screen says "Grace has it", also
          // When this component starts: "ask me before you lend a book".
          ("activate", _) => {
              register("loans", "rule", "held", json!({}), Some("Rule"))?;
-+            DESK.panel(Panel::new("hold").screen("book").entrypoint("Keeping").order(30))?;
++            let hold = Panel::new("hold").screen("book").order(30);
++            DESK.panel(hold.entrypoint("Keeping"))?;
              Ok(Value::Null)
          }
-+        // On a book's screen: whom it is kept for, or a form to keep it.
++        // On a book's screen: who it is kept for, or a form for that.
 +        ("Keeping", _) => {
 +            let book = Asked::of(r.arg(0)).id;
 +            let held = entity("hold", &book, "look", json!([]))?;
 +            if let Some(who) = held.as_str() {
-+                return show([blocks::text(format!("Kept for {who}"))]);
++                let kept = format!("Kept for {who}");
++                return show([blocks::text(kept)]);
 +            }
-+            let keep = post("/holds", json!({ "book": book, "for": chosen("for") }));
++            let sent = json!({ "book": book, "for": chosen("for") });
++            let keep = post("/holds", sent);
 +            show([
 +                field("for", "Keep it for"),
 +                button("Keep it", keep.done("Kept")),
 +            ])
++        }
+```
+
+```diff lang="go" title="library/holds/main.go"
+-import appd "github.com/nimbusxr/appd/sdk/go"
++import (
++	"errors"
++
++	appd "github.com/nimbusxr/appd/sdk/go"
++	. "github.com/nimbusxr/appd/sdk/go/screens"
++	pieces "github.com/nimbusxr/appd/starters/pieces/go"
++)
+ 
+ func init() { appd.Handle(handle) }
+ func main() {}
+ 
++var desk = Face{Shell: "desk.ui", Team: "Holds"}
++
+ func handle(r *appd.Request) (any, error) {
+ 	switch r.Target() {
+ 	// When this component starts: "ask me before you lend a book".
+ 	case "activate":
+ 		says := map[string]any{}
+-		return nil, appd.Register("loans", "rule", "held", says, "Rule")
++		hold := Panel{Screen: "book", Entrypoint: "Keeping", Order: 30}
++		return nil, errors.Join(
++			appd.Register("loans", "rule", "held", says, "Rule"),
++			desk.Panel("hold", hold),
++		)
++	// On a book's screen: who it is kept for, or a form for that.
++	case "Keeping":
++		book := AskedOf(r).ID
++		who, err := appd.Entity[string]("hold", book, "look")
++		if err != nil {
++			return nil, err
++		}
++		if who != "" {
++			return Show(Text("Kept for " + who))
++		}
++		keep := Post("/holds", Object{"book": book, "for": Chosen("for")})
++		return Show(
++			pieces.Field("for", "Keep it for"),
++			pieces.Button("Keep it", keep.Done("Kept")),
++		)
+```
+
+```diff lang="kotlin" title="library/holds/src/wasmWasiMain/kotlin/Holds.kt"
+ import appd.*
++import appd.blocks.*
++import appd.screens.*
+ import kotlin.wasm.ExperimentalWasmInterop
+ import kotlin.wasm.WasmExport
++import pieces.blocks.button
++import pieces.blocks.field
++
++val desk = Face("desk.ui", "Holds")
+ 
+ @WasmExport("appd_handle")
+ fun run() = component { r ->
+     when (r.target) {
+         // When this component starts: "ask me before you lend a book".
+-        "activate" -> register("loans", "rule", "held", obj(), "Rule")
++        "activate" -> {
++            register("loans", "rule", "held", obj(), "Rule")
++            desk.panel(
++                "hold", screen = "book", entrypoint = "Keeping",
++                order = 30,
++            )
++        }
++        // On a book's screen: who it is kept for, or a form for that.
++        "Keeping" -> {
++            val book = r.asked.id
++            val who = entity("hold", book, "look")
++            val sent = obj("book" to book, "for" to chosen("for"))
++            val keep = post("/holds", sent)
++            if (!who.none) show(text("Kept for ${who.text}"))
++            else show(
++                field("for", "Keep it for"),
++                button("Keep it", keep.done("Kept")),
++            )
 +        }
 ```
 
@@ -749,15 +1198,14 @@ If you have an app already, it can take less: `BlockScreen`, from the SDK for ea
 Go back to the list of books in the browser, and leave the page open. A list is not what makes people want to read, so let's have covers. In `books`, `entry` draws a book. Write it anew, and put the books into a grid:
 
 ```diff lang="rust" title="library/books/src/lib.rs"
--        ("List", _) => show(column(BOOKS.map(|(id, title, author, color)| {
-+        ("List", _) => show(grid_of(150, BOOKS.map(|(id, title, author, color)| {
-             entry(title, author, color).press(to("book", &[("id", id)]))
--        }))),
-+        })).style(style! { gap: 14 })),
+-            show(column(all))
++            show(grid_of(150, all).style(style! { gap: 14 }))
  …
  fn entry(title: &str, author: &str, color: &str) -> Block {
 -    row([
--        column([]).style(style! { width: 8, border_radius: 4, background: color }),
+-        column([]).style(style! {
+-            width: 8, border_radius: 4, background: color,
+-        }),
 -        column([
 -            text(title).style(style! { text_style: Headline }),
 -            text(author).style(style! { color: "soft" }),
@@ -765,7 +1213,8 @@ Go back to the list of books in the browser, and leave the page open. A list is 
 -    ])
 -    .style(style! { gap: 14, padding_y: 10 })
 +    column([
-+        text(title).style(style! { text_style: Headline, font_size: 20 }),
++        text(title)
++            .style(style! { text_style: Headline, font_size: 20 }),
 +        text(author).style(style! { opacity: 0.8 }),
 +    ])
 +    .style(style! {
@@ -777,6 +1226,69 @@ Go back to the list of books in the browser, and leave the page open. A list is 
  }
 ```
 
+```diff lang="go" title="library/books/main.go"
+-		return Show(Column(all...))
++		gap := blocks.Style{Gap: new(14.0)}
++		return Show(GridOf(150, all...).Style(gap))
+ …
+ func entry(b book) Block {
+-	return Row(
+-		Column().Style(blocks.Style{
+-			Width: Points(8), BorderRadius: new(4.0), Background: &b.Color,
+-		}),
+-		Column(
+-			Text(b.Title).Style(blocks.Style{
+-				TextStyle: new(blocks.Headline),
+-			}),
+-			Text(b.Author).Style(blocks.Style{Color: new("soft")}),
+-		),
+-	).Style(blocks.Style{Gap: new(14.0), PaddingY: new(10.0)})
++	return Column(
++		Text(b.Title).Style(blocks.Style{
++			TextStyle: new(blocks.Headline), FontSize: new(20.0),
++		}),
++		Text(b.Author).Style(blocks.Style{Opacity: new(0.8)}),
++	).
++		Style(blocks.Style{
++			Height: new(190.0), Padding: new(18.0), Gap: new(4.0),
++			JustifyContent: new(blocks.End), BorderRadius: new(18.0),
++			Background: &b.Color, Color: new("#ffffff"),
++		}).
++		When(Is(blocks.Pressed), blocks.Style{Scale: new(0.96)}).
++		Transition(120)
+ }
+```
+
+```diff lang="kotlin" title="library/books/src/wasmWasiMain/kotlin/Books.kt"
+-            show(column(all))
++            val covers = grid(all, minColumn = 150.0)
++            show(covers.style(Style(gap = 14.0)))
+ …
+-fun entry(book: Book) = row(
+-    column().style(Style(
+-        width = points(8), borderRadius = 4.0,
+-        background = book.color,
+-    )),
+-    column(
+-        text(book.title).style(Style(textStyle = TextStyle.Headline)),
+-        text(book.author).style(Style(color = "soft")),
+-    ),
+-).style(Style(gap = 14.0, paddingY = 10.0))
++fun entry(book: Book) = column(
++    text(book.title).style(Style(
++        textStyle = TextStyle.Headline, fontSize = 20.0,
++    )),
++    text(book.author).style(Style(opacity = 0.8)),
++)
++    .style(Style(
++        height = 190.0, padding = 18.0, gap = 4.0,
++        justifyContent = Align.End, borderRadius = 18.0,
++        background = book.color, color = "#ffffff",
++    ))
++    .on(StateName.Pressed, Style(scale = 0.96))
++    .transition(120.0)
+```
+
 ```console stays
 [appd] library has the new books (… s)
 ```
@@ -785,8 +1297,8 @@ Go back to the list of books in the browser, and leave the page open. A list is 
 
 The open page has covers now. It was not loaded again, and `web` was not built again. If you have the app on a phone, it shows them too.
 
-- **`grid_of(150, …)`** makes as many columns as fit, each at least 150 wide. Make the window narrower, and there are three, then two, as on a phone.
-- **`when`** says how something looks while something is so: here a cover gives way a little while it is pressed. `transition` is how many milliseconds that takes.
+- **:rust[`grid_of(150, …)`]:go[`GridOf(150, …)`]:kotlin[`grid(…, minColumn = 150.0)`]** makes as many columns as fit, each at least 150 wide. Make the window narrower, and there are three, then two, as on a phone.
+- **:rust[`when`]:go[`When`]:kotlin[`on`]** says how something looks while something is so: here a cover gives way a little while it is pressed. :rust[`transition`]:go[`Transition`]:kotlin[`transition`] is how many milliseconds that takes.
 
 No app had to know what a cover is. A component has said it in blocks, and the next one can say something else.
 

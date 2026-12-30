@@ -10,8 +10,9 @@
 export const LANGUAGES = { rust: 'Rust', go: 'Go', kotlin: 'Kotlin' };
 const names = Object.keys(LANGUAGES);
 
-/** Pages whose components are in Rust only so far: they show it to everybody, and say so. One that is written in all three comes off this list. */
-export const RUST_ONLY = ['tutorials/screens', 'guides/device', 'guides/look', 'guides/titles'];
+/** Pages whose components are in Rust only so far: they show it to everybody, and say so. One that is written in all three comes off this list.
+ *  @type {string[]} */
+export const RUST_ONLY = [];
 
 /** Of which language a code block is, by what stands behind its three ticks, or null where it is for everybody. */
 export function blockOf(lang, words = '') {

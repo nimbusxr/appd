@@ -23,6 +23,19 @@ This guide goes on with the library from [Your first screens](/tutorials/screens
 +pieces = { git = "https://github.com/nimbusxr/appd", package = "appd-pieces" }
 ```
 
+```sh go
+cd books
+go get github.com/nimbusxr/appd/starters/pieces/go
+cd ..
+```
+
+```diff lang="kotlin" title="library/books/build.gradle.kts"
+         implementation("us.nimbusxr.appd:component:0.1.+")
++        implementation("us.nimbusxr.appd:pieces:0.1.+")
+```
+
+The code for it:
+
 ```diff lang="rust" title="library/books/src/lib.rs"
  use appd::{blocks::{text, *}, screens::*, *};
 +use pieces::blocks::{button, field};
@@ -40,22 +53,26 @@ This guide goes on with the library from [Your first screens](/tutorials/screens
 +
  fn handle(r: &Request) -> Result {
  …
-             DESK.panel(Panel::new("about").screen("book").entrypoint("About"))?;
 +            DESK.screen("scan", "Find a book")?;
-+            DESK.panel(Panel::new("scan").screen("scan").entrypoint("Scan"))?;
++            let scan = Panel::new("scan").screen("scan");
++            DESK.panel(scan.entrypoint("Scan"))?;
              Ok(Value::Null)
          }
-+        // The panel "scan": the camera, and a field where there is none.
++        // The panel "scan": the camera, or a field if there is none.
 +        ("Scan", _) => {
 +            let find = || {
 +                let number = json!({ "number": chosen("number") });
 +                send("GET", "/books", number).go("book/{id}")
 +            };
 +            let typed = column([
-+                field("number", "Number on the back").kind(InputKind::Digits),
++                field("number", "Number on the back")
++                    .kind(InputKind::Digits),
 +                button("Find it", find()),
 +            ]);
-+            let camera = piece("scanner", json!({ "name": "number", "formats": ["ean_13"] }))
++            let says = json!({
++                "name": "number", "formats": ["ean_13"],
++            });
++            let camera = piece("scanner", says)
 +                .on("found", find())
 +                .style(style! { height: 320, border_radius: 16 })
 +                .fallback(typed.style(style! { gap: 12 }));
@@ -66,15 +83,126 @@ This guide goes on with the library from [Your first screens](/tutorials/screens
 +            let number = r.http().query["number"].clone();
 +            match NUMBERS.iter().find(|(one, _)| number == *one) {
 +                Some((_, id)) => ok(json!({ "id": id })),
-+                None => refuse(404, "Not found").at("number", "We have no book with this number"),
++                None => refuse(404, "Not found")
++                    .at("number", "We have no book with this number"),
 +            }
 +        }
-         // The panel "list": every book, and each leads to its own screen.
--        ("List", _) => show(grid_of(150, BOOKS.map(|(id, title, author, color)| {
-+        ("List", _) => show([button("Find by number", to("scan", &[])), grid_of(150, BOOKS.map(|(id, title, author, color)| {
-             entry(title, author, color).press(to("book", &[("id", id)]))
--        })).style(style! { gap: 14 })),
-+        })).style(style! { gap: 14 })]),
+ …
+-            show(grid_of(150, all).style(style! { gap: 14 }))
++            show([
++                button("Find by number", to("scan", &[])),
++                grid_of(150, all).style(style! { gap: 14 }),
++            ])
+```
+
+```diff lang="go" title="library/books/main.go"
+ 	. "github.com/nimbusxr/appd/sdk/go/screens"
++	pieces "github.com/nimbusxr/appd/starters/pieces/go"
+ )
+ …
+ 	{"villette", "Villette", "Charlotte Brontë", "#5b4478"},
+ }
+ 
++// What stands below the lines on the back of each.
++var numbers = map[string]string{
++	"9780141439587": "emma",
++	"9780141439549": "middlemarch",
++	"9780141439686": "persuasion",
++	"9780140434798": "villette",
++}
++
+ func handle(r *appd.Request) (any, error) {
+ …
+ 			desk.Panel("about", Panel{Screen: "book", Entrypoint: "About"}),
++			desk.Screen("scan", "Find a book"),
++			desk.Panel("scan", Panel{Screen: "scan", Entrypoint: "Scan"}),
+ 		)
++	// The panel "scan": the camera, or a field if there is none.
++	case "Scan":
++		number := Object{"number": Chosen("number")}
++		find := Send("GET", "/books", number).Go("book/{id}")
++		digits := blocks.Input{Name: "number", Kind: new(blocks.Digits)}
++		typed := Column(
++			pieces.Field(digits, "Number on the back"),
++			pieces.Button("Find it", find),
++		).Style(blocks.Style{Gap: new(12.0)})
++		says := Object{"name": "number", "formats": []string{"ean_13"}}
++		return Show(Piece("scanner", says).
++			On("found", find).
++			Style(blocks.Style{
++				Height: new(320.0), BorderRadius: new(16.0),
++			}).
++			Fallback(typed))
++	// GET /books?number=9780141439587
++	case "Find":
++		number, _ := r.HTTP().Query["number"].(string)
++		id, known := numbers[number]
++		if !known {
++			return nil, appd.Refuse(404, "Not found").
++				At("number", "We have no book with this number")
++		}
++		return appd.OK(Object{"id": id})
+ …
+-		return Show(GridOf(150, all...).Style(gap))
++		return Show(
++			pieces.Button("Find by number", To("scan", nil)),
++			GridOf(150, all...).Style(gap),
++		)
+```
+
+```diff lang="kotlin" title="library/books/src/wasmWasiMain/kotlin/Books.kt"
+ import kotlin.wasm.WasmExport
++import pieces.blocks.button
++import pieces.blocks.field
+ …
+     Book("villette", "Villette", "Charlotte Brontë", "#5b4478"),
+ )
+ 
++// What stands below the lines on the back of each.
++val numbers = mapOf(
++    "9780141439587" to "emma",
++    "9780141439549" to "middlemarch",
++    "9780141439686" to "persuasion",
++    "9780140434798" to "villette",
++)
++
+ @WasmExport("appd_handle")
+ …
+             desk.panel("about", screen = "book", entrypoint = "About")
++            desk.screen("scan", "Find a book")
++            desk.panel("scan", screen = "scan", entrypoint = "Scan")
+         }
++        // The panel "scan": the camera, or a field if there is none.
++        "Scan" -> {
++            val number = obj("number" to chosen("number"))
++            val find = send("GET", "/books", number).go("book/{id}")
++            val digits = InputKind.Digits
++            val typed = column(
++                field("number", "Number on the back", digits),
++                button("Find it", find),
++            ).style(Style(gap = 12.0))
++            val says = obj(
++                "name" to "number", "formats" to arr("ean_13"),
++            )
++            show(piece("scanner", says)
++                .on("found", find)
++                .style(Style(height = 320.0, borderRadius = 16.0))
++                .fallback(typed))
++        }
++        // GET /books?number=9780141439587
++        "Find" -> {
++            val id = numbers[r.http.query["number"].text] ?: refuse(
++                404, "Not found",
++                "number" to "We have no book with this number",
++            )
++            ok(obj("id" to id))
++        }
+ …
+-            show(covers.style(Style(gap = 14.0)))
++            show(
++                button("Find by number", to("scan")),
++                covers.style(Style(gap = 14.0)),
++            )
 ```
 
 ```diff lang="json" title="library/books/component.json"
@@ -94,13 +222,13 @@ Open `http://127.0.0.1:8787/library/main/desk` and press "Find by number", which
 
 ![A field "Number on the back", and below it a button "Find it".](../../../assets/screens/no-camera.png)
 
-Our web app has no piece called `scanner`, so it draws the `fallback`. That can be any blocks, and here it does the same work: type `9780141439587`, press "Find it", and you are at *Emma*.
+Our web app has no piece called `scanner`, so it draws the :rust[`fallback`]:go[`Fallback`]:kotlin[`fallback`]. That can be any blocks, and here it does the same work: type `9780141439587`, press "Find it", and you are at *Emma*.
 
 This is what a component says to a piece:
 
-- **`piece("scanner", …)`** is its name, and what it is told. This one wants to know under which name it puts what it reads, and which kinds of codes to look for.
-- **`on("found", …)`** is what is done when the piece says that something happened. Here it is the same request that the button sends, with the number in it. `go` leads to the book from the answer.
-- **`style`** is how large it is, as for any block.
+- **:rust[`piece("scanner", …)`]:go[`Piece("scanner", …)`]:kotlin[`piece("scanner", …)`]** is its name, and what it is told. This one wants to know under which name it puts what it reads, and which kinds of codes to look for.
+- **:rust[`on("found", …)`]:go[`On("found", …)`]:kotlin[`on("found", …)`]** is what is done when the piece says that something happened. Here it is the same request that the button sends, with the number in it. :rust[`go`]:go[`Go`]:kotlin[`go`] leads to the book from the answer.
+- **:rust[`style`]:go[`Style`]:kotlin[`style`]** is how large it is, as for any block.
 
 ## Give the web app the camera
 
@@ -224,8 +352,30 @@ In React Native it is the package `@nimbusxr/appd-react-native-camera`: `pieces=
 Some things should not happen just because a phone lies on a table. A button can ask first whether whoever presses it is the owner of the device, and the device finds out with their face, their finger or their code. In `loans`, that is one word more:
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
+             show([
+                 field("to", "Who takes it?"),
 -                button("Lend it", lend.done("Lent to {to}")),
-+                button("Lend it", lend.done("Lent to {to}").owner("To lend this book")),
++                button("Lend it", lend.done("Lent to {to}")
++                    .owner("To lend this book")),
+             ])
+```
+
+```diff lang="go" title="library/loans/main.go"
+ 		return Show(
+ 			pieces.Field("to", "Who takes it?"),
+-			pieces.Button("Lend it", lend.Done("Lent to {to}")),
++			pieces.Button("Lend it", lend.Done("Lent to {to}").
++				Owner("To lend this book")),
+ 		)
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+             else show(
+                 field("to", "Who takes it?"),
+-                button("Lend it", lend.done("Lent to {to}")),
++                button("Lend it", lend.done("Lent to {to}")
++                    .owner("To lend this book")),
+             )
 ```
 
 ```console stays
@@ -272,7 +422,7 @@ This protects somebody whose device lies there unlocked, and it does nothing els
 
 A reader stands at the desk and wants to hand a book back, and there is no connection: not on their phone, and not on the device at the desk. That device cannot ask anybody who they are. But their phone can say it, and sign it, together with the one thing that they want done.
 
-A button does that when it has a `sign`. This one is on the screen of a book that somebody has:
+A button does that when it has a :rust[`sign`]:go[`Sign`]:kotlin[`sign`]. This one is on the screen of a book that somebody has:
 
 ```rust
 let back = post("/returns", json!({ "book": id })).sign(
@@ -288,11 +438,41 @@ show([
 ])
 ```
 
-Nothing is sent when somebody presses it. The app asks them first whether they agree, with the sentence that you wrote, "Hand back Emma". Only when they say yes does their phone sign the request and the sentence, and what it signed stands on the screen under the name `code`. The piece of that name, which every app made with our starters has, holds it up as a QR code. It is good once, for ten minutes; `holds("30s")` says otherwise, for an hour at most.
+```go
+back := Post("/returns", Object{"book": id})
+back.Sign = &blocks.Sign{
+	Agrees:  "Hand back " + title,
+	Into:    "code",
+	Records: &[]string{"main/card/" + reader},
+	Came:    new("answer"),
+}
+return Show(
+	pieces.Button("Hand it back at the desk", back),
+	Refusal("code"),
+	Piece("code", Object{"text": Chosen("code")}),
+	TextOf(blocks.Text{Chosen: new("answer")}),
+)
+```
+
+```kotlin
+val back = post("/returns", obj("book" to id)).sign(
+    "Hand back $title", into = "code",
+    records = listOf("main/card/$reader"),
+    came = "answer",
+)
+show(
+    button("Hand it back at the desk", back),
+    refusal("code"),
+    piece("code", obj("text" to chosen("code"))),
+    text(chosen("answer")),
+)
+```
+
+Nothing is sent when somebody presses it. The app asks them first whether they agree, with the sentence that you wrote, "Hand back Emma". Only when they say yes does their phone sign the request and the sentence, and what it signed stands on the screen under the name `code`. The piece of that name, which every app made with our starters has, holds it up as a QR code. It is good once, for ten minutes; :rust[`holds("30s")`]:go[`Holds: new("30s")`]:kotlin[`holds = "30s"`] says otherwise, for an hour at most.
 
 The records it shows have to be the reader's own, with `"copy": "subject"` in the manifest. The phone needs a copy of them, so ask for them when you draw the screen.
 
-The device at the desk is one that the operator [enrolled](/guides/offline/#start-a-device). Its scanner reads the code, and the app opens the screen that the shell has for this, `"shown": "handed"` in its configuration. There your component learns who it is and what they want, from `presented()`:
+The device at the desk is one that the operator [enrolled](/guides/offline/#start-a-device). Its scanner reads the code, and the app opens the screen that the shell has for this, `"shown": "handed"` in its configuration. There your component learns who it is and what they want, from :rust[`presented()`]:go[`WhoPresented()`]:kotlin[`presented()`]:
 
 ```rust
 let Some(who) = presented() else { return hide() };
@@ -304,24 +484,62 @@ show([
 ])
 ```
 
-- **`agreed(…)`** is the sentence that the reader said yes to. The device draws it, and your component is not told it: so whoever stands at the desk reads the same words.
-- **The request** is done in the reader's name if it is the one they agreed to, and refused if anything about it is different. In the manifest, its route says `"presented": "offline"`.
-- **`slip(…)`** is what the device answers once it is done. The reader's phone reads it in the same way, and then what the desk said stands under `answer`.
+```go
+who := appd.WhoPresented()
+if who == nil {
+	return Hide()
+}
+return Show(
+	Text(who.Subject+" wants to"),
+	TextOf(blocks.Text{Agreed: &who.ID}),
+	pieces.Button("Take it back", Post("/returns", who.For.Body)),
+	Piece("code", Object{"text": Object{"$slip": who.ID}}),
+)
+```
 
-The rest of the reader's page is still as old as their last connection, and may go on saying when the book is due. So let what is not true any more give way to the answer, with `.show(equals("answer", ""))` on it and `.value("answer", "")` around it. If another panel shows it, the name begins with that panel's: `.came("loan/answer")` puts the answer under the name `answer` in the panel `loan`.
+```kotlin
+val who = presented() ?: return hide()
+return show(
+    text("${who.subject} wants to"),
+    agreed(who.id),
+    button("Take it back", post("/returns", who.body)),
+    piece("code", obj("text" to slip(who.id))),
+)
+```
+
+- **:rust[`agreed(…)`]:go[`Agreed`]:kotlin[`agreed(…)`]** is the sentence that the reader said yes to. The device draws it, and your component is not told it: so whoever stands at the desk reads the same words.
+- **The request** is done in the reader's name if it is the one they agreed to, and refused if anything about it is different. In the manifest, its route says `"presented": "offline"`.
+- **:rust[`slip(…)`]:go[`$slip`]:kotlin[`slip(…)`]** is what the device answers once it is done. The reader's phone reads it in the same way, and then what the desk said stands under `answer`.
+
+The rest of the reader's page is still as old as their last connection, and may go on saying when the book is due. So let what is not true any more give way to the answer, with :rust[`.show(equals("answer", ""))`]:go[`.Show(Equals("answer", ""))`]:kotlin[`.show(equals("answer", ""))`] on it and :rust[`.value("answer", "")`]:go[`.Value("answer", "")`]:kotlin[`.value("answer", "")`] around it. If another panel shows it, the name begins with that panel's: :rust[`.came("loan/answer")`]:go[`Came: new("loan/answer")`]:kotlin[`came = "loan/answer"`] puts the answer under the name `answer` in the panel `loan`.
 
 When the device at the desk has a connection again, it sends what it did, and the origin checks all of it once more.
 
-A page in a browser can do this too, if the application [is on the device](/guides/offline/). One that is not says so where you put `refusal("code")`.
+A page in a browser can do this too, if the application [is on the device](/guides/offline/). One that is not says so where you put :rust[`refusal("code")`]:go[`Refusal("code")`]:kotlin[`refusal("code")`].
 
 Two things are left to you. The sentence has to say what the request does, because appd cannot know that. And who may do something in somebody's name is a question for the component that does it.
 
 ## Take somebody to a page elsewhere, and back
 
-A reader owes a fee, and somebody else takes the money: on a page of theirs, which your library never sees. A button can take the reader there. When they are back, what they pressed is sent, with what they came back with. That is one word more, `visiting`:
+A reader owes a fee, and somebody else takes the money: on a page of theirs, which your library never sees. A button can take the reader there. When they are back, what they pressed is sent, with what they came back with. That is one word more, :rust[`visiting`]:go[`Visiting`]:kotlin[`visiting`]:
 
 ```rust
-button("Pay the fee", post("/fees", json!({ "loan": id, "came": chosen("came") }))
+let sent = json!({ "loan": id, "came": chosen("came") });
+button("Pay the fee", post("/fees", sent)
+    .done("Thank you")
+    .visiting("{address}", "came"))
+```
+
+```go
+sent := Object{"loan": id, "came": Chosen("came")}
+pieces.Button("Pay the fee", Post("/fees", sent).
+	Done("Thank you").
+	Visiting("{address}", "came"))
+```
+
+```kotlin
+val sent = obj("loan" to id, "came" to chosen("came"))
+button("Pay the fee", post("/fees", sent)
     .done("Thank you")
     .visiting("{address}", "came"))
 ```
@@ -331,7 +549,7 @@ The page has an address of its own for each fee, so only the answer to the reque
 ```rust
 let came = &r.http().body["came"];
 if came["said"].is_null() {
-    // They have not been there yet: `came["at"]` is where they come back to.
+    // They have not been there yet, and come back to `came["at"]`.
     let page = asks_for_a_page(&loan, &came["at"])?;
     return ok(json!({ "address": page["url"] }));
 }
@@ -341,7 +559,44 @@ if !is_paid(&loan)? {
 ok(json!({ "paid": true }))
 ```
 
-If your component knows the address, it writes it, and the reader leaves at once: `.visiting("https://sign.example/start?return={back}", "came")`. `{back}` is where they come back to.
+```go
+var sent struct {
+	Loan string
+	Came struct{ At, Said string }
+}
+if err := r.HTTP().Read(&sent); err != nil {
+	return nil, err
+}
+if sent.Came.Said == "" {
+	// They have not been there yet, and come back to `Came.At`.
+	page, err := asksForAPage(sent.Loan, sent.Came.At)
+	if err != nil {
+		return nil, err
+	}
+	return appd.OK(Object{"address": page.URL})
+}
+paid, err := isPaid(sent.Loan)
+if err != nil {
+	return nil, err
+}
+if !paid {
+	return nil, appd.Refuse(422, "The fee was not paid")
+}
+return appd.OK(Object{"paid": true})
+```
+
+```kotlin
+val came = r.http.body["came"]
+if (came["said"].none) {
+    // They have not been there yet, and come back to `came["at"]`.
+    val page = asksForAPage(loan, came["at"].text)
+    return ok(obj("address" to page["url"]))
+}
+if (!isPaid(loan)) refuse(422, "The fee was not paid")
+return ok(obj("paid" to true))
+```
+
+If your component knows the address, it writes it, and the reader leaves at once: :rust[`.visiting("https://sign.example/start?return={back}", "came")`]:go[`.Visiting("https://sign.example/start?return={back}", "came")`]:kotlin[`.visiting("https://sign.example/start?return={back}", "came")`]. `{back}` is where they come back to.
 
 - **Do not believe what they came back with.** Anybody can write an address. Ask whoever takes the money whether it was paid, as above.
 - **Somebody may never come back.** They pay and then close the page. So let whoever takes the money tell your component as well, if they can.

@@ -22,11 +22,11 @@ components:
           password: { $secret: mail/library }
 ```
 
-`appd secret mail/library <password>` keeps the password beside the application, so that it stands in no file. In the component, `connect("mail", "")` opens the connection. It tells you whom to sign in as (`line.user`), and not with what.
+`appd secret mail/library <password>` keeps the password beside the application, so that it stands in no file. In the component, :rust[`connect("mail", "")`]:go[`Connect("mail", "")`]:kotlin[`connect("mail")`] opens the connection. It tells you whom to sign in as (:rust[`line.user`]:go[`line.User`]:kotlin[`line.user`]), and not with what.
 
 ## If both sides prove that they know the password
 
-That is SCRAM. The component calls `line.prove("SCRAM-SHA-256", …)` and carries what is said from one side to the other. The composition above is all there is to say. If the system offers this, use it: the password never leaves appd.
+That is SCRAM. The component calls :rust[`line.prove("SCRAM-SHA-256", …)`]:go[`line.Prove("SCRAM-SHA-256", …)`]:kotlin[`line.prove("SCRAM-SHA-256", …)`] and carries what is said from one side to the other. The composition above is all there is to say. If the system offers this, use it: the password never leaves appd.
 
 ## If the system wants to be told the password
 
@@ -38,7 +38,7 @@ says:
   - ["AUTH PLAIN ", { base64: "\0{user}\0{password}" }, "\r\n"]
 ```
 
-The component calls `line.password()` once for each entry and reads the answer to it. appd writes the message. Until the last one is sent, the component can send nothing itself.
+The component calls :rust[`line.password()`]:go[`line.Password()`]:kotlin[`line.password()`] once for each entry and reads the answer to it. appd writes the message. Until the last one is sent, the component can send nothing itself.
 
 An entry is one of these, or a list of them:
 
