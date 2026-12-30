@@ -56,7 +56,9 @@ pub enum Step {
     /// `run`: a GET, which has no name and changes nothing.
     /// `component`: who asks, by the name another application knows it by, whichever variant of
     /// it this is; `person`: whoever used it.
-    Outside { run: Option<String>, by: String, component: String, person: Option<String>, system: String, to: Json, way: Way, path: String, body: Json },
+    /// `scope`: the component's. `at_origin`: the origin has an address for the system. If not, it passes the question on to a machine that has one.
+    /// `looks`: nothing is changed there ([`Way::looks`]).
+    Outside { run: Option<String>, by: String, scope: String, at_origin: bool, component: String, person: Option<String>, system: String, to: Json, way: Way, looks: bool, path: String, body: Json },
     /// Open a connection to a system outside that does not speak HTTP (ADR 115): to `at`, or to where its composition says it is.
     Connect { system: String, to: Json, at: String },
     /// Something this component counts happened, `amount` times. It is kept if the request comes
@@ -276,7 +278,7 @@ pub fn step(p: &Published, app: &str, episode: &str, from: Option<&Who>, request
                 return Err("[405] only a change asks something of the outside that may change something there, and this request only looks".into());
             }
             let to = outside::place(&me.config, &system, &path)?;
-            Ok(Step::Outside { run: who.replay.filter(|_| way.named()), by: me.entry.clone(), component: format!("{app}/{}", me.family), person: who.subject, system, to, way, path, body: request["body"].clone() })
+            Ok(Step::Outside { run: who.replay.filter(|_| way.named()), by: me.entry.clone(), scope: me.scope.clone(), at_origin: outside::at_origin(&to), component: format!("{app}/{}", me.family), person: who.subject, system, to, way, looks: way.looks(), path, body: request["body"].clone() })
         }
         // One that speaks a protocol of its own may be asked by who only looks as well: what a question does there is known to
         // the component that writes it, and to nobody here. So nothing said there is done once and no more, either: a

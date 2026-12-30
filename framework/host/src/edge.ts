@@ -19,6 +19,12 @@
 //   POST /{app}/_edge/lease            numbers for an enrolled node to hand out while it is cut off
 //   POST /{app}/_edge/times            how long the answers took an enrolled node gave by itself
 //   POST /{app}/_edge/told             what was decided at a node without this host, several changes in one list (told.ts)
+//   POST /{app}/_edge/asked            what a machine that was enrolled to ask systems outside is to ask for this host, which has no address for them:
+//                                      { wait } is for how many milliseconds it waits for something, and { questions } is the answer, as
+//                                      soon as there is one (questions.ts)
+//   POST /{app}/_edge/takes            it has one of these, which changes something, and asks it now: { name }. 404: nobody waits for that any more,
+//                                      and it does not
+//   POST /{app}/_edge/answered         what it heard there: { name, heard }
 //   POST /{app}/_edge/relay            requests another node made, carried here sealed by whoever could reach this host
 //
 // All but the last are answered to a node that signed what it asks, and to no one
@@ -40,12 +46,12 @@
 // Which node may be given what is the core's to say (framework/core/src/nodes.rs). This gathers what
 // the core names, has the registry sign it, and sends it.
 import { always, ask, episodeOf, means } from "./core.ts";
-import type { Answer, Asking, Copy, Holder } from "./core.gen.ts";
+import type { Answer, Asking, Copy, Heard as HeardOutside, Holder, Passed } from "./core.gen.ts";
 import type { Theirs } from "./entity.ts";
 import { atMost, away, unknown } from "./again.ts";
-import { became, json, written } from "./answers.ts";
+import { became, json, moving, written } from "./answers.ts";
 import { released } from "./builds.ts";
-import { b64, changesOf, COLLECTING, ledgerOf, newWatch, published, registry, timesOf, watchOf, within } from "./runtime.ts";
+import { b64, changesOf, COLLECTING, ledgerOf, newWatch, published, questionsOf, registry, timesOf, watchOf, within } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
 import type { Node, Registry } from "./registry.ts";
 import { several } from "./several.ts";
@@ -60,6 +66,9 @@ import type { Device } from "./conditions.ts";
 const GRANT_MS = 12 * 3_600_000;
 /** How long this host's word that a node is enrolled is good for, unless the operator said. */
 const ENROLMENT_MS = 7 * 24 * 3_600_000;
+/** For how long a machine is kept that asks what there is to ask outside, at most. */
+const WAITS_MS = 10_000;
+const isHeard = (it: unknown): it is HeardOutside => { const { is, message } = (it ?? {}) as { is?: unknown; message?: unknown }; return (is === "answer" && "value" in (it as object)) || is === "nothing" || (is === "refusal" && typeof message === "string"); };
 
 interface Deps {
   serve(request: Request, env: Env, ctx: ExecutionContext, url: URL, app: string, scope: string, path: string): Promise<Response>;
@@ -217,7 +226,7 @@ const identified = (app: string, scope: string): boolean => !!always({ op: "iden
  *  `expects`: it says it was enrolled, and is refused if it was not. */
 async function holderOf(node: Heard, expects: boolean, sessions: Sessions, env: Env, ctx: ExecutionContext, app: string, url: URL, deps: Pick<Deps, "signedIn" | "tokenOf" | "send">): Promise<Holder | Response> {
   const placing = ask({ op: "place", expects, enrolled: node.enrolled });
-  return placing.refused ? deps.send(placing.refused) : { scopes: placing.scopes, held: await heldFor(env, ctx, url, app, node.device, sessions, deps) };
+  return placing.refused ? deps.send(placing.refused) : { scopes: placing.scopes, asks: placing.asks, held: await heldFor(env, ctx, url, app, node.device, sessions, deps) };
 }
 
 /** Who is using a node, with these sessions. Someone a scope only takes at their word (it has no identity
@@ -301,8 +310,8 @@ export async function embedsOf(env: Env, ctx: ExecutionContext, app: string) {
   const sorted = [...enrolled].sort((a, b) => a.name.localeCompare(b.name));
   const held = await sideBySide(sorted, 8, (node) => heldFor(env, ctx, here, app, deviceOf(node.key, node), {}, null));
   sorted.forEach((node, i) => {
-    const scopes = [...new Set(node.scopes)].sort(), key = JSON.stringify([scopes, Object.entries(held[i]).sort()]);
-    const set = sets.get(key) ?? { holder: { scopes, held: held[i] }, nodes: [] as string[] };
+    const scopes = [...new Set(node.scopes)].sort(), asks = [...new Set(node.asks)].sort(), key = JSON.stringify([scopes, asks, Object.entries(held[i]).sort()]);
+    const set = sets.get(key) ?? { holder: { scopes, asks, held: held[i] }, nodes: [] as string[] };
     set.nodes.push(node.name);
     sets.set(key, set);
   });
@@ -310,7 +319,7 @@ export async function embedsOf(env: Env, ctx: ExecutionContext, app: string) {
   return {
     app, generation: snap.generation,
     enrolled: {
-      nodes: enrolled.map((node) => ({ name: node.name, key: node.key, scopes: node.scopes, ...(node.alone ? { alone: node.alone } : {}), ...(asked.enrolled[node.key] ?? { says: null, has: null, first: null, asked: null }) })).sort((a, b) => a.name.localeCompare(b.name)),
+      nodes: enrolled.map((node) => ({ name: node.name, key: node.key, scopes: node.scopes, ...(node.asks?.length ? { asks: node.asks } : {}), ...(node.alone ? { alone: node.alone } : {}), ...(asked.enrolled[node.key] ?? { says: null, has: null, first: null, asked: null }) })).sort((a, b) => a.name.localeCompare(b.name)),
       holds: [...sets.values()].map(({ holder, nodes }) => ({ ...ask({ op: "holding", app, holder }), scopes: holder.scopes, nodes })),
     },
     own: { nodes: asked.own, holds: own },
@@ -329,7 +338,7 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     return outcomes instanceof Response ? outcomes : json({ became: outcomes, ...(from.gone && { gone: from.gone }) });
   }
 
-  if (method !== "POST" || !["bundle", "grant", "enrolment", "replica", "lease", "times"].includes(p[0])) return json({ error: { code: "NOT_FOUND", message: `no node operation ${method} ${url.pathname}` } }, 404);
+  if (method !== "POST" || !["bundle", "grant", "enrolment", "replica", "lease", "times", "asked", "takes", "answered"].includes(p[0])) return json({ error: { code: "NOT_FOUND", message: `no node operation ${method} ${url.pathname}` } }, 404);
   const node = await heard(request, env, app, url);
   if (node instanceof Response) return node;
 
@@ -379,6 +388,20 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     if (!handed) return json({ error: { code: "BAD_TIMES", message: "what a node measured is { as, n, rows }" } }, 400);
     await timesOf(env, app).take(handed.who, handed.n, handed.rows);
     return json({});
+  }
+
+  // What this host has it ask outside. It is believed about what it heard, and only of what it was given to ask.
+  if (p[0] === "asked" || p[0] === "takes" || p[0] === "answered") {
+    if (!node.enrolled?.asks?.length) return json({ error: { code: "NOT_ENROLLED", message: "only a machine that the operator enrolled to ask a system outside is given something to ask" } }, 403);
+    const questions = questionsOf(env, app, node.key), { wait, name, heard } = node.body as { wait?: number; name?: string; heard?: HeardOutside };
+    // (An older appd, while servers are given a new one, has no such object.)
+    const cannot = () => moving(), was = (waited: boolean) => (waited ? json({}) : json({ error: { code: "NOT_ASKED", message: "nobody waits for this here: it is asked again, if it still matters" } }, 404));
+    if (p[0] === "takes") return typeof name === "string" ? questions.takes(name).then(was, cannot) : json({ error: { code: "BAD_ANSWER", message: "what a machine takes is { name }" } }, 400);
+    if (p[0] === "answered") {
+      if (typeof name !== "string" || !isHeard(heard)) return json({ error: { code: "BAD_ANSWER", message: "what a machine heard is { name, heard }" } }, 400);
+      return questions.answered(name, heard).then(was, cannot);
+    }
+    return questions.asked(Math.min(Math.max(Number(wait) || 0, 0), WAITS_MS)).then((some: Passed[]) => json({ questions: some }), cannot);
   }
 
   // A copy of stored state. The node says which reads it wants to be able to answer by itself,

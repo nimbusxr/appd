@@ -226,8 +226,15 @@ export type EntrySpec = {
  */
 artifact: ArtifactRef, manifest: Manifest, 
 /**
- * The settings its code is given. A system that it asks is under `outside`: where it is, and the name of the key it is asked with.
- * The code is told neither.
+ * The settings its code is given. A system that it asks is under `outside`, by the name its code has for it: the address (`url`), and
+ * the name of the key it is asked with (`"key": { "$secret": "texts/key" }`). The code is told neither. A system without an address,
+ * `"printer": {}`, is asked by a server that was enrolled to ask it, and has the address in a file of its own.
+ *
+ * Three more things can be said of such a system. `publicKey`, in place of `key`, is a key that anybody may see, written out.
+ * `embed` has devices ask it by themselves while they have no connection: `true`, `{ "when": ["<condition>", ...] }` for those a
+ * condition holds for, or `{ "url": "http://printer.local", "when": [...] }` where they find it at another address. One with a `key` is
+ * asked by no device. `"idempotent": true` says that it does a thing once, however often it is asked with the same
+ * `Idempotency-Key`: so it is asked again where nobody knows whether it was done.
  */
 config: JsonValue, 
 /**
@@ -313,6 +320,14 @@ may?: Allow,
  */
 held?: string, 
 /**
+ * Where it is embedded all the same, if it is held back for a secret.
+ */
+keyed?: Keyed, 
+/**
+ * The systems outside that devices may ask by themselves: name -> on which ([`crate::off_origin`]).
+ */
+outside?: { [key in string]: Allow }, 
+/**
  * The files a browser is given at its addresses: see [`crate::EntrySpec::web`].
  */
 web?: ArtifactRef, 
@@ -378,6 +393,16 @@ each?: number,
 all?: number, };
 
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;
+
+/**
+ * A component whose configuration names keys, and only for systems outside. A machine that the operator enrolled to ask all of these
+ * has keys of its own for them, so it may run it. (An appd that does not know this leaves the component at the origin.)
+ */
+export type Keyed = { 
+/**
+ * What must hold for that machine besides.
+ */
+embed: Allow, systems: Array<string>, };
 
 export type Lifecycle = "inactive" | "reloading" | "active" | "unloading";
 

@@ -14,7 +14,16 @@
 //! A component may also say how to ask (`Way`): GET, POST, PUT or DELETE. Then it hears whatever the system answered, with its
 //! status. A GET changes nothing, and is for a request that only looks as well; so is a POST or a PUT of which the component says
 //! that it changes nothing there either. It is believed: only it knows the system.
+//!
+//! Who asks (ADR 157): the origin wherever it can be reached and has an address, and otherwise whoever decides in its place and has
+//! one. A key is only ever where it was put: the origin has those it was told, a server in a building those that were set on it, and
+//! no device has any. Devices ask what needs none, where the composition tells them the address (`embed` of a system). What
+//! changes something is asked elsewhere than at the origin only by a machine that the operator enrolled to (`asks`), and the origin takes
+//! its word for what was answered. What may have been done, and nobody knows, is not done a second time, unless the composition says
+//! that the system knows a question that is asked twice (`idempotent`).
 use crate::carries::CARRIES_SAID;
+use crate::conditions::hold_in;
+use crate::nodes::{Enrolled, Holder};
 use crate::passwords;
 use crate::refusals::plain;
 use crate::sign;
@@ -22,7 +31,7 @@ use crate::tools::encode;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use ts_rs::TS;
-use appd_engine::{names_a_secret, typed_key, Json};
+use appd_engine::{begins_like_a_key, names_a_secret, off_origin, typed_key, Allow, EpisodeView, Json};
 
 /// What a component was told by a system outside.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -172,6 +181,8 @@ pub struct Question {
 pub fn question(run: Option<&str>, by: &str, n: usize, way: Way, system: &str, to: &Value, path: &str, body: &Value) -> Result<Question, String> {
     let url = to["url"].as_str().unwrap_or("").trim_end_matches('/');
     let key = to["key"].as_str().map(String::from);
+    // (One that anybody may see is sent as a key is, and is none.)
+    let public = to["publicKey"].as_str().map(String::from);
     let (scheme, rest) = url.split_once("://").unwrap_or(("", ""));
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     if !matches!(scheme, "http" | "https") || host.is_empty() || host.contains('@') || url.contains(['?', '#']) {
@@ -208,7 +219,7 @@ pub fn question(run: Option<&str>, by: &str, n: usize, way: Way, system: &str, t
         }
         headers.insert(header, value.to_string());
     }
-    if let Some(key) = key {
+    if let Some(key) = key.or(public) {
         match to["auth"].as_str().unwrap_or("bearer") {
             "bearer" => headers.insert("authorization".into(), format!("Bearer {key}")),
             header if !header.is_empty() && header.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => headers.insert(header.to_ascii_lowercase(), key),
@@ -281,14 +292,260 @@ pub fn given(config: &Value) -> Value {
     given
 }
 
-/// The configuration as a node is told it: of the systems outside the names, and nothing beside them. (Not a list of them, as `given` has:
-/// a node with an earlier appd makes that out of this.)
-pub fn named(config: &Value) -> Value {
-    let mut named = config.clone();
-    if let Some(outside) = named.get_mut("outside") {
-        *outside = Value::Object(outside.as_object().into_iter().flatten().map(|(system, _)| (system.clone(), json!({}))).collect());
+/// Has the origin an address for this system? If not, an enrolled machine has one.
+pub fn at_origin(to: &Value) -> bool {
+    !to["url"].is_null() || !to["tcp"].is_null()
+}
+
+/// A component's configuration as a node is told it. (Of the systems outside not a list, as `given` has: a node with an earlier
+/// appd makes that out of this.) Of each system the name, and beside it:
+/// - where devices ask it by themselves, and this may be one of them: where it is, and all that it is asked with, none of which is a key;
+/// - `asks`, where this node was enrolled to ask it: its own address counts then. `origin` says that the origin has one too, so that both may
+///   ask, and `idempotent` that this does no harm.
+///
+/// Never what the origin has a key for, nor what that key is called: what is said here is picked, and nothing is left out of a copy.
+pub fn told(ep: &EpisodeView, holder: &Holder) -> Value {
+    let mut config = ep.config.clone();
+    let Some(outside) = config.get_mut("outside") else { return config };
+    let said = |system: &String, to: &Value| {
+        let mut said = Map::new();
+        if ep.outside.get(system).and_then(Allow::conditions).is_some_and(|when| hold_in(when, &holder.held, &ep.scope)) {
+            let at = if to["embed"]["url"].is_string() { &to["embed"]["url"] } else { &to["url"] };
+            said.insert("url".into(), at.clone());
+            said.extend(["auth", "encoding", "headers", "publicKey"].into_iter().filter(|what| !to[what].is_null()).map(|what| (what.to_string(), to[what].clone())));
+        }
+        if holder.asks(system) {
+            said.insert("asks".into(), json!(true));
+            said.extend([("origin", at_origin(to)), ("idempotent", to["idempotent"] == true)].into_iter().filter(|(_, is)| *is).map(|(what, _)| (what.to_string(), json!(true))));
+        }
+        (system.clone(), Value::Object(said))
+    };
+    *outside = Value::Object(outside.as_object().into_iter().flatten().map(|(system, to)| said(system, to)).collect());
+    config
+}
+
+/// What whoever does without the outside is told: nobody was asked anything, and SDKs know it by its first word.
+fn offline(why: String) -> String {
+    format!("[503] offline: {why}")
+}
+/// And what somebody is told of a question that was asked, and to which nothing was heard: nobody knows whether it was done.
+pub fn unknown(system: &str) -> String {
+    format!("[504] unknown: \"{system}\" was asked and did not answer, so nobody knows whether it was done")
+}
+
+/// Where a node that decides by itself asks a system. `to`: what it was told of it. `own`: the address that was set on this machine, with
+/// its key if it has one, which the origin knows nothing of.
+pub fn asked_here<'a>(system: &str, to: &'a Value, own: Option<&'a Value>, way: Way) -> Result<&'a Value, String> {
+    let asks = to["asks"] == true;
+    let Some(at) = own.filter(|_| asks).or(Some(to)).filter(|at| at["url"].is_string()) else {
+        return Err(offline(format!("only the origin asks \"{system}\" anything")));
+    };
+    if !way.looks() && !asks {
+        return Err(offline(format!("only the origin, or a machine enrolled to, asks \"{system}\" to change something")));
     }
-    named
+    // It may have been asked already, by the origin, whose answer was lost on the way here.
+    if !way.looks() && to["origin"] == true && to["idempotent"] != true {
+        return Err(offline(format!("only the origin asks \"{system}\" to change something: its composition does not say that it is \"idempotent\"")));
+    }
+    Ok(at)
+}
+
+/// What is asked, and of whom, in short: the same question again has the same.
+pub fn print(system: &str, way: Way, path: &str, body: &Value) -> String {
+    sign::sha256hex(sign::canonical(&json!(["appd-asked", system, way, path, body])).as_bytes())[..32].to_string()
+}
+
+/// What a component asked at a node, and what was answered: it goes to the origin with the request, whose run there is told the same.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct AskedOutside {
+    /// The component that asked.
+    pub by: String,
+    pub system: String,
+    /// See [`print`].
+    pub print: String,
+    /// It may have changed something there.
+    #[serde(default)]
+    pub changes: bool,
+    /// Under which name it was asked. Empty: under none.
+    #[serde(default)]
+    pub name: String,
+    /// `Nothing`: it was asked, and nobody knows what became of it.
+    pub heard: Heard,
+}
+impl AskedOutside {
+    /// What the component is told.
+    pub fn told(&self) -> Result<Value, String> {
+        match &self.heard {
+            Heard::Answer { value } => Ok(value.clone()),
+            Heard::Refusal { message } => Err(message.clone()),
+            Heard::Nothing if self.changes => Err(unknown(&self.system)),
+            Heard::Nothing => Err(format!("[504] \"{}\" does not answer", self.system)),
+        }
+    }
+}
+
+/// Whether what a component asks now was asked already, where its request ran before, and what it is told then. `at`: the how manyeth
+/// of all that was asked there, which is not told a second time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "is", rename_all = "camelCase")]
+pub enum AskedBefore {
+    Answer { at: usize, value: Json },
+    Refusal { at: usize, message: String },
+    /// Nobody knows whether it was done, and the system does it once: it is asked again, under the name it had there.
+    Again { at: usize, name: String },
+    /// It asked the same system to change something else. It comes to something else now than it came to there, and what was done there is done.
+    Otherwise { message: String },
+    No,
+}
+/// `all`: what was asked there, in that order. `used`: which of these were told again already. `idempotent`: as the composition says of the
+/// system, for whoever could ask it again.
+pub fn before(all: &[AskedOutside], used: &[usize], by: &str, system: &str, print: &str, changes: bool, idempotent: bool) -> AskedBefore {
+    let mut left = all.iter().enumerate().filter(|(at, asked)| !used.contains(at) && asked.by == by && asked.system == system);
+    if let Some((at, asked)) = left.clone().find(|(_, asked)| asked.print == print) {
+        return match (&asked.heard, asked.told()) {
+            (Heard::Nothing, _) if idempotent && !asked.name.is_empty() => AskedBefore::Again { at, name: asked.name.clone() },
+            (_, Ok(value)) => AskedBefore::Answer { at, value },
+            (_, Err(message)) => AskedBefore::Refusal { at, message },
+        };
+    }
+    match left.find(|(_, asked)| changes && asked.changes) {
+        Some(_) => AskedBefore::Otherwise { message: format!("[409] \"{system}\" was asked something else where this was done first, and that may have been done: a person has to look") },
+        None => AskedBefore::No,
+    }
+}
+/// Of what was asked elsewhere, what may have changed something and was not asked again here: it was done for nothing that is known here.
+/// None: all is as it was there.
+pub fn left_over(all: &[AskedOutside], used: &[usize]) -> Option<String> {
+    did(all, used).map(|did| format!("it came to something else than where it was done first, and there {did}"))
+}
+/// Why a person has to look at what a request did outside that came to nothing where it ran, if one has to: something there may have been done, and nobody
+/// knows; or was, and could not be undone (`stays`); or this last run of the request never came to it.
+pub fn unsettled(all: &[AskedOutside], used: &[usize], stays: bool) -> Option<String> {
+    let unknown = all.iter().any(|asked| asked.changes && asked.heard == Heard::Nothing);
+    did(all, if unknown || stays { &[] } else { used }).map(|did| format!("it came to nothing, and before that {did}"))
+}
+/// What was asked that may have changed something, and what was said, but for these.
+fn did(all: &[AskedOutside], but: &[usize]) -> Option<String> {
+    let left: Vec<String> = all.iter().enumerate().filter(|(at, asked)| asked.changes && !but.contains(at) && !refused(&asked.heard)).map(|(_, asked)| match &asked.heard {
+        Heard::Answer { value } => format!("\"{}\" was asked, and answered {}", asked.system, short(value)),
+        _ => format!("\"{}\" was asked, and nobody knows whether it did it", asked.system),
+    }).collect();
+    (!left.is_empty()).then(|| left.join("; "))
+}
+fn refused(heard: &Heard) -> bool {
+    matches!(heard, Heard::Refusal { .. })
+}
+/// (For somebody to read, who may have to find it there.)
+fn short(value: &Value) -> String {
+    let said = value.to_string();
+    if said.chars().count() > 600 { said.chars().take(600).chain("...".chars()).collect() } else { said }
+}
+
+/// A question that the origin passes on to a machine enrolled to ask that system: the origin has no address for it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Passed {
+    /// The same question has the same name, however often it comes. What only looks has another each time.
+    pub name: String,
+    pub scope: String,
+    /// The component that asks. (The machine need not have it.)
+    pub by: String,
+    pub system: String,
+    pub way: Way,
+    pub path: String,
+    pub body: Json,
+    #[serde(default)]
+    pub idempotent: bool,
+}
+
+/// The nth question of a component that the origin passes on. `else_as`: under which name one is asked that only looks, for that has none.
+#[allow(clippy::too_many_arguments)]
+pub fn passed(run: Option<&str>, by: &str, n: usize, scope: &str, way: Way, system: &str, to: &Value, path: &str, body: &Value, else_as: &str) -> Passed {
+    let name = run.filter(|_| way.named()).map_or(else_as.to_string(), |run| name(run, by, n));
+    Passed { name, scope: scope.into(), by: by.into(), system: system.into(), way, path: path.into(), body: body.clone(), idempotent: to["idempotent"] == true }
+}
+
+/// Which machines the origin may ask instead, by their keys, the best first: enrolled for the scope, and to ask this system. `through`: the one that the
+/// request came by, which is in the same place as whoever made it. `had`: the one that was asked this before. It may have done it, so
+/// nobody else is asked, unless that does no harm.
+pub fn whom(nodes: &[Enrolled], scope: &str, system: &str, through: Option<&str>, had: Option<&str>, idempotent: bool) -> Vec<String> {
+    let mut all: Vec<&Enrolled> = nodes.iter().filter(|node| node.scopes.iter().any(|one| one == scope) && node.asks.iter().any(|one| one == system)).collect();
+    if let Some(had) = had.filter(|_| !idempotent) {
+        // (Also where it was enrolled for something else since: what it did, it did.)
+        return vec![had.to_string()];
+    }
+    all.sort_by_key(|node| (Some(node.key.as_str()) != had, Some(node.key.as_str()) != through, node.name.clone()));
+    all.into_iter().map(|node| node.key.clone()).collect()
+}
+
+/// How many systems one machine asks by itself, at most.
+const MANY: usize = 50;
+/// May a system be called this? A composition may call one nearly anything. (Between several of them an operator writes commas.)
+fn callable(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 100 && name.trim() == name && !name.chars().any(|c| c.is_control() || c == ',')
+}
+
+/// Which systems a machine is to ask by itself, as an operator says it when they enrol it: each once, in the order of their names.
+pub fn asks(said: &Value) -> Result<Vec<String>, String> {
+    let names: Option<std::collections::BTreeSet<&str>> = if said.is_null() { Some(Default::default()) } else { said.as_array().and_then(|all| all.iter().map(Value::as_str).collect()) };
+    let names = names.ok_or("the systems that it asks by itself are a list of the names that compositions have for them")?;
+    if let Some(odd) = names.iter().find(|name| !callable(name)) {
+        return Err(format!("{} is no name of a system: a composition says them, in \"outside\"", json!(odd)));
+    }
+    if names.len() > MANY {
+        return Err(format!("it is to ask {} systems by itself, and {MANY} is the most", names.len()));
+    }
+    Ok(names.into_iter().map(String::from).collect())
+}
+
+/// What an operator set on a machine of theirs: where the systems are that it asks by itself, and with which key, by the names that compositions have for
+/// them. It is a file there, which is read when the machine starts, so that whoever wrote it hears what is wrong with it. Nothing said of that has a key in it.
+/// (`null`: no such file.)
+pub fn own(file: &Value) -> Result<std::collections::BTreeMap<String, Value>, String> {
+    let nothing = Map::new();
+    let all = match file { Value::Null => &nothing, Value::Object(all) => all, _ => return Err("the systems outside are said by their names: { \"printer\": { \"url\": \"http://10.0.0.7:9100\" } }".into()) };
+    if all.len() > MANY {
+        return Err(format!("{} systems outside are said, and {MANY} is the most", all.len()));
+    }
+    for (system, to) in all {
+        if !callable(system) {
+            return Err(format!("{} is no name of a system: a composition says them, in \"outside\"", json!(system)));
+        }
+        if let Some(why) = unasked(system, to) { return Err(why); }
+    }
+    Ok(all.iter().map(|(system, to)| (system.clone(), to.clone())).collect())
+}
+/// Why a machine could not ask a system that is said so.
+fn unasked(system: &str, to: &Value) -> Option<String> {
+    const KNOWN: [&str; 5] = ["url", "key", "auth", "headers", "encoding"];
+    let no = |why: &str| Some(format!("\"{system}\" {why}"));
+    let Some(said) = to.as_object() else { return no("is said as an object: { \"url\": \"...\", \"key\": \"...\" }") };
+    if let Some(odd) = said.keys().find(|what| !KNOWN.contains(&what.as_str())) {
+        return no(&format!("has {}, which means nothing here: a system has a \"url\", and may have a \"key\", \"auth\", \"headers\" and an \"encoding\"", json!(odd)));
+    }
+    if to["url"].as_str().is_none_or(|url| !(url.starts_with("http://") || url.starts_with("https://")) || url.contains(['?', '#', '@']) || !url.bytes().all(|b| b.is_ascii_graphic())) {
+        return no("has no address to be asked at: \"url\" begins with http:// or https://, and has no query, no name of a user and no password in it");
+    }
+    // (What no header takes would come back with it, from whatever sends the question.)
+    let sent = |text: &Value| text.as_str().is_some_and(|text| !text.is_empty() && text.bytes().all(|b| b == b' ' || b.is_ascii_graphic()));
+    let (keyed, auth) = (said.contains_key("key"), &to["auth"]);
+    if keyed && !sent(&to["key"]) {
+        return no("has a \"key\" that is no text, or has something in it that cannot be sent, such as the end of a line");
+    }
+    match auth.as_str() {
+        None if !said.contains_key("auth") => {}
+        Some("signed") => return no("cannot be asked with a signature: only the origin signs what it asks"),
+        Some(_) if keyed => {}
+        Some(_) => return no("says in \"auth\" how its key is sent, and has no \"key\""),
+        None => return no("says in \"auth\" how its key is sent: \"bearer\", or the name of a header"),
+    }
+    if said.contains_key("headers") && !to["headers"].as_object().is_some_and(|all| all.values().all(sent)) {
+        return no("has \"headers\" that are not each a name and a text that can be sent");
+    }
+    if said.contains_key("encoding") && !matches!(to["encoding"].as_str(), Some("form" | "json")) {
+        return no("has an \"encoding\" that is neither \"form\" nor \"json\"");
+    }
+    // The rest is as wherever a system is asked.
+    question(None, "", 0, Way::Get, system, to, "/", &Value::Null).err().map(|why| why.trim_start_matches("[503] ").to_string())
 }
 
 /// Is a key written out in what a composition says of the systems outside? Then why it is refused, which has the key nowhere in it. A composition is
@@ -317,10 +574,40 @@ pub fn miswritten(config: &Value, manifest: &Value, embed: &Value) -> Option<Mis
     let no = |code: &str, message: String| Some(Miswritten { code: code.into(), message });
     if let Some(why) = typed(config) { return no("TYPED_KEY", why); }
     if let Some(why) = passwords::unsaid(config) { return no("BAD_OUTSIDE", why); }
+    for (system, to) in config["outside"].as_object().into_iter().flatten() {
+        if let Some((code, why)) = odd(to) { return no(code, format!("\"{system}\" in \"outside\": {why}")); }
+    }
     let embedded = !matches!(manifest["embed"], Value::Null | Value::Bool(false)) && *embed != Value::Bool(false);
     // (One that names a secret is at the origin whatever it says.)
     let at = typed_key(config).filter(|_| embedded && !names_a_secret(config))?;
     no("TYPED_KEY", format!("devices are given this component and its configuration, and \"{at}\" in it looks like a key. If it is one, keep it with `appd secret <name> <value>` and say {{ $secret: <name> }}: the component then stays at the origin. If anybody may see it, let its name say so, as \"publicKey\" does"))
+}
+
+/// What is wrong with what is said of one system.
+fn odd(to: &Value) -> Option<(&'static str, String)> {
+    let (keyed, public) = (["key", "password"].into_iter().any(|what| !to[what].is_null()), &to["publicKey"]);
+    if !public.is_null() {
+        let Some(said) = public.as_str() else { return Some(("BAD_OUTSIDE", "\"publicKey\" is a key that anybody may see, written out: it is text, and no secret".into())) };
+        if begins_like_a_key(said) {
+            return Some(("TYPED_KEY", "what is written as its \"publicKey\" begins as a secret key does: keep it with `appd secret <name> <value>`, and say key: { $secret: <name> }".into()));
+        }
+        if keyed {
+            return Some(("BAD_OUTSIDE", "it is asked with a \"key\" or with a \"publicKey\", not with both".into()));
+        }
+    }
+    if to["embed"] != Value::Null && to["embed"] != Value::Bool(false) {
+        if let Err(why) = off_origin(to) {
+            return Some((if keyed || names_a_secret(to) { "SECRET_OFF_ORIGIN" } else { "BAD_OUTSIDE" }, format!("devices are to ask it (\"embed\"), and {why}")));
+        }
+    }
+    if !matches!(to["idempotent"], Value::Null | Value::Bool(_)) {
+        return Some(("BAD_OUTSIDE", "\"idempotent\" is true where it does a question once that is asked twice under one name (Idempotency-Key)".into()));
+    }
+    // An enrolled machine has the address of one that the composition has none for, and the key as well.
+    if to.is_object() && !at_origin(to) && keyed {
+        return Some(("BAD_OUTSIDE", "it has a key, and no address: say \"url\". Where a server of your own is to ask it, that one is given both, and the composition says neither".into()));
+    }
+    None
 }
 
 /// What a system's answer means. One that is busy, or says that this same question is being
@@ -440,12 +727,146 @@ mod tests {
     }
 
     #[test]
-    fn a_node_is_told_the_names_and_nothing_beside_them() {
+    fn a_node_is_told_the_names_and_nothing_beside_them_of_what_only_the_origin_asks() {
+        let ep = |config: &Value| serde_json::from_value::<EpisodeView>(json!({ "key": "main/a#1", "entry": "main/a", "scope": "main", "name": "a", "family": "main/a", "arm": "main/a", "seq": 1, "state": "active", "artifact": { "name": "a", "version": "1.0.0", "digest": "d" }, "config": config, "view": {}, "provides": {}, "entities": {} })).unwrap();
+        let named = |config: &Value| told(&ep(config), &Holder { scopes: Some(vec!["main".into()]), ..Holder::default() });
         let config = json!({ "theme": "dark", "outside": { "provider": { "url": "https://pay.example/v1/", "key": "sk_1", "headers": { "x-api-key": "k_2" } }, "log": { "tcp": "log:1", "user": "me", "password": "p_3", "says": ["p_4"] } } });
         assert_eq!(named(&config), json!({ "theme": "dark", "outside": { "provider": {}, "log": {} } }));
         // What a component is told there is what it is told here, also by an earlier appd.
         assert_eq!(given(&named(&config)), given(&config));
         assert_eq!([named(&json!({ "theme": "dark" })), named(&Value::Null), named(&json!({ "outside": "sk_1" }))], [json!({ "theme": "dark" }), Value::Null, json!({ "outside": {} })]);
+    }
+
+    #[test]
+    fn whoever_decides_by_itself_asks_only_what_it_may_and_knows_the_address_of() {
+        let own = json!({ "url": "http://10.0.0.7:9100", "key": "k" });
+        let at = |to: Value, own: Option<&Value>, way: Way| asked_here("printer", &to, own, way).map(|at| at["url"].clone());
+        let offline = |said: Result<Value, String>| assert!(said.unwrap_err().starts_with("[503] offline: "));
+        // Only the origin's: the address that is set here counts for what the operator enrolled it to ask.
+        offline(at(json!({}), None, Way::Get));
+        offline(at(json!({}), Some(&own), Way::Get));
+        offline(at(json!({ "asks": true }), None, Way::Changes));
+        // A device looks where the composition says, and changes nothing there unless it was enrolled to.
+        let weather = json!({ "url": "https://weather.example" });
+        assert_eq!(at(weather.clone(), None, Way::Get), Ok(weather["url"].clone()));
+        offline(at(weather, None, Way::Changes));
+        let near = |more: Value| { let mut to = json!({ "url": "http://near.local", "asks": true }); to.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); to };
+        assert_eq!(at(near(json!({})), None, Way::Changes), Ok(json!("http://near.local")));
+        assert_eq!(at(near(json!({})), Some(&own), Way::Changes), Ok(own["url"].clone()));
+        // Where the origin may have asked it already, asking twice has to do no harm.
+        offline(at(near(json!({ "origin": true })), None, Way::Post));
+        assert!(at(near(json!({ "origin": true })), None, Way::Get).is_ok() && at(near(json!({ "origin": true, "idempotent": true })), None, Way::Post).is_ok());
+    }
+
+    fn asked_there(by: &str, system: &str, print: &str, changes: bool, heard: Heard) -> AskedOutside {
+        AskedOutside { by: by.into(), system: system.into(), print: print.into(), changes, name: "n".into(), heard }
+    }
+
+    #[test]
+    fn what_was_asked_where_a_request_ran_first_is_not_asked_again() {
+        let done = || Heard::Answer { value: json!({ "status": 200, "body": { "job": 7 } }) };
+        let all = [asked_there("a", "printer", "slip", true, done()), asked_there("a", "printer", "slip", true, Heard::Nothing), asked_there("a", "pay", "9.00", true, done()), asked_there("a", "pay", "is it on", false, done())];
+        let ask = |used: &[usize], by: &str, system: &str, print: &str, changes: bool| before(&all, used, by, system, print, changes, false);
+        // The same twice is the first and then the second.
+        assert_eq!(ask(&[], "a", "printer", "slip", true), AskedBefore::Answer { at: 0, value: json!({ "status": 200, "body": { "job": 7 } }) });
+        assert!(matches!(ask(&[0], "a", "printer", "slip", true), AskedBefore::Refusal { at: 1, message } if message.starts_with("[504] unknown: ")));
+        assert_eq!(ask(&[0, 1], "a", "printer", "slip", true), AskedBefore::No);
+        // Nobody knows whether it printed: one that prints once is asked again, under the same name.
+        assert_eq!(before(&all, &[0], "a", "printer", "slip", true, true), AskedBefore::Again { at: 1, name: "n".into() });
+        assert_eq!([ask(&[], "b", "printer", "slip", true), ask(&[], "a", "books", "slip", true)], [AskedBefore::No, AskedBefore::No]);
+        // Another sum was asked for there, and may have been paid.
+        assert!(matches!(ask(&[], "a", "pay", "12.00", true), AskedBefore::Otherwise { message } if message.starts_with("[409]")));
+        assert_eq!([ask(&[2], "a", "pay", "12.00", true), ask(&[], "a", "pay", "who are you", false)], [AskedBefore::No, AskedBefore::No]);
+        // What nobody asked for here is told to a person, with what was answered. What only looked is no loss, nor what was refused.
+        assert_eq!(left_over(&all, &[0, 1, 2]), None);
+        let left = left_over(&all, &[0]).unwrap();
+        assert!(left.contains("\"printer\" was asked, and nobody knows whether it did it") && left.contains("\"pay\" was asked, and answered") && left.contains("\"job\":7"), "{left}");
+        assert_eq!(left_over(&[asked_there("a", "pay", "9.00", true, Heard::Refusal { message: "[402] no".into() })], &[]), None);
+        // It came to nothing here. What was told to that run it has dealt with, but for what nobody knows of, or what stays though it was to be undone.
+        let known = &all[2..3];
+        assert_eq!(unsettled(known, &[0], false), None);
+        assert!(unsettled(known, &[], false).is_some_and(|why| why.contains("\"pay\" was asked, and answered")), "this run never came to it");
+        assert!(unsettled(known, &[0], true).is_some());
+        assert!(unsettled(&all, &[0, 1, 2], false).is_some_and(|why| why.contains("nobody knows whether it did it") && why.contains("\"pay\" was asked, and answered")));
+        assert_eq!(unsettled(&[asked_there("a", "pay", "9.00", true, Heard::Refusal { message: "[402] no".into() }), asked_there("a", "pay", "is it on", false, Heard::Nothing)], &[], true), None);
+        // The same question, whatever order its parts are written in.
+        assert_eq!(print("pay", Way::Post, "/charges", &json!({ "a": 1, "b": 2 })), print("pay", Way::Post, "/charges", &serde_json::from_str("{\"b\":2,\"a\":1}").unwrap()));
+        assert_ne!(print("pay", Way::Post, "/charges", &json!({ "a": 1 })), print("pay", Way::Put, "/charges", &json!({ "a": 1 })));
+    }
+
+    #[test]
+    fn the_origin_passes_a_question_on_to_whoever_was_enrolled_for_it_and_to_the_same_one_again() {
+        let node = |key: &str, scope: &str, asks: &[&str]| Enrolled { name: key.into(), key: key.into(), scopes: vec![scope.into()], alone: None, asks: asks.iter().map(|one| one.to_string()).collect() };
+        let nodes = [node("b", "main", &["printer"]), node("a", "main", &["printer", "pay"]), node("c", "main", &[]), node("d", "annex", &["printer"])];
+        let whom = |through: Option<&str>, had: Option<&str>, idempotent: bool| whom(&nodes, "main", "printer", through, had, idempotent);
+        assert_eq!(whom(None, None, false), ["a", "b"]);
+        // What changes something has the name it would have here, and what looks has none to go by.
+        let pass = |way: Way| passed(Some("once:a#0.1"), "main/slips", 0, "main", way, "printer", &json!({ "idempotent": true }), "/jobs", &Value::Null, "look-1");
+        assert_eq!((pass(Way::Post).name, pass(Way::Get).name, pass(Way::Get).idempotent), (name("once:a#0.1", "main/slips", 0), "look-1".to_string(), true));
+        // In the building of whoever asks there is one.
+        assert_eq!(whom(Some("b"), None, false), ["b", "a"]);
+        assert_eq!(whom(Some("c"), None, false), ["a", "b"]);
+        // It may have printed it, and nobody else is to print it again.
+        assert_eq!(whom(Some("a"), Some("b"), false), ["b"]);
+        assert_eq!(whom(Some("a"), Some("b"), true), ["b", "a"]);
+    }
+
+    #[test]
+    fn a_composition_that_would_give_a_device_a_key_is_refused() {
+        let said = |to: Value| miswritten(&json!({ "outside": { "of": to } }), &json!({ "embed": true }), &Value::Null).map(|no| (no.code, no.message));
+        let (url, secret) = ("https://of.example", json!({ "$secret": "of/key" }));
+        for fine in [json!({}), json!({ "idempotent": true }), json!({ "url": url, "embed": true }), json!({ "url": url, "embed": { "when": ["house-device"] }, "publicKey": "pk_live_made_up_1" }), json!({ "url": url, "key": secret, "idempotent": true, "embed": false }), json!({ "embed": { "url": "http://printer.local" } }), json!({ "tcp": "log:1", "password": secret })] {
+            assert_eq!(said(fine.clone()), None, "{fine}");
+        }
+        for (to, code) in [
+            (json!({ "url": url, "embed": true, "key": secret }), "SECRET_OFF_ORIGIN"), (json!({ "url": url, "embed": { "when": ["a"] }, "headers": { "x-of": secret } }), "SECRET_OFF_ORIGIN"), (json!({ "url": url, "embed": true, "key": "made-up" }), "TYPED_KEY"),
+            (json!({ "url": url, "publicKey": format!("sk_{}_made_up_1", "live") }), "TYPED_KEY"), (json!({ "url": url, "publicKey": secret }), "BAD_OUTSIDE"), (json!({ "url": url, "publicKey": "pk", "key": secret }), "BAD_OUTSIDE"),
+            (json!({ "url": url, "embed": "any" }), "BAD_OUTSIDE"), (json!({ "embed": true }), "BAD_OUTSIDE"), (json!({ "url": url, "embed": true, "auth": "signed" }), "BAD_OUTSIDE"), (json!({ "tcp": "log:1", "embed": true }), "BAD_OUTSIDE"),
+            (json!({ "url": url, "idempotent": "yes" }), "BAD_OUTSIDE"), (json!({ "key": secret }), "BAD_OUTSIDE"),
+        ] {
+            let (had, message) = said(to.clone()).unwrap_or_default();
+            assert!(had == code && message.starts_with("\"of\" in") || had == "TYPED_KEY" && code == had, "{to}: {had} {message}");
+            assert!(!message.contains("made_up") && !message.contains("made-up"), "{message}");
+        }
+        // A key that anybody may see is sent as one is, in the clear as well.
+        let sent = asked("a#0.1", "b", 0, "of", &json!({ "url": "http://of.example", "publicKey": "pk_1", "auth": "x-key" }), "/", &json!({})).unwrap();
+        assert_eq!(sent.headers, [("x-key".to_string(), "pk_1".to_string())].into());
+    }
+
+    #[test]
+    fn an_operator_says_which_systems_a_machine_asks() {
+        assert_eq!(asks(&json!(["printer", "payments", "printer"])), Ok(vec!["payments".to_string(), "printer".to_string()]));
+        assert_eq!([asks(&Value::Null), asks(&json!([])), asks(&json!(["the reading room's printer"]))], [Ok(vec![]), Ok(vec![]), Ok(vec!["the reading room's printer".to_string()])]);
+        for odd in [json!("printer"), json!({ "printer": true }), json!([7]), json!([""]), json!([" printer"]), json!(["a,b"]), json!(["a\nb"]), json!(["a".repeat(101)]), json!((0..51).map(|n| format!("printer-{n}")).collect::<Vec<_>>())] {
+            assert!(asks(&odd).is_err(), "{odd}");
+        }
+    }
+
+    #[test]
+    fn what_is_set_on_a_machine_is_checked_and_no_key_is_in_what_is_said_of_it() {
+        let file = json!({ "printer": { "url": "http://10.0.0.7:9100" }, "payments": { "url": "https://api.payments.example/v1", "key": "made-up-1", "auth": "x-api-key", "headers": { "x-version": "2026-12-01" }, "encoding": "form" }, "room": { "url": "http://room.internal", "key": "made-up-2", "auth": "bearer" } });
+        let set = own(&file).unwrap();
+        assert_eq!(set.keys().collect::<Vec<_>>(), ["payments", "printer", "room"]);
+        // It is asked as it is said there.
+        let sent = question(Some("once:a#0.1"), "main/slips", 0, Way::Post, "payments", &set["payments"], "/charges", &json!({ "fee": 5 })).unwrap();
+        assert_eq!((sent.url.as_str(), sent.body.as_deref(), sent.headers["x-api-key"].as_str()), ("https://api.payments.example/v1/charges", Some("fee=5"), "made-up-1"));
+        assert_eq!([own(&Value::Null), own(&json!({}))], [Ok(Default::default()), Ok(Default::default())]);
+
+        let (url, key) = ("https://of.example", "made-up-3");
+        for (to, says) in [
+            (json!("https://made-up-3"), "is said as an object"), (json!({}), "has no address"), (json!({ "key": key }), "has no address"), (json!({ "url": "10.0.0.7:9100" }), "has no address"), (json!({ "url": "tcp://10.0.0.7:9100" }), "has no address"), (json!({ "url": "https://" }), "has no address"),
+            (json!({ "url": "https://of.example/?key=made-up-3" }), "has no address"), (json!({ "url": "https://me:made-up-3@of.example" }), "has no address"), (json!({ "url": "https://of.example\n" }), "has no address"),
+            (json!({ "url": url, "key": 7 }), "has a \"key\""), (json!({ "url": url, "key": "" }), "has a \"key\""), (json!({ "url": url, "key": null }), "has a \"key\""), (json!({ "url": url, "key": { "$secret": "made-up-3" } }), "has a \"key\""), (json!({ "url": url, "key": "made-up-3\n" }), "has a \"key\""),
+            // In the clear a key goes no further than this machine and the network it is in, as everywhere.
+            (json!({ "url": "http://10.0.0.7", "key": key }), "is asked with a key, and its address is not https"), (json!({ "url": "http://of.example", "key": key }), "is asked with a key, and its address is not https"),
+            (json!({ "url": url, "auth": "signed" }), "cannot be asked with a signature"), (json!({ "url": url, "key": key, "auth": "signed" }), "cannot be asked with a signature"), (json!({ "url": url, "auth": "bearer" }), "has no \"key\""), (json!({ "url": url, "key": key, "auth": true }), "says in \"auth\""), (json!({ "url": url, "key": key, "auth": "a b" }), "is not a header"),
+            (json!({ "url": url, "headers": ["made-up-3"] }), "has \"headers\""), (json!({ "url": url, "headers": { "x-version": 7 } }), "has \"headers\""), (json!({ "url": url, "headers": { "Idempotency-Key": key } }), "may not be asked with the header"),
+            (json!({ "url": url, "encoding": "xml" }), "has an \"encoding\""), (json!({ "url": url, "password": key }), "means nothing here"), (json!({ "url": url, "embed": true }), "means nothing here"), (json!({ "url": url, "idempotent": true }), "means nothing here"),
+        ] {
+            let why = own(&json!({ "printer": { "url": "http://10.0.0.7:9100" }, "of": to })).unwrap_err();
+            assert!(why.contains("\"of\" ") && why.contains(says) && !why.contains("made-up"), "{to}: {why}");
+        }
+        assert!(own(&json!([])).is_err() && own(&json!("made-up-3")).is_err_and(|why| !why.contains("made-up")) && own(&json!({ "a,b": { "url": url } })).is_err());
     }
 
     #[test]

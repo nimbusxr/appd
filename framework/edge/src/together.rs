@@ -158,7 +158,7 @@ mod tests {
         opens(origin, enrolled.then(|| vec!["main".to_string()]), false)
     }
     fn opens(origin: &str, scopes: Option<Vec<String>>, alone: bool) -> Arc<Node> {
-        let node = Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone, carried: None, caches: None, remembers: false }, None).unwrap();
+        let node = Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone, carried: None, caches: None, remembers: false, outside: Default::default() }, None).unwrap();
         node.force(true, false);
         node
     }

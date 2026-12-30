@@ -63,6 +63,7 @@ const host :Workerd.Worker = (
     (name = "CHANGES", durableObjectNamespace = "Changes"),
     (name = "CLOCK", durableObjectNamespace = "Clock"),
     (name = "TIMES", durableObjectNamespace = "Times"),
+    (name = "QUESTIONS", durableObjectNamespace = "Questions"),
     (name = "BUILDS", r2Bucket = (name = "r2", props = (json = "{\"bucket\": \"builds\"}"))),
     (name = "OUTSIDE", service = "outside"),
     (name = "OWN", service = "own"),
@@ -99,6 +100,8 @@ const host :Workerd.Worker = (
     (className = "Clock", uniqueKey = "appd-clock", enableSql = true),
     # How long answers took.
     (className = "Times", uniqueKey = "appd-times", enableSql = true),
+    # What an enrolled machine is to ask a system outside for this host. It keeps nothing: the machine asks what there is, again and again.
+    (className = "Questions", uniqueKey = "appd-questions", enableSql = true),
   ],
   durableObjectStorage = (localDisk = "state"),
 );

@@ -64,6 +64,20 @@ pub struct Enrolled {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub alone: Option<u64>,
+    /// The systems outside that it asks by itself, by the names compositions have for them: a printer beside it, a provider for
+    /// which it was given a key of its own. What it says that one of these answered is believed, and of no other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<String>,
+}
+
+/// A node as its operator says it is to be from now on: `{ "key", "scopes", "alone"?, "asks"? }`. What is not said it has not, though it had it before.
+pub fn enrolling(name: &str, said: &Value) -> Result<Enrolled, String> {
+    let scopes = said["scopes"].as_array().and_then(|all| all.iter().map(|one| one.as_str().map(String::from)).collect::<Option<Vec<_>>>());
+    let alone = said["alone"].as_u64().filter(|ms| *ms > 0);
+    let (Some(key), Some(scopes), true) = (said["key"].as_str(), scopes, alone.is_some() || said["alone"].is_null()) else {
+        return Err("a node is { \"key\": \"<its public key>\", \"scopes\": [\"...\"], \"alone\": <how long it goes on without this host, in milliseconds, or left out>, \"asks\": [<the systems outside that it asks by itself, or left out>] }".into());
+    };
+    Ok(Enrolled { name: name.into(), key: key.into(), scopes, alone, asks: outside::asks(&said["asks"])? })
 }
 
 /// A request as a node signed it.
@@ -83,35 +97,60 @@ pub fn signed(asked: &NodeAsked, now: u64) -> bool {
 }
 
 /// Which scopes a node may see the components and data of: the scopes the operator enrolled
-/// it for, or `None`, which is every scope and nothing private, for a node nobody enrolled.
+/// it for, or `None`, which is every scope and nothing private, for a node nobody enrolled. And what it asks outside.
 /// A node that says it was enrolled is one only if it was: it is refused otherwise, and
 /// would else run as somebody's own and say nothing of it.
-pub fn place(expects: bool, enrolled: Option<&Enrolled>) -> Result<Option<Vec<String>>, Answer> {
+pub fn place(expects: bool, enrolled: Option<&Enrolled>) -> Result<Holder, Answer> {
     match (expects, enrolled) {
-        (false, _) => Ok(None),
-        (true, Some(node)) => Ok(Some(node.scopes.clone())),
+        (false, _) => Ok(Holder::default()),
+        (true, Some(node)) => Ok(Holder { scopes: Some(node.scopes.clone()), held: Held::new(), asks: node.asks.clone() }),
         (true, None) => Err(Answer::error(403, "NOT_ENROLLED", "a node is enrolled by the operator, and signs what it asks")),
     }
+}
+
+/// Whose a bundle is, and what holds for them.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+pub struct Holder {
+    pub scopes: Option<Vec<String>>,
+    pub held: Held,
+    /// See [`Enrolled::asks`]. Somebody's own node has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<String>,
+}
+impl Holder {
+    fn scopes(&self) -> Option<&[String]> {
+        self.scopes.as_deref()
+    }
+    /// Does this node ask that system by itself, and is it believed?
+    pub fn asks(&self, system: &str) -> bool {
+        self.scopes.is_some() && self.asks.iter().any(|one| one == system)
+    }
+}
+
+/// What must hold for a node to be given this component. One with keys for systems outside is given to a node that asks each
+/// of them by itself, since that one needs none of these keys, and to no other.
+fn allowed<'a>(ep: &'a EpisodeView, holder: &Holder) -> Option<&'a Allow> {
+    ep.keyed.as_ref().filter(|keyed| keyed.systems.iter().all(|system| holder.asks(system))).map(|keyed| &keyed.embed).or(ep.embed.as_ref())
 }
 
 /// Is this component embedded on this node? Where its team says it may be, less what the
 /// composition holds back: on any node, or on one its conditions hold for. A node the operator
 /// enrolled holds components of its own scopes only.
-pub fn embedded(ep: &EpisodeView, scopes: Option<&[String]>, held: &Held) -> bool {
-    let Some(when) = ep.embed.as_ref().and_then(Allow::conditions) else { return false };
-    scopes.is_none_or(|scopes| scopes.contains(&ep.scope)) && hold_in(when, held, &ep.scope)
+pub fn embedded(ep: &EpisodeView, holder: &Holder) -> bool {
+    let Some(when) = allowed(ep, holder).and_then(Allow::conditions) else { return false };
+    holder.scopes().is_none_or(|scopes| scopes.contains(&ep.scope)) && hold_in(when, &holder.held, &ep.scope)
 }
 
 /// Is a node told that this component exists? Somebody's own node, only where whoever uses it
 /// may use the component. An enrolled one is told of everything in its scopes: who will be
 /// using it while it is cut off is not known yet, and it asks the conditions itself then.
-fn told(ep: &EpisodeView, scopes: Option<&[String]>, held: &Held) -> bool {
-    scopes.is_some_and(|scopes| scopes.contains(&ep.scope)) || hold_in(&ep.when, held, &ep.scope)
+fn told(ep: &EpisodeView, holder: &Holder) -> bool {
+    holder.scopes().is_some_and(|scopes| scopes.contains(&ep.scope)) || hold_in(&ep.when, &holder.held, &ep.scope)
 }
 
 /// Is a node given this component to run?
-fn given(ep: &EpisodeView, scopes: Option<&[String]>, held: &Held) -> bool {
-    embedded(ep, scopes, held) && told(ep, scopes, held)
+fn given(ep: &EpisodeView, holder: &Holder) -> bool {
+    embedded(ep, holder) && told(ep, holder)
 }
 
 /// Of the conditions that hold, the ones the node itself goes by: what decides what it holds.
@@ -132,25 +171,29 @@ pub fn peers(scopes: Option<&[String]>, key: &str, all: &[Enrolled]) -> Vec<Enro
 
 /// The artifacts a node needs: the digests of the components it is given, and, if it hands out
 /// `pages`, of the files a browser is given at their addresses.
-pub fn wanted(p: &Published, scopes: Option<&[String]>, held: &Held, pages: bool) -> Vec<String> {
-    p.snapshot.episodes.values().filter(|ep| given(ep, scopes, held)).flat_map(|ep| std::iter::once(&ep.artifact).chain(ep.web.iter().filter(|_| pages))).map(|of| of.digest.clone()).collect::<BTreeSet<_>>().into_iter().collect()
+pub fn wanted(p: &Published, holder: &Holder, pages: bool) -> Vec<String> {
+    p.snapshot.episodes.values().filter(|ep| given(ep, holder)).flat_map(|ep| std::iter::once(&ep.artifact).chain(ep.web.iter().filter(|_| pages))).map(|of| of.digest.clone()).collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 /// The published structure as a node is told it: every component it may know of, and the
-/// configuration of those it is given and of no other. Of the systems outside it is told the names only: a node asks none
-/// of them, so where they are and whatever is said to them stays here, whoever wrote what there.
+/// configuration of those it is given and of no other. Of a system outside it is told the name, and where it is only if
+/// devices ask it by themselves ([`outside::told`]). With which key the origin asks one, it is never told, nor what that key is called.
 ///
 /// What it may not know of is left out whole: the component, its addresses, what it registered
 /// with others and what was registered with it, and whatever waits for any of that. Where a
 /// component the node runs uses one of those, it is left that there was something, and nothing
 /// of what.
-fn structure(p: &Published, scopes: Option<&[String]>, held: &Held) -> Snapshot {
-    let known: BTreeSet<&String> = p.snapshot.episodes.iter().filter(|(_, ep)| told(ep, scopes, held)).map(|(key, _)| key).collect();
+fn structure(p: &Published, holder: &Holder) -> Snapshot {
+    let known: BTreeSet<&String> = p.snapshot.episodes.iter().filter(|(_, ep)| told(ep, holder)).map(|(key, _)| key).collect();
     let mut out = p.snapshot.clone();
     out.episodes.retain(|key, _| known.contains(key));
     for ep in out.episodes.values_mut() {
-        let runs = given(ep, scopes, held);
-        ep.config = if runs { outside::named(&ep.config) } else { Value::Null };
+        let runs = given(ep, holder);
+        ep.config = if runs { outside::told(ep, holder) } else { Value::Null };
+        // (Why it is embedded here is the origin's to know. That it is, is all that a node goes by.)
+        ep.embed = allowed(ep, holder).cloned();
+        ep.keyed = None;
+        ep.outside.clear();
         ep.view.retain(|_, target| {
             if !known.contains(&target.episode) && p.snapshot.episodes.contains_key(&target.episode) {
                 target.episode.clear();
@@ -183,31 +226,30 @@ fn structure(p: &Published, scopes: Option<&[String]>, held: &Held) -> Snapshot 
 /// A short name for everything a node is told beside the generation: the nodes it deals with,
 /// what holds for it, and what it knows of. The same generation is another structure once
 /// somebody has signed in.
-pub fn listed(p: &Published, scopes: Option<&[String]>, held: &Held, nodes: &[Enrolled]) -> String {
-    let known: Vec<&String> = p.snapshot.episodes.iter().filter(|(_, ep)| told(ep, scopes, held)).map(|(key, _)| key).collect();
+pub fn listed(p: &Published, holder: &Holder, nodes: &[Enrolled]) -> String {
+    let known: Vec<&String> = p.snapshot.episodes.iter().filter(|(_, ep)| told(ep, holder)).map(|(key, _)| key).collect();
     // (A node that holds what an earlier appd told it of the systems outside lets go of that: it is told anew.)
-    let asks: Vec<&String> = p.snapshot.episodes.iter().filter(|(_, ep)| given(ep, scopes, held) && ep.config["outside"].is_object()).map(|(key, _)| key).collect();
-    let all = if asks.is_empty() { json!([nodes, kept(p, held), known]) } else { json!([nodes, kept(p, held), known, { "names": asks }]) };
-    sign::sha256hex(sign::canonical(&all).as_bytes())[..16].to_string()
-}
-
-/// Whose a bundle is, and what holds for them.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
-pub struct Holder {
-    pub scopes: Option<Vec<String>>,
-    pub held: Held,
+    let outside: BTreeMap<&String, Value> = p.snapshot.episodes.iter().filter(|(_, ep)| given(ep, holder) && ep.config["outside"].is_object()).map(|(key, ep)| (key, outside::told(ep, holder)["outside"].take())).collect();
+    let mut all = vec![json!(nodes), json!(kept(p, &holder.held)), json!(known)];
+    if !outside.is_empty() {
+        all.push(json!({ "names": outside.keys().collect::<Vec<_>>() }));
+    }
+    // (Only where there is more to tell than names, or every node would ask anew when the origin is given an appd that knows this.)
+    if outside.values().filter_map(Value::as_object).flatten().any(|(_, told)| told != &json!({})) {
+        all.push(json!({ "outside": outside }));
+    }
+    sign::sha256hex(sign::canonical(&json!(all)).as_bytes())[..16].to_string()
 }
 
 /// What a node needs to run its part: the published structure as it may know it, the artifacts
 /// of the components it is given, and who the origin takes it for (`scopes`, `held`).
 pub fn bundle(p: &Published, app: &str, holder: &Holder, trust: &Value, artifacts: &[Value], nodes: &[Enrolled], seal: &str) -> ToSign {
-    let (scopes, held) = (holder.scopes.as_deref(), &holder.held);
     let payload = json!({
-        "app": app, "scopes": scopes, "held": kept(p, held), "generation": p.generation, "trust": trust,
-        "snapshot": structure(p, scopes, held),
+        "app": app, "scopes": holder.scopes, "held": kept(p, &holder.held), "asks": holder.asks, "generation": p.generation, "trust": trust,
+        "snapshot": structure(p, holder),
         "artifacts": artifacts,
         "nodes": nodes,
-        "listed": listed(p, scopes, held, nodes),
+        "listed": listed(p, holder, nodes),
         // What the node seals for the origin with, when another has to carry it there.
         "seal": seal,
     }).to_string();
@@ -340,7 +382,7 @@ pub fn copies(p: &Published, app: &str, holder: &Holder, subjects: &[String], na
             Some(Copying::Own(Own::Owner)) => !subjects.is_empty(),
             _ => true,
         };
-        let allowed = owner.is_some_and(|ep| told(ep, scopes, held)) && copied(copy, scopes, held, scope) && (!own || theirs);
+        let allowed = owner.is_some_and(|ep| told(ep, holder)) && copied(copy, scopes, held, scope) && (!own || theirs);
         match owner.filter(|_| allowed) {
             Some(ep) => out.allowed.push(Copy {
                 name: name.clone(), scope: scope.into(), kind: kind.into(), id: id.into(), episode: ep.key.clone(), merge: ep.entities[kind].merge.clone().filter(|_| !own),
@@ -424,6 +466,9 @@ pub struct Addresses {
 pub struct Holding {
     /// The scopes the node was enrolled for. `None`: nobody enrolled it, and it is somebody's own.
     pub scopes: Option<Vec<String>>,
+    /// The systems outside that it was enrolled to ask by itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<String>,
     /// The names of the conditions that decide what a node holds, and hold for this one.
     pub holds: Vec<String>,
     /// scope -> component -> how it stands here.
@@ -440,8 +485,13 @@ pub struct Holding {
 }
 
 /// Why a component does not run on a node.
-fn absent(ep: &EpisodeView, scopes: Option<&[String]>, held: &Held) -> String {
-    let Some(embed) = ep.embed.as_ref().and_then(Allow::conditions) else {
+fn absent(ep: &EpisodeView, holder: &Holder) -> String {
+    let (scopes, held) = (holder.scopes(), &holder.held);
+    let Some(embed) = allowed(ep, holder).and_then(Allow::conditions) else {
+        if let Some(keyed) = &ep.keyed {
+            let lacks: Vec<String> = keyed.systems.iter().filter(|system| !holder.asks(system)).cloned().collect();
+            return format!("it asks {} with a key, and a key never leaves the origin: it runs only where a server was enrolled to ask that by itself", named(&lacks));
+        }
         return match ep.held.as_deref() {
             _ if ep.may.as_ref().and_then(Allow::conditions).is_none() => "its team does not say it may be embedded",
             Some("secret") => "its configuration names a secret, and a secret never leaves the origin",
@@ -473,8 +523,8 @@ fn names(keys: &[String]) -> Vec<String> {
 pub fn holding(p: &Published, holder: &Holder) -> Holding {
     let (scopes, held) = (holder.scopes.as_deref(), &holder.held);
     let holds = names(&kept(p, held).into_values().flatten().collect::<Vec<_>>());
-    let mut out = Holding { scopes: scopes.map(<[String]>::to_vec), holds, ..Default::default() };
-    let here = |ep: &EpisodeView| given(ep, scopes, held);
+    let mut out = Holding { scopes: holder.scopes.clone(), asks: holder.asks.clone(), holds, ..Default::default() };
+    let here = |ep: &EpisodeView| given(ep, holder);
     let within = |ep: &EpisodeView| ep.family.strip_prefix(&format!("{}/", ep.scope)).unwrap_or(&ep.family).to_string();
     // One of each component: the component itself, not a variant of it, and not what it
     // installed itself, which runs at the origin only.
@@ -488,15 +538,15 @@ pub fn holding(p: &Published, holder: &Holder) -> Holding {
     for ep in components.values() {
         let stands = here(ep);
         out.parts.entry(ep.scope.clone()).or_default().insert(within(ep), Part {
-            artifact: format!("{}@{}", ep.artifact.name, ep.artifact.version), when: names(&ep.when), may: ep.may.as_ref().map(by_name), embed: ep.embed.as_ref().map(by_name), here: stands,
-            why: (!stands).then(|| absent(ep, scopes, held)),
+            artifact: format!("{}@{}", ep.artifact.name, ep.artifact.version), when: names(&ep.when), may: ep.may.as_ref().map(by_name), embed: allowed(ep, holder).map(by_name), here: stands,
+            why: (!stands).then(|| absent(ep, holder)),
         });
         if !stands {
             continue;
         }
         for (capability, target) in &ep.view {
             if let Some(provider) = p.snapshot.episodes.get(&target.episode).filter(|provider| !here(provider)) {
-                out.without.push(Lack { scope: ep.scope.clone(), component: within(ep), what: format!("\"{capability}\""), why: format!("{} does not run here: {}", provider.family, absent(provider, scopes, held)) });
+                out.without.push(Lack { scope: ep.scope.clone(), component: within(ep), what: format!("\"{capability}\""), why: format!("{} does not run here: {}", provider.family, absent(provider, holder)) });
             }
         }
         for (kind, e) in ep.entities.iter().filter(|(_, e)| !copied(e.copy.as_ref(), scopes, held, &ep.scope)) {
@@ -521,7 +571,7 @@ pub fn holding(p: &Published, holder: &Holder) -> Holding {
         }
         for (episode, entries) in gone {
             let owner = &p.snapshot.episodes[episode];
-            out.left_out.push(Lack { scope: owner.scope.clone(), component: within(owner), what: format!("on \"{capability}\": {}", entries.join(", ")), why: absent(owner, scopes, held) });
+            out.left_out.push(Lack { scope: owner.scope.clone(), component: within(owner), what: format!("on \"{capability}\": {}", entries.join(", ")), why: absent(owner, holder) });
         }
     }
     // What a node does with a request while it cannot reach the origin (framework/edge/src/node.rs).
@@ -561,6 +611,22 @@ mod tests {
     }
 
     #[test]
+    fn a_node_is_what_its_operator_said_last_and_nothing_it_was_before() {
+        let said = |said: Value| enrolling("desk", &said);
+        let desk = |alone: Option<u64>, asks: &[&str]| Enrolled { name: "desk".into(), key: "k".into(), scopes: vec!["main".into()], alone, asks: asks.iter().map(|one| one.to_string()).collect() };
+        assert_eq!(said(json!({ "key": "k", "scopes": ["main"], "alone": 60_000, "asks": ["printer", "payments", "printer"] })), Ok(desk(Some(60_000), &["payments", "printer"])));
+        for less in [json!({ "key": "k", "scopes": ["main"] }), json!({ "key": "k", "scopes": ["main"], "alone": null, "asks": null }), json!({ "key": "k", "scopes": ["main"], "asks": [] })] {
+            assert_eq!(said(less.clone()), Ok(desk(None, &[])), "{less}");
+        }
+        for odd in [json!({}), json!({ "key": "k" }), json!({ "key": 7, "scopes": ["main"] }), json!({ "key": "k", "scopes": "main" }), json!({ "key": "k", "scopes": [7] }), json!({ "key": "k", "scopes": ["main"], "alone": 0 }), json!({ "key": "k", "scopes": ["main"], "alone": "1d" }), json!({ "key": "k", "scopes": ["main"], "asks": "printer" }), json!({ "key": "k", "scopes": ["main"], "asks": ["a,b"] })] {
+            assert!(said(odd.clone()).is_err(), "{odd}");
+        }
+        // One that asks nothing is kept, and told to others, as an earlier appd has it; and one that such an appd kept asks nothing.
+        assert_eq!(json!(desk(None, &[])), json!({ "name": "desk", "key": "k", "scopes": ["main"] }));
+        assert_eq!(serde_json::from_value::<Enrolled>(json!({ "name": "desk", "key": "k", "scopes": ["main"] })).unwrap(), desk(None, &[]));
+    }
+
+    #[test]
     fn of_two_copies_that_cross_on_the_way_the_newer_one_stays() {
         let at = |life: &str, n: u64| (life.to_string(), n);
         let had = |at: Option<Written>, turn: u64| Some(Taken { at, turn });
@@ -581,24 +647,25 @@ mod tests {
     #[test]
     fn a_node_is_enrolled_only_if_the_operator_enrolled_it() {
         // Nobody enrolled it, and it does not say anybody did: it is somebody's own.
-        assert_eq!(place(false, None).unwrap(), None);
+        let placed = |expects: bool, node: Option<&Enrolled>| place(expects, node).map(|holder| (holder.scopes, holder.asks));
+        assert_eq!(placed(false, None).unwrap(), (None, vec![]));
         // It says it was enrolled, and was not.
-        assert_eq!(place(true, None).unwrap_err().status, 403);
-        let node = Enrolled { name: "box".into(), key: "k".into(), scopes: vec!["store-001".into()], alone: None };
-        assert_eq!(place(true, Some(&node)).unwrap(), Some(vec!["store-001".to_string()]));
+        assert_eq!(placed(true, None).unwrap_err().status, 403);
+        let node = Enrolled { name: "box".into(), key: "k".into(), scopes: vec!["store-001".into()], alone: None, asks: vec!["printer".into()] };
+        assert_eq!(placed(true, Some(&node)).unwrap(), (Some(vec!["store-001".to_string()]), vec!["printer".to_string()]));
         // What it does not ask for it is not given.
-        assert_eq!(place(false, Some(&node)).unwrap(), None);
+        assert_eq!(placed(false, Some(&node)).unwrap(), (None, vec![]));
     }
 
     #[test]
     fn an_enrolled_node_deals_with_the_enrolled_nodes_that_share_a_scope_with_it() {
-        let node = |name: &str, scopes: &[&str]| Enrolled { name: name.into(), key: format!("key-{name}"), scopes: scopes.iter().map(|s| s.to_string()).collect(), alone: None };
+        let node = |name: &str, scopes: &[&str]| Enrolled { name: name.into(), key: format!("key-{name}"), scopes: scopes.iter().map(|s| s.to_string()).collect(), alone: None, asks: vec![] };
         let all = vec![node("a", &["store-001"]), node("b", &["store-001", "ecommerce"]), node("c", &["store-002"])];
         let mine = vec!["store-001".to_string()];
         assert_eq!(peers(Some(&mine), "key-a", &all).iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), vec!["b"]);
         assert!(peers(None, "key-x", &all).is_empty());
         let p = Published::default();
-        assert_ne!(listed(&p, None, &Held::new(), &all), listed(&p, None, &Held::new(), &all[..2]));
+        assert_ne!(listed(&p, &Holder::default(), &all), listed(&p, &Holder::default(), &all[..2]));
     }
 
     const HOUSE: &str = "floor/cap:house-device";
@@ -651,7 +718,7 @@ mod tests {
     }
 
     fn holder(scopes: Option<&[&str]>, held: &[&str]) -> Holder {
-        let mut out = Holder { scopes: scopes.map(|s| s.iter().map(|s| s.to_string()).collect()), held: Held::new() };
+        let mut out = Holder { scopes: scopes.map(|s| s.iter().map(|s| s.to_string()).collect()), held: Held::new(), asks: vec![] };
         for key in held {
             out.held.entry(key.split_once('/').unwrap().0.to_string()).or_default().push(key.to_string());
         }
@@ -731,7 +798,7 @@ mod tests {
     fn somebodys_own_node_is_never_told_of_what_they_may_not_use() {
         let p = published();
         let stranger = holder(None, &[]);
-        assert_eq!(wanted(&p, None, &stranger.held, true), ["d-board", "d-pins", "d-teller"]);
+        assert_eq!(wanted(&p, &stranger, true), ["d-board", "d-pins", "d-teller"]);
         let said = sent(&p, &stranger);
         // Not by name, address, registration, or by what others use of it or wait for from it.
         for trace in ["ledger", "web/cap:books", "Books", "member", "on-books", "in-the-books"] {
@@ -745,18 +812,18 @@ mod tests {
 
         // Once a member is signed in on it, it is given the ledger, and knows it is another list.
         let member = holder(None, &["web/cap:member"]);
-        assert_eq!(wanted(&p, None, &member.held, true), ["d-board", "d-ledger", "d-pins", "d-teller"]);
+        assert_eq!(wanted(&p, &member, true), ["d-board", "d-ledger", "d-pins", "d-teller"]);
         let said = sent(&p, &member);
         assert_eq!(said["snapshot"]["episodes"]["web/board#1"]["view"]["books"]["episode"], json!("web/ledger#1"));
         assert_eq!(said["snapshot"]["tables"]["web/cap:board"].as_array().unwrap().len(), 6);
-        assert_ne!(listed(&p, None, &member.held, &[]), listed(&p, None, &stranger.held, &[]));
-        assert_eq!(said["listed"], json!(listed(&p, None, &member.held, &[])));
+        assert_ne!(listed(&p, &member, &[]), listed(&p, &stranger, &[]));
+        assert_eq!(said["listed"], json!(listed(&p, &member, &[])));
     }
 
     #[test]
-    fn no_node_is_told_where_a_system_outside_is_or_what_it_is_asked_with() {
+    fn a_node_is_told_the_name_of_a_system_outside_and_never_its_key() {
         let (mut p, enrolled) = (published(), holder(Some(&["web"]), &[HOUSE, "web/cap:house-device"]));
-        let (before, stranger) = (listed(&p, enrolled.scopes.as_deref(), &enrolled.held, &[]), holder(None, &[]));
+        let (before, stranger) = (listed(&p, &enrolled, &[]), holder(None, &[]));
         // As one was applied before a key that is written out was refused.
         let to = json!({ "url": "https://pay.example", "key": "sk_written_out", "headers": { "x-api-key": "k_written_out" } });
         p.snapshot.episodes.get_mut("web/board#1").unwrap().config = json!({ "of": "board", "outside": { "provider": to } });
@@ -766,7 +833,61 @@ mod tests {
             assert!(!said.to_string().contains("written_out") && !said.to_string().contains("pay.example"));
         }
         // And one that was told more by an earlier appd asks for it anew, though the composition is the same.
-        assert_ne!(listed(&p, enrolled.scopes.as_deref(), &enrolled.held, &[]), before);
+        assert_ne!(listed(&p, &enrolled, &[]), before);
+    }
+
+    #[test]
+    fn a_node_is_told_where_a_system_is_only_if_it_may_ask_it() {
+        let mut p = published();
+        let to = json!({ "url": "https://weather.example", "publicKey": "pk_1", "auth": "x-key", "headers": { "x-of": "library" }, "note": "not for anybody", "embed": { "when": ["house-device"] } });
+        let printer = json!({ "idempotent": true });
+        let board = p.snapshot.episodes.get_mut("web/board#1").unwrap();
+        board.config = json!({ "of": "board", "outside": { "weather": to, "printer": printer, "pay": { "url": "https://pay.example", "idempotent": true }, "near": { "url": "https://far.example", "embed": { "url": "http://near.local" } } } });
+        board.outside = serde_json::from_value(json!({ "weather": { "when": ["web/cap:house-device"] }, "near": true })).unwrap();
+        let told = |whose: &Holder| sent(&p, whose)["snapshot"]["episodes"]["web/board#1"]["config"]["outside"].clone();
+        let near = json!({ "url": "http://near.local" });
+        assert_eq!(told(&holder(None, &[])), json!({ "weather": {}, "printer": {}, "pay": {}, "near": near }));
+        let house = Holder { asks: vec!["printer".into(), "pay".into()], ..holder(Some(&["web"]), &["web/cap:house-device"]) };
+        assert_eq!(told(&house), json!({
+            "weather": { "url": "https://weather.example", "publicKey": "pk_1", "auth": "x-key", "headers": { "x-of": "library" } },
+            // It has addresses of its own for these two. The origin has one of the second as well.
+            "printer": { "asks": true, "idempotent": true }, "pay": { "asks": true, "idempotent": true, "origin": true }, "near": near,
+        }));
+        // Somebody's own device is enrolled for nothing, whatever it says.
+        assert_eq!(told(&Holder { scopes: None, ..house.clone() })["printer"], json!({}));
+        // It is told anew when it is to ask another, and which conditions hold is asked for this too.
+        assert_ne!(listed(&p, &house, &[]), listed(&p, &Holder { asks: vec!["printer".into()], ..house.clone() }, &[]));
+        assert_ne!(listed(&p, &holder(Some(&["web"]), &["web/cap:house-device"]), &[]), listed(&p, &holder(Some(&["web"]), &[]), &[]));
+        assert!(of_nodes(&p, "web").contains("web/cap:house-device"));
+    }
+
+    #[test]
+    fn a_component_with_keys_is_given_only_to_a_machine_that_asks_each_of_these_systems_by_itself() {
+        let mut p = published();
+        let vault = p.snapshot.episodes.get_mut("web/vault#1").unwrap();
+        vault.config = json!({ "outside": { "pay": { "url": "https://pay.example", "key": { "$secret": "pay/key" } }, "books": { "url": "https://books.example" } } });
+        (vault.may, vault.held) = (Some(Allow::Plain(true)), Some("secret".into()));
+        vault.keyed = serde_json::from_value(json!({ "embed": { "when": ["web/cap:house-device"] }, "systems": ["pay"] })).unwrap();
+        let of = |scopes: Option<&[&str]>, held: &[&str], asks: &[&str]| Holder { asks: asks.iter().map(|one| one.to_string()).collect(), ..holder(scopes, held) };
+        let house = "web/cap:house-device";
+        let has = |whose: &Holder| wanted(&p, whose, true).contains(&"d-vault".to_string());
+        let server = of(Some(&["web"]), &[house], &["pay"]);
+        assert!(has(&server));
+        // Not one that asks something else, not one for which its conditions do not hold, and never somebody's own device.
+        for other in [of(Some(&["web"]), &[house], &["books"]), of(Some(&["web"]), &[], &["pay"]), of(Some(&["floor"]), &[house], &["pay"]), of(None, &[house], &["pay"])] {
+            assert!(!has(&other), "{other:?}");
+            let said = sent(&p, &other);
+            assert!(!said.to_string().contains("pay.example") && !said.to_string().contains("$secret"), "{said}");
+        }
+        // What the server is told has no address and no key in it either, and not what the key is called. It knows by itself that the component runs there.
+        let said = sent(&p, &server)["snapshot"]["episodes"]["web/vault#1"].clone();
+        assert_eq!(said["config"], json!({ "outside": { "pay": { "asks": true, "origin": true }, "books": {} } }));
+        assert_eq!((&said["embed"], &said["keyed"]), (&json!({ "when": [house] }), &Value::Null));
+        assert!(embedded(&serde_json::from_value(said).unwrap(), &holder(Some(&["web"]), &[house])));
+        let why = |whose: &Holder| holding(&p, whose).parts["web"]["vault"].why.clone().unwrap_or_default();
+        assert_eq!(why(&server), "");
+        assert_eq!(why(&of(None, &[house], &[])), "it asks \"pay\" with a key, and a key never leaves the origin: it runs only where a server was enrolled to ask that by itself");
+        assert_eq!(why(&of(Some(&["web"]), &[], &["pay"])), "it is embedded only where \"house-device\" holds");
     }
 
     #[test]
@@ -774,15 +895,15 @@ mod tests {
         let mut p = published();
         p.snapshot.episodes.get_mut("web/board#1").unwrap().web = serde_json::from_value(json!({ "name": "site", "version": "1.0.0", "digest": "d-site" })).unwrap();
         let anyone = holder(None, &[]);
-        assert_eq!(wanted(&p, None, &anyone.held, true), ["d-board", "d-pins", "d-site", "d-teller"]);
-        assert_eq!(wanted(&p, None, &anyone.held, false), ["d-board", "d-pins", "d-teller"]);
+        assert_eq!(wanted(&p, &anyone, true), ["d-board", "d-pins", "d-site", "d-teller"]);
+        assert_eq!(wanted(&p, &anyone, false), ["d-board", "d-pins", "d-teller"]);
     }
 
     #[test]
     fn an_enrolled_node_is_given_what_somebody_may_need_before_they_sign_in() {
         let p = published();
         let web = holder(Some(&["web"]), &["web/cap:house-device"]);
-        assert_eq!(wanted(&p, web.scopes.as_deref(), &web.held, true), ["d-board", "d-ledger", "d-pins", "d-teller"]);
+        assert_eq!(wanted(&p, &web, true), ["d-board", "d-ledger", "d-pins", "d-teller"]);
         assert_eq!(sent(&p, &web)["held"], json!({ "web": ["web/cap:house-device"] }));
         // Who is signed in on it changes nothing of what it is sent.
         let member = holder(Some(&["web"]), &["web/cap:house-device", "web/cap:member"]);

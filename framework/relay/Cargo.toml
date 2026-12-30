@@ -13,6 +13,8 @@ name = "appd-relay"
 path = "src/main.rs"
 
 [dependencies]
+# What may be in the file with the systems outside that a building's servers ask (src/outside.rs).
+appd-core = { path = "../core" }
 bytes = "1"
 crc32fast = "1"
 flate2 = "1"

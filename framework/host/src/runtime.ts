@@ -7,7 +7,7 @@ import LIMITS from "../../edge/src/inside/limits.js" with { type: "text" };
 import { tooMuch } from "./answers.ts";
 import { codeOf, shared } from "./builds.ts";
 import { ask, before, forget, show, showBefore } from "./core.ts";
-import type { Counted, EpisodeView, Event, Published, Who } from "./core.gen.ts";
+import type { AskedOutside, Counted, EpisodeView, Event, Published, Who } from "./core.gen.ts";
 import { away, nap, unknown } from "./again.ts";
 import type { Why } from "./again.ts";
 import type { Ahead } from "./ahead.ts";
@@ -34,6 +34,7 @@ export interface Env {
   CHANGES: any;
   CLOCK: any;
   TIMES: any;
+  QUESTIONS: any;
   /** The way out of this host, for what a composition has its components ask outside. */
   OUTSIDE: any;
   OWN: any;
@@ -63,6 +64,8 @@ export const supervisor = (env: Env, app: string) => env.SUPERVISOR.get(env.SUPE
 export const ledgerOf = (env: Env, app: string) => env.LEDGER.get(env.LEDGER.idFromName(app));
 export const clockOf = (env: Env, app: string) => env.CLOCK.get(env.CLOCK.idFromName(app));
 export const timesOf = (env: Env, app: string) => env.TIMES.get(env.TIMES.idFromName(app));
+/** Where a machine that was enrolled to ask systems outside is given what there is to ask (questions.ts), by its key. */
+export const questionsOf = (env: Env, app: string, node: string) => env.QUESTIONS.get(env.QUESTIONS.idFromName(`${app}|${node}`));
 
 // What everybody writes to for each change, or reads with each screen, is in so many parts: one object does one
 // thing at a time (ADR 99). Which part something is in follows from its name, on every machine and for good:
@@ -110,11 +113,16 @@ export const stopped = new Map<string, Why>();
  *  reached. A component may make do without it (a page without one of its parts), and then what
  *  it answers looks whole and is not. */
 export const looks = new Map<string, Why | null>();
+/** By which node one of these came, if it came by one. Nobody looks whether that is so: it only says which of several is asked first. */
+export const cameBy = new Map<string, string>();
 
 /** What was kept of a request when it was begun, for every run of it to be handed the same: the
  *  time it was made, and a seed for its ids. `given`: what it was given where it ran before. `carried`: that was a node
- *  enrolled for these scopes (framework/core/src/data.rs, `Who`). `within`: what was published when its attempt began (`goesBy`). */
-export interface Handing { base: { at: number; seed: string }; given: Record<"now" | "uuid", Record<string, unknown[]>>; carried?: string[]; within?: number | null }
+ *  enrolled for these scopes (framework/core/src/data.rs, `Who`). `within`: what was published when its attempt began (`goesBy`).
+ *  `outside`: what it was told there of systems outside, by the machine `from`. `undid`: which of that was undone since, with an attempt that came to nothing.
+ *  `passed`: which questions of its attempt went to an enrolled machine, by their names, and to which (outside.ts). `unheard`: a run of its attempt had begun before
+ *  anybody here knew of the other one, and had passed on these. */
+export interface Handing { base: { at: number; seed: string }; given: Record<"now" | "uuid", Record<string, unknown[]>>; carried?: string[]; within?: number | null; outside?: AskedOutside[]; from?: string | null; undid?: number[]; unheard?: Record<string, string[]>; passed?: Record<string, string> }
 /** The nth of them, for `by`. Nothing has to be asked or kept for it. */
 export const nth = ({ base, given }: Handing, kind: "now" | "uuid", by: string, n: number): unknown =>
   given[kind][by]?.[n] ?? (kind === "now" ? base.at : ask({ op: "promisedId", seed: base.seed, at: base.at, by, n }));
@@ -127,8 +135,10 @@ export const SILENT_MS = 8_000 + 800 + 5_000 + 4_000;
  *  given, where it ran at a node before (framework/core/src/counts.rs). `again`: in how many seconds it wants to be followed by
  *  another run (framework/core/src/after.rs). `heard`: when it was last known where the change is kept that this run goes on.
  *  `within`: the composition it runs in. `moved`: not that of its attempt, or not all of it. `varies`: it was told something outside that another run may be told
- *  otherwise. `line`: it was connected to a system of which appd cannot say that anything is done there once (ADR 115). */
-export const running = new Map<string, { handing: Handing; heard?: number; within?: number; moved?: true; varies?: true; line?: true; counts: Map<string, number>; again?: number; said?: { name: string; amount: number; counted: Counted }[]; events?: Event[]; served?: Counted; address?: string; arms?: Counted["arms"]; undo?: { by: string; entrypoint: string; method: string; args: unknown; who: Who }[]; ahead?: Ahead }>();
+ *  otherwise. `line`: it was connected to a system of which appd cannot say that anything is done there once (ADR 115).
+ *  `through`: the node that its request came by, `asked`: the machine that asked a system outside for it. `used`: which of what was asked where it ran before it was
+ *  told. `twice`: what may have been done by one machine and was done by another. `otherwise`: it asked for something else than was asked there, so it is a claim, for this reason. */
+export const running = new Map<string, { handing: Handing; through?: string; asked?: string; used?: number[]; twice?: AskedOutside[]; otherwise?: string; heard?: number; within?: number; moved?: true; varies?: true; line?: true; counts: Map<string, number>; again?: number; said?: { name: string; amount: number; counted: Counted }[]; events?: Event[]; served?: Counted; address?: string; arms?: Counted["arms"]; undo?: { by: string; entrypoint: string; method: string; args: unknown; who: Who }[]; ahead?: Ahead }>();
 
 /** What components said to whoever only looked, and what they were told before they did (remembered.ts). Each thread
  *  keeps what it heard itself. */

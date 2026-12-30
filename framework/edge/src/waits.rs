@@ -45,13 +45,20 @@ pub(crate) struct Within {
     /// there is one: it is in all the rest.)
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) connects: Option<Duration>,
+    /// A server that is told to leave lets this come to its end (`for_what_is_done`).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) stays: bool,
 }
 impl From<Duration> for Within {
     fn from(whole: Duration) -> Within {
-        Within { whole, silent: whole, since: None, theirs: None, by_itself: false, connects: None }
+        Within { whole, silent: whole, since: None, theirs: None, by_itself: false, connects: None, stays: false }
     }
 }
 impl Within {
+    /// For somebody who does something when they are asked, and nobody could say afterwards whether they did.
+    pub(crate) fn for_what_is_done(whole: Duration) -> Within {
+        Within { stays: true, ..whole.into() }
+    }
     /// For an answer that may be long, to a question of so many bytes. `anew`: whoever asks has nothing to run yet. It can do
     /// nothing else meanwhile, and an origin that needs longer for the first answer would be asked for it for ever.
     pub(crate) fn for_much(question: usize, anew: bool) -> Within {

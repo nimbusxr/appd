@@ -147,6 +147,7 @@ The image says nothing about where it runs. These settings do:
 | `WORKERD_CLUSTER_KEY` | How the servers of one place know each other: 32 random bytes or more, for a single one as well. One with another key than those that run does not start, and its log says so ([ADR 131](adrs/0131-one-with-another-key-does-not-start-beside-the-others.md)). To change it, stop all of them first |
 | `LIMIT_MB` | From which size a process is replaced by an empty one. An edge server has one thread: it is one node |
 | `APPD_OPERATOR` | The operator's key. With it, only components that the operator's teams signed run here |
+| `/outside/outside.json` | A file, and no setting: the [systems outside](#systems-outside-that-it-asks-by-itself) that it asks by itself. Left out: none |
 
 It runs as user 10001, not as root, and writes nowhere but to `/state`, which has to be that user's
 (`fsGroup: 10001` on Kubernetes). It needs no capabilities, and its own files may be read-only. [What keeps
@@ -161,7 +162,8 @@ docker compose -f compose.yaml -f compose.three.yaml up --wait    # three
 ```
 
 1. Start it. The servers of a place make one key for themselves: `GET /_mesh/default` on any of them says it.
-2. Let it in: `appd enrol <app> <name> --key <key> --scopes <scopes>`. It fetches what it may hold.
+2. Let it in: `appd enrol <app> <name> --key <key> --scopes <scopes>`. It fetches what it may hold. With `--asks printer,payments` it may ask
+   [these systems](#systems-outside-that-it-asks-by-itself) by itself.
 3. Tell each device of the place the addresses of all its servers (`first`).
 
 **From one server to three, or back,** take it for a new place: whether a store on one disk can be made one on three was not tried. Set the
@@ -170,6 +172,35 @@ new one up beside the old one, enrol it, and tell the devices its addresses. Tak
 
 Port 8787 is for the building: other nodes, sealed, and `GET /_health`. Port 7000 is for the servers
 between themselves. What looks after the node is on 8790, inside the container only.
+
+### Systems outside that it asks by itself
+
+What a component asks of a system outside goes by way of the cloud, unless this place was let ask it. That takes two things:
+
+1. **It is enrolled for it**, by the name the composition has for the system: `appd enrol <app> <name> --key <key> --scopes <scopes> --asks printer,payments`.
+   Enrolling it again replaces that, and without `--asks` takes it away. `appd embeds <app> enrolled` says who asks what.
+2. **It has the address, and the key if there is one**, in a file on each server of the place:
+
+```json
+{
+  "printer": { "url": "http://10.0.0.7:9100" },
+  "payments": { "url": "https://api.payments.example", "key": "sk_…", "auth": "bearer" }
+}
+```
+
+A system has a `url`, and may have a `key`, `auth` (`bearer`, or the name of the header that the key goes in), `headers` and `encoding` (`form` or `json`), as in a
+composition. With a key the address has to be https, unless it is on the same machine or its name ends in `.internal`. The cloud sends no key here, and is sent none.
+
+The file is `/outside/outside.json` in the container. Compose takes it from the folder `outside` beside `compose.yaml`, or from the one that `OUTSIDE` names. On Kubernetes
+mount a Secret there, with `defaultMode: 0440` and the pod's `fsGroup: 10001`.
+
+- **Only appd may read it.** Give it to the user it runs as: `chown 10001 outside.json && chmod 600 outside.json`. With a file that everybody on the machine may read, or one that is not
+  in order, no server starts, and its log says why. It is a file and no variable because `docker inspect` shows variables.
+- **It is the same on all servers of a place.** They are one node, which is in one of them at a time. One with another file than those that run does not start, as with another
+  `WORKERD_CLUSTER_KEY`. The bucket has a fingerprint for that, made with that key.
+- **To change it,** stop all of them, put the new file on each, and start them.
+
+On a machine for development it is `node framework/cli/edge.mjs serve --origin <url> --app <app> --outside <file>`.
 
 ### Starting the only server of a place again
 

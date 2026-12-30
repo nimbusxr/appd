@@ -35,6 +35,7 @@ sdk/conformance/*/build/
 # What agents keep here for themselves: settings, skills (`axx skills install` writes some), working copies.
 .agents/
 .claude/
-# Private keys made by `appd keygen`.
+# Private keys made by `appd keygen`, and those of a building's servers.
 .keys/
+framework/server/edge/outside/outside.json
 __pycache__/

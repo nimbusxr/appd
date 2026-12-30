@@ -1,0 +1,14 @@
+{
+  "method": "POST",
+  "path": "/calls-dies/main/ask",
+  "headers": {
+    "idempotency-key": "calls-dies-1"
+  },
+  "body": {
+    "system": "printer",
+    "path": "/slow/slips",
+    "body": {
+      "text": "Emma, printed slowly"
+    }
+  }
+}

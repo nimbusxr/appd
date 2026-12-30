@@ -49,7 +49,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 19 | [Place is part of what a request is, not of what is installed](0019-place-is-part-of-the-request.md) | accepted |
 | 20 | [The edge has a host of its own, in Rust, and it is one host for a store and a phone](0020-a-second-host-for-the-edge-in-rust.md) | accepted; its interpreter superseded by 55, and a browser is a device too since 83 |
 | 21 | [Where a component runs besides the origin needs both its team and the operator to say so](0021-placement-needs-the-team-and-the-operator.md) | superseded by 74 |
-| 22 | [A secret is named in configuration and resolved only at the origin](0022-secrets-are-named-and-stay-at-the-origin.md) | accepted |
+| 22 | [A secret is named in configuration and resolved only at the origin](0022-secrets-are-named-and-stay-at-the-origin.md) | accepted; a server with a key of its own: 157 |
 | 23 | [A node never activates anything: it is sent the published composition and runs it](0023-a-node-never-activates.md) | accepted |
 | 24 | [What a node sends back is the requests people made, not state and not capability calls](0024-the-unit-of-sync-is-the-request.md) | accepted; in which order: 51 |
 | 25 | [A node holds a copy of what its own reads touch, where the data's team allows](0025-a-node-copies-what-its-reads-touch.md) | accepted; what is asked for each time: 52; conditions on `copy`: 75; what a change wrote: 155 |
@@ -80,7 +80,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 50 | [A store waits four seconds for the origin, and goes on deciding until the origin knows everything it did](0050-a-store-waits-four-seconds-and-a-change-is-made-by-one-at-a-time.md) | accepted; whether the origin can be told is another question since 151 |
 | 51 | [What waited at a node is sent side by side, each after what it has to do with](0051-what-waited-is-sent-side-by-side.md) | accepted; several in one request since 151 |
 | 52 | [A store's machine asks for copies of what may have changed, not of all it holds](0052-a-store-asks-for-what-may-have-changed.md) | accepted |
-| 53 | [What is done outside is asked under a name that follows from the request, and each component says how to undo what it did](0053-what-is-done-outside-has-a-name-and-an-undoing.md) | accepted |
+| 53 | [What is done outside is asked under a name that follows from the request, and each component says how to undo what it did](0053-what-is-done-outside-has-a-name-and-an-undoing.md) | accepted; who asks: 157 |
 | 54 | [A component may be written in any language: what its libraries expect of a system is joined to it](0054-a-component-in-any-language-finds-a-system-that-is-ours.md) | accepted |
 | 55 | [The edge host runs components on wasmtime, compiled where it may, interpreted where it must](0055-the-edge-runs-components-on-wasmtime.md) | accepted |
 | 56 | [What an object writes goes to S3, and to followers first when S3 is too slow to wait for](0056-durable-objects-on-s3-with-followers.md) | accepted; threads: 100; an object that wakes: 110 |
@@ -183,4 +183,5 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 153 | [Whoever signs in has their screen with the answer that lets them in](0153-whoever-signs-in-has-their-screen-with-the-answer.md) | accepted, adds to 117 |
 | 154 | [Hartwell's customers sign in at a provider outside, and the shop has no password of theirs](0154-hartwells-customers-sign-in-at-a-provider-outside.md) | accepted, replaces part of 89 |
 | 155 | [A device has what a change wrote with the answer](0155-a-device-has-what-a-change-wrote-with-the-answer.md) | accepted, adds to 25 and 141 |
-| 156 | [No key is in a composition, and none reaches a device](0156-no-key-is-in-a-composition-and-none-reaches-a-device.md) | accepted, adds to 22 and 53, changes 121 |
+| 156 | [No key is in a composition, and none reaches a device](0156-no-key-is-in-a-composition-and-none-reaches-a-device.md) | accepted, adds to 22 and 53, changes 121; what a node is told besides the names: 157 |
+| 157 | [A server in a building asks with a key of its own, a device asks what needs none, and the origin's keys stay there](0157-whoever-has-the-address-and-the-key-asks.md) | accepted, adds to 22 and 53, changes 156 |

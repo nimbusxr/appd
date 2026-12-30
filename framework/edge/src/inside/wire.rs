@@ -22,7 +22,7 @@ impl Wire {
 
     /// One request, and all of its answer. `Err` where there is none, and whether it may have been heard.
     pub(crate) fn request(&self, method: &str, url: &str, headers: &[(String, String)], body: &[u8], within: Within) -> Result<Answered, Lost> {
-        let request = parcel(&json!({ "method": method, "url": url, "headers": headers }), body);
+        let request = parcel(&json!({ "method": method, "url": url, "headers": headers, "stays": within.stays }), body);
         let (said, body) = opened(taken(paused(|| unsafe { fetch(request.as_ptr(), request.len(), within.whole.as_millis() as u32, within.silent.as_millis() as u32) })));
         match said["lost"].as_str() {
             Some(why) => Err(Lost::new(why, said["sent"] == json!(true))),

@@ -24,9 +24,13 @@ usage: appd <command>
                                                   a token for what cannot sign, good for a quarter of an hour, or as long as given and an hour at
                                                   most; --look-only: it changes nothing; --app: only for this application
   asked [<app>]                                   what was asked of the management API: of an application, or of the host
-  enrol <app> <node> (--key <public key> | --node <edge host url>) --scopes <a,b> [--offline-for <8s|30m|12h|7d>]
+  enrol <app> <node> (--key <public key> | --node <edge host url>) --scopes <a,b> [--asks <a,b>] [--offline-for <8s|30m|12h|7d>]
                                                   register a device: let it hold those scopes' components and data. It goes on by itself for
-                                                  seven days, or as long as given, after it last reached the origin; then it locks until it has
+                                                  seven days, or as long as given, after it last reached the origin; then it locks until it
+                                                  reaches it again. Enrolling it again replaces all that was said before.
+                                                  --asks: the systems outside that it asks by itself, by the names they have in the composition:
+                                                  while it is cut off, and for everybody where the origin has no address for one. A server of
+                                                  yours has their addresses and keys in a file of its own. Left out: none
   unenrol <app> <node> [--by <who>]               remove a device (lost, or sold): it is given nothing any more, and when it next connects it
                                                   deletes what it had. What was done on it and not sent yet is kept for a person to look at
   secret (<name> <value> | --from <file>)         keep a secret at the origin, for configurations that name it; --from: each in a

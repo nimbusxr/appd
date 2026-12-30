@@ -10,6 +10,8 @@ or a request as its body, where it is more than fits on a step's line.
   order number (777) the origin never gave any node.
 - `forged-stock.json`: a copy of a stock record that says a thousand mugs were received,
   as a node nobody enrolled might offer it.
+- `slip.json`, `slip-heard.json`: a slip that somebody wants printed, and what a machine that was not enrolled to ask the
+  printer says it was told there.
 - `borrower-handed.json`: the test component `borrower`, installed with the shop's tools handed
   to it (`tools: [shop.ui]`), as a request to the management API takes it.
 - `deployment.json`, `service.json`: three pods called `hello`, and the address in front of them, as `kubectl apply`

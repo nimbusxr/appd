@@ -15,7 +15,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { words } from "./again.ts";
 import { ask } from "./core.ts";
-import type { Counted, End, Event, Promised, Recalled, Standing } from "./core.gen.ts";
+import type { AskedOutside, Counted, End, Event, Promised, Recalled, Standing } from "./core.gen.ts";
 import { clockOf, ledgerOf, nth, published, SILENT_MS } from "./runtime.ts";
 import type { Env, Handing } from "./runtime.ts";
 import type { Undo } from "./outside.ts";
@@ -46,7 +46,7 @@ export interface Replayed {
 
 /** What is known of one for whoever sends it again: when it was `receivedAt`, for a day. `running`: it is a claim, and is being
  *  carried out again right now. */
-type Seen = Pick<Replayed, "state" | "status" | "answer" | "counted" | "settledAt"> & { receivedAt?: number; running: boolean };
+type Seen = Pick<Replayed, "state" | "status" | "answer" | "counted" | "settledAt"> & Partial<Pick<Replayed, "node">> & { receivedAt?: number; running: boolean };
 /** What a claim came with from its node, and who this host was told was asking then: with that it can be carried out again. Nobody
  *  is shown it. */
 export interface Brought { url: string; headers: [string, string][]; as: string | null }
@@ -89,6 +89,16 @@ interface Kept {
   owed?: string[];
   /** Some of that could not be undone, and is a person's: so is what becomes of the change. */
   stuck?: true;
+  /** What it was told of systems outside where it ran before, `from` which machine that is, and which of it was undone here with an attempt that came to
+   *  nothing: that is asked anew. (The first that brings it is the one. What another was told is seen to in index.ts.) `over`: as in `Tally`. */
+  outside?: AskedOutside[]; from?: string | null; undid?: number[]; over?: string | null;
+  /** A run of its attempt had begun before that was brought, and had had these questions asked by these machines. */
+  unheard?: Record<string, string[]>;
+  /** The questions of its attempt that went to enrolled machines, by their names: which of these may have been asked, the last one at the end, and which runs
+   *  had it asked. */
+  gaveTo?: Record<string, { to: string[]; runs: string[] }>;
+  /** Those of which a run was told that nobody is there to ask them, why, and which runs those are. */
+  nobody?: Record<string, { why: string; runs: string[] }>;
 }
 /** What is to be done about a change that is to happen once. `run`: run it, under that name.
  *  `first`: when it was first begun, if it was before and is still not answered. `failed`: as in `Kept`. */
@@ -103,6 +113,10 @@ export const halfKnown = (why: string | null) => `${why ?? "it came to nothing"}
 export const stays = (why: string | null) => `${why ?? "it came to nothing"}. The application had been changed, and an earlier run of it did not get to its end: that one may have done all of it, or a part. So nothing is undone before somebody has looked, and says "stands" or "undo" when they settle it. Where it is carried out again, it is undone first`;
 /** What whoever sent that hears. */
 const UNSURE: Said = { status: 409, answer: JSON.stringify({ error: { code: "HALF_DONE", message: "this was begun, and how far it got is not known: a person has to look" } }) + "\n", headers: { "content-type": "application/json" } };
+/** What of that is undone with these. */
+const undid = (kept: Kept | undefined, undo: Undo[]): Pick<Kept, "undid"> => { const all = undo.flatMap(({ brought }) => brought ?? []); return all.length ? { undid: [...new Set([...kept?.undid ?? [], ...all])] } : {}; };
+/** Which machines may have done each question of its attempt. */
+const passed = ({ gaveTo = {} }: Partial<Kept>): Record<string, string[]> => Object.fromEntries(Object.entries(gaveTo).map(([name, { to }]) => [name, to]));
 const nothing = (): Kept => ({ base: { at: Date.now(), seed: crypto.randomUUID() }, given: { now: {}, uuid: {}, merged: {} }, at: {} });
 /** A request as it came, kept until it is answered: should whatever runs it die, and whoever
  *  sent it not ask again, it is finished from here. */
@@ -119,14 +133,16 @@ const LATELY_MS = 30 * 60_000;
 /** How much is kept of one: workerd's store takes 8 MB in one row. JSON always fits (framework/core/src/carries.rs). */
 const KEPT_BYTES = (8 << 20) - 1024;
 /** What stands once a run is over: what it said, or another before it; "next": nothing yet, and another run goes on. `took`: which of the
- *  numbers it was promised were used. `half`: an earlier run may have done what nobody knows of; "stays": and nothing is undone. */
-interface Stands { stands: "this" | "next" | Said | null; took: string | null; half?: boolean | "stays" }
+ *  numbers it was promised were used. `half`: an earlier run may have done what nobody knows of; "stays": and nothing is undone. `left`: what was left over (`Tally`)
+ *  is written down. */
+interface Stands { stands: "this" | "next" | Said | null; took: string | null; half?: boolean | "stays"; left?: true }
 /** How a request was answered. */
 export interface Said { status: number; answer: string; headers: Record<string, string> }
 /** What is counted of a request that is over: when it was made, which component served it, and what its
  *  components counted. And the `events`: what they said happened, for others to hear of. `within`: the composition it ran in, unless
- *  it was told something that another run may be told otherwise. `moved`: that is another than its attempt began in, or was for a part of it. `line`: it was connected to a system where nothing is known to be done once. */
-export interface Tally { at: number; within?: number; moved?: true; line?: true; served?: Counted; said?: { name: string; amount: number; counted: Counted }[]; events?: Happened }
+ *  it was told something that another run may be told otherwise. `moved`: that is another than its attempt began in, or was for a part of it. `line`: it was connected to a system where nothing is known to be done once.
+ *  `left`: a claim, for what was done outside where it ran before and comes to nothing here. `over`: the same of a change that was refused, in words, or that there is none. */
+export interface Tally { left?: Replayed; over?: string | null; at: number; within?: number; moved?: true; line?: true; served?: Counted; said?: { name: string; amount: number; counted: Counted }[]; events?: Happened }
 /** What happened in an application. */
 export interface Happened { app: string; all: Event[] }
 /** How the host's own counts are named: a request that came to something, one that was refused
@@ -204,8 +220,10 @@ export class Changes extends DurableObject<Env> {
    *  been begun here, it goes on as it began here. `carried`: the scopes that node is enrolled for, where this host may have to
    *  finish it without that node. `promised`: what that node would be given if
    *  it had to run it after all, so that it is the same here. `again`: it is a claim, and somebody who looks after the
-   *  application says that it is to be done after all. */
-  begin(id: string, print: string, sent?: Sent | null, ran?: (Partial<Record<Input, Record<string, unknown[]>>> & Pick<Kept, "carried"> & { generation: number }) | null, promised?: (Promised & { app: string }) | null, again = false): Begin {
+   *  application says that it is to be done after all. `tells`: whoever begins it tells it again what it was told outside (`beginTold`). */
+  begin(id: string, print: string, sent?: Sent | null, ran?: (Partial<Record<Input, Record<string, unknown[]>>> & Pick<Kept, "carried" | "outside" | "from"> & { generation: number }) | null, promised?: (Promised & { app: string }) | null, again = false, tells = false): Begin {
+    // An older appd, while servers are given a new one, would ask all of it once more. The node sends it again.
+    if (ran?.outside?.length && !tells) return { state: "running" };
     const sql = this.ctx.storage.sql, kv = (this.ctx.storage as any).kv, now = Date.now();
     // What it came to stands no longer: it goes from the start, as one that came to nothing. (One that was done stays done:
     // a node may have passed it on, not heard so, and sent it once more when nobody was signed in.)
@@ -240,16 +258,21 @@ export class Changes extends DurableObject<Env> {
         const had = (kept.given[kind][by] ??= []);
         had.push(...values.slice(had.length));
       }
+      if (ran.outside?.length && !kept.outside) Object.assign(kept, { outside: ran.outside, from: ran.from ?? null, ...(row && !next && { unheard: passed(kept) }) });
     }
     Object.assign(kept, { runs: (next ? 0 : kept.runs ?? 0) + 1, begun: now });
-    if (next) for (const was of ["left", "stuck", "half", "within", "whole"] as const) delete kept[was];
+    if (next) for (const was of ["left", "stuck", "half", "within", "whole", "gaveTo", "nobody", "unheard", "over"] as const) delete kept[was];
     if (kept.within === undefined) kept.within = sent?.generation ?? ran?.generation ?? null;
     kv.put(`inputs:${id}`, kept);
     const run = `${id}#${attempt}.${crypto.randomUUID().slice(0, 8)}`;
     this.newest.set(id, run);
     this.asking.delete(id);
-    return { state: "run", run, first: row?.first ?? null, failed: kept.failed ?? 0, base: kept.base, given: { now: kept.given.now, uuid: kept.given.uuid }, carried: kept.carried, within: kept.within };
+    return { state: "run", run, first: row?.first ?? null, failed: kept.failed ?? 0, base: kept.base, given: { now: kept.given.now, uuid: kept.given.uuid }, carried: kept.carried, within: kept.within,
+      ...(kept.outside && { outside: kept.outside, from: kept.from, undid: kept.undid, unheard: kept.unheard }), ...(kept.gaveTo && { passed: Object.fromEntries(Object.entries(passed(kept)).map(([name, to]) => [name, to.at(-1)!])) }) };
   }
+  /** The same, of a change that a system outside was asked something for where it ran before. (It has a name of its own: one that runs in an older appd does not know
+   *  it, and would keep nothing of that.) */
+  beginTold(id: string, print: string, sent: Sent | null, ran: Parameters<Changes["begin"]>[3], again = false): Begin { return this.begin(id, print, sent, ran, null, again, true); }
   private stands(id: string, row: any, print: string): Standing {
     const now = Date.now();
     return ask({ op: "onceStanding", known: { print: row.print, first: row.first ?? now, began: row.began, asked: this.asking.get(id) ?? 0, ended: row.ended !== null }, print, now });
@@ -295,7 +318,7 @@ export class Changes extends DurableObject<Env> {
     const left = kept?.left ?? [];
     this.newest.delete(id); this.asking.delete(id);
     this.owe(undo); this.owe(left, true);
-    if (kept) (this.ctx.storage as any).kv.put(`inputs:${id}`, { ...kept, owed: [...new Set([...kept.owed ?? [], ...[...undo, ...left].map((u) => u.id)])] });
+    if (kept) (this.ctx.storage as any).kv.put(`inputs:${id}`, { ...kept, ...undid(kept, [...undo, ...left]), owed: [...new Set([...kept.owed ?? [], ...[...undo, ...left].map((u) => u.id)])] });
     this.ctx.storage.sql.exec("UPDATE changes SET attempt = attempt + 1, first = NULL, began = 0, sent = NULL WHERE id = ?", id);
   }
   /** Was there a run in this attempt before this one that did something, and never got to its end? */
@@ -351,8 +374,10 @@ export class Changes extends DurableObject<Env> {
     if (nothing && kept?.settles) kept.settles = [...kept.settles, ...mine.filter((u) => !kept.settles!.some((had) => had.id === u.id))];
     else if (nothing && !kept?.whole) this.owe(mine, true);
     if (!kept) return;
-    if (nothing) kept.owed = [...kept.owed ?? [], ...mine.map((u) => u.id)];
+    if (nothing) Object.assign(kept, !kept.settles && !kept.whole && undid(kept, mine), { owed: [...kept.owed ?? [], ...mine.map((u) => u.id)] });
     else if (row!.ended === null) kept.left = [...kept.left ?? [], ...undo.filter((u) => !kept.left?.some((had) => had.id === u.id))];
+    // (Whoever runs it next looks for a machine again.)
+    if (kept.nobody) kept.nobody = Object.fromEntries(Object.entries(kept.nobody).map(([name, { why, runs }]) => [name, { why, runs: runs.filter((one) => one !== run) }] as const).filter(([, { runs }]) => runs.length));
     kv.put(`inputs:${id}`, { ...kept, runs: Math.max(0, (kept.runs ?? 1) - 1), ...(half && { half }) });
   }
   /** Something could not be undone, or may not be by itself: it is a claim, for a person. */
@@ -371,7 +396,7 @@ export class Changes extends DurableObject<Env> {
     const kv = (this.ctx.storage as any).kv, { settles, ...kept } = (kv.get(`inputs:${id}`) as Kept | undefined) ?? nothing();
     if (!settles) return;
     if (!whole) this.owe(settles, true);
-    kv.put(`inputs:${id}`, { ...kept, ...(whole && { whole }) });
+    kv.put(`inputs:${id}`, { ...kept, ...(whole ? { whole } : undid(kept, settles)) });
   }
   undone(id: string): void { this.ctx.storage.sql.exec("DELETE FROM undos WHERE id = ?", id); (this.ctx.storage as any).kv.delete(`inputs:${id}`); }
   /** Until when the clock goes round, as far as this has heard. */
@@ -425,7 +450,10 @@ export class Changes extends DurableObject<Env> {
       kv.put(`inputs:${id}`, kept = { ...kept!, settles });
       this.unknown(id, said.status, said.answer, stays(`it was answered with ${said.status}`));
     } else if (answer.status >= 400) {
+      const all = [...undo, ...kept?.left ?? []];
       this.owe(undo); this.owe(kept?.left ?? [], true);
+      // (A run that is heard of later promised the same. A machine is not to do that once more, after another one did.)
+      if (kept?.outside || kept?.gaveTo) kv.put(`inputs:${id}`, kept = { ...kept, ...undid(kept, all), over: tally?.over, owed: [...new Set([...kept.owed ?? [], ...all.map((u) => u.id)])] });
       if (half) this.unknown(id, answer.status, answer.answer, halfKnown(`it was answered with ${answer.status}`));
     }
     if (!answer) {
@@ -442,6 +470,8 @@ export class Changes extends DurableObject<Env> {
     this.newest.delete(id); this.asking.delete(id); this.heard.delete(id);
     if (tally) this.tally(answer.status, tally);
     if (tally?.events && answer.status < 400) this.happened(tally.at, tally.events);
+    const left = tally?.left && !unsure && { left: true as const };
+    if (left) this.record(tally!.left!);
     // Nobody can ask for it again by a name that only this host knows: all that is kept is that
     // it is over, for a run that has not heard so.
     const stands = unsure ? answer : "this", as = unsure ? "stays" : half;
@@ -453,7 +483,51 @@ export class Changes extends DurableObject<Env> {
     }
     const headers = { ...answer.headers, ...(took ? { "x-appd-took": took } : {}) };
     sql.exec("UPDATE changes SET ended = ?, status = ?, answer = ?, headers = ?, sent = NULL WHERE id = ?", Date.now(), answer.status, answer.answer, JSON.stringify(headers), id);
-    return { stands: unsure ? { ...answer, headers } : "this", took, half: as };
+    return { stands: unsure ? { ...answer, headers } : "this", took, half: as, ...left };
+  }
+
+  // What this host has an enrolled machine ask, as it has no address for it itself (outside.ts). Such a machine does a question once, however often it is given it.
+  // So which one it was is written down before it is given one: nobody else is asked the same, as long as that one may have done it.
+
+  /** This run is about to have a question asked by the machine `to`. Which one is to be asked: that, or the one that may have done it already. `any`: it does no harm if
+   *  several are asked. `why`: another run went on without it, for that reason, and so does this one. Null: this run was given up, and does nothing more. */
+  passes(run: string, name: string, to: string, any: boolean): string | { why: string } | null {
+    const { id, row, holds } = this.holds(run), kv = (this.ctx.storage as any).kv;
+    // (What is to be undone is in a list of its own, until it was. Two may be about to do that.)
+    if (row ? !holds : !this.ctx.storage.sql.exec("SELECT 1 FROM undos WHERE id = ?", id).toArray().length) return null;
+    const kept = (kv.get(`inputs:${id}`) as Kept | undefined) ?? nothing(), there = kept.outside?.find((asked) => asked.name === name)?.heard;
+    // (What was asked by that name at the node that brought the change here is that node's, whatever this run has heard of it.)
+    const { to: had = there ? [kept.from!] : [], runs = [] } = kept.gaveTo?.[name] ?? {}, nobody = kept.nobody?.[name];
+    if (nobody) { this.without(run, name, nobody.why); return { why: nobody.why }; }
+    if (there?.is === "refusal" && !runs.length) return { why: there.message };
+    if (had.length && !had.includes(to) && !any) return had.at(-1)!;
+    kv.put(`inputs:${id}`, { ...kept, gaveTo: { ...kept.gaveTo, [name]: { to: [...had.filter((one) => one !== to), to], runs: [...new Set([...runs, run])] } } });
+    this.asks(run);
+    return to;
+  }
+  /** That machine was certainly not asked: it says so itself (`sure`), or it never took the question, as far as this run knows. (Of what another run
+   *  heard this one knows nothing.) Is there now none that may have done it? */
+  frees(run: string, name: string, of: string, sure: boolean): boolean {
+    const id = requestOf(run), kv = (this.ctx.storage as any).kv, kept = kv.get(`inputs:${id}`) as Kept | undefined, had = kept?.gaveTo?.[name];
+    if (!had) return true;
+    const to = sure || had.runs.every((one) => one === run) ? had.to.filter((one) => one !== of) : had.to, { [name]: _, ...others } = kept!.gaveTo!;
+    if (to.length < had.to.length) kv.put(`inputs:${id}`, { ...kept!, gaveTo: to.length ? { ...others, [name]: { ...had, to } } : others });
+    return !to.length;
+  }
+  /** This run is about to go on without it, as nobody is there to ask it. From then on no other run of its attempt has it asked, while this one may still be the one that
+   *  counts. False: a machine may have done it, and it does not go on. */
+  without(run: string, name: string, why: string): boolean {
+    const { id, row, holds } = this.holds(run), kv = (this.ctx.storage as any).kv, kept = kv.get(`inputs:${id}`) as Kept | undefined;
+    if (kept?.gaveTo?.[name]) return false;
+    // (What is to be undone is tried until somebody is there.)
+    if (row && holds) kv.put(`inputs:${id}`, { ...kept!, nobody: { ...kept!.nobody, [name]: { why, runs: [...new Set([...kept!.nobody?.[name]?.runs ?? [], run])] } } });
+    return true;
+  }
+  /** What is known of the systems outside that were asked for a change: in which attempt it is, what a node asked before it was brought here, and which
+   *  machines have asked for it since. */
+  outsideOf(id: string): { attempt: number; from: string | null; names: string[]; undid: number[]; over?: string | null; passed: Record<string, string[]> } | null {
+    const row = this.ctx.storage.sql.exec("SELECT attempt FROM changes WHERE id = ?", id).toArray()[0], kept = (this.ctx.storage as any).kv.get(`inputs:${id}`) as Kept | undefined;
+    return row ? { attempt: row.attempt as number, from: kept?.from ?? null, names: (kept?.outside ?? []).flatMap(({ name, heard }) => (heard.is === "refusal" ? [] : [name])), undid: kept?.undid ?? [], over: kept?.over, passed: passed(kept ?? {}) } : null;
   }
   // What is left of a change whose day is over (framework/core/src/once.rs).
 

@@ -1,0 +1,57 @@
+{
+  "mappings": [
+    {
+      "name": "slip",
+      "priority": 10,
+      "request": { "method": "POST", "urlPathPattern": "/printer/[a-z-]+/slips" },
+      "response": {
+        "status": 201,
+        "headers": { "content-type": "application/json" },
+        "body": "{ \"printed\": \"{{jsonPath request.body '$.text'}}\" }",
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "name": "slip-unanswered",
+      "request": { "method": "POST", "urlPath": "/printer/unanswered/slips" },
+      "response": { "fault": "EMPTY_RESPONSE" }
+    },
+    {
+      "name": "slip-slow",
+      "request": { "method": "POST", "urlPath": "/printer/slow/slips" },
+      "response": { "status": 201, "headers": { "content-type": "application/json" }, "jsonBody": { "printed": "slowly" }, "fixedDelayMilliseconds": 20000 },
+      "scenarioName": "slow",
+      "requiredScenarioState": "Started",
+      "newScenarioState": "asked"
+    },
+    {
+      "name": "slip-slow",
+      "request": { "method": "POST", "urlPath": "/printer/slow/slips" },
+      "response": { "status": 201, "headers": { "content-type": "application/json" }, "jsonBody": { "printed": "once more" } },
+      "scenarioName": "slow",
+      "requiredScenarioState": "asked",
+      "newScenarioState": "asked again"
+    },
+    {
+      "name": "slow",
+      "request": { "method": "GET", "urlPath": "/printer/slow" },
+      "response": { "status": 200, "headers": { "content-type": "application/json" }, "jsonBody": { "asked": 0 } },
+      "scenarioName": "slow",
+      "requiredScenarioState": "Started"
+    },
+    {
+      "name": "slow",
+      "request": { "method": "GET", "urlPath": "/printer/slow" },
+      "response": { "status": 200, "headers": { "content-type": "application/json" }, "jsonBody": { "asked": 1 } },
+      "scenarioName": "slow",
+      "requiredScenarioState": "asked"
+    },
+    {
+      "name": "slow",
+      "request": { "method": "GET", "urlPath": "/printer/slow" },
+      "response": { "status": 200, "headers": { "content-type": "application/json" }, "jsonBody": { "asked": 2 } },
+      "scenarioName": "slow",
+      "requiredScenarioState": "asked again"
+    }
+  ]
+}

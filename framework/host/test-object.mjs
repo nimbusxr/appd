@@ -22,7 +22,7 @@ export async function load(file, as) {
     writeFileSync(join(at, "core.wasm"), await core());
     if (files.some((one) => one.endsWith("server.ts"))) writeFileSync(join(at, "node.wasm"), await nodeInside());
     if (files.length > 1) writeFileSync(entry = join(at, "all.ts"), files.map((one) => `export * from ${JSON.stringify(one)};\n`).join(""));
-    if (as) { const text = as(readFileSync(entry, "utf8")); writeFileSync(entry = join(at, "text.mjs"), text); }
+    if (as) { const text = as(readFileSync(entry, "utf8")); writeFileSync(entry = join(at, entry.endsWith(".ts") ? "text.ts" : "text.mjs"), text); }
     const played = { name: "played", setup(build) {
       build.onResolve({ filter: /^cloudflare:workers$|\.wasm$|^\.\/limits\.js$/ }, ({ path }) => ({ path, namespace: "played" }));
       build.onLoad({ filter: /./, namespace: "played" }, ({ path }) => ({ contents: path === "./limits.js" ? "export const held = null;" : path.endsWith("component.wasm") ? "export default null;" : path.endsWith(".wasm")

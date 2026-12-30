@@ -214,7 +214,7 @@ async function done(env: Env, ctx: Later, app: string, episode: string, asked: K
       return ok(given);
     }
     case "outside":
-      return ok(await outside(env, app, step, run));
+      return ok(await outside(env, app, step, run, from?.look));
     case "connect":
       if (run) varies(run, true);
       return ok(await lines!.open(env, step));

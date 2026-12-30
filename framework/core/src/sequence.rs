@@ -37,7 +37,7 @@ pub fn sequences(p: &Published, holder: &Holder) -> BTreeMap<String, u32> {
     if holder.scopes.is_none() {
         return BTreeMap::new();
     }
-    p.snapshot.episodes.values().filter(|ep| embedded(ep, holder.scopes.as_deref(), &holder.held))
+    p.snapshot.episodes.values().filter(|ep| embedded(ep, holder))
         .flat_map(|ep| ep.sequences.iter().filter(|(_, lease)| **lease > 0).map(|(name, lease)| (appd_engine::calculus::sequence_key(&ep.scope, name), *lease)))
         .collect()
 }

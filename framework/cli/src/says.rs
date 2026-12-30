@@ -104,7 +104,8 @@ fn named(when: &Json) -> String {
     let all = when.list();
     format!("{} {}", all.iter().map(|name| format!("\"{}\"", name.said())).collect::<Vec<_>>().join(" and "), if all.len() == 1 { "holds" } else { "hold" })
 }
-fn scopes_of(it: &Json) -> String { it.at("scopes").list().iter().map(Json::said).collect::<Vec<_>>().join(", ") }
+fn listed(it: &Json) -> String { it.list().iter().map(Json::said).collect::<Vec<_>>().join(", ") }
+fn scopes_of(it: &Json) -> String { listed(it.at("scopes")) }
 
 /// What a node holds, in a few lines.
 fn holds_brief(h: &Json) -> Vec<Vec<String>> {
@@ -173,7 +174,9 @@ fn embedded(own: &Json, why: bool) -> Vec<String> {
 pub fn embeds(n: &Json, which: Option<&str>) -> Done<String> {
     let (app, generation) = (n.at("app").said(), n.at("generation"));
     let has = |it: &Json| match it { Json::Null => "has nothing yet".to_string(), it if it == generation => format!("has composition {}", it.said()), it => format!("has composition {}, behind", it.said()) };
-    let node_rows = |nodes: &[&Json]| set_in("  ", columns(&nodes.iter().map(|node| vec![node.at("name").said(), scopes_of(node), node.at("says").str().into(), ago(node.at("asked")), if node.at("asked").number() == 0.0 { String::new() } else { has(node.at("has")) }]).collect::<Vec<_>>()));
+    // (Which systems outside it asks by itself is a line of its own: few do.)
+    let asks = |node: &Json| (!node.at("asks").list().is_empty()).then(|| format!("  {} asks by itself: {}", node.at("name").said(), listed(node.at("asks"))));
+    let node_rows = |nodes: &[&Json]| { let mut all = set_in("  ", columns(&nodes.iter().map(|node| vec![node.at("name").said(), scopes_of(node), node.at("says").str().into(), ago(node.at("asked")), if node.at("asked").number() == 0.0 { String::new() } else { has(node.at("has")) }]).collect::<Vec<_>>())); all.extend(nodes.iter().filter_map(|node| asks(node))); all };
     let (own, enrolled) = (n.at("own"), n.at("enrolled"));
     let own_rows = if own.at("nodes").list().is_empty() { vec!["  none has asked".to_string()] } else {
         set_in("  ", columns(&own.at("nodes").list().iter().map(|o| {
@@ -216,4 +219,19 @@ pub fn embeds(n: &Json, which: Option<&str>) -> Done<String> {
     out.extend(set_in("    ", columns(&holds_brief(own.at("holds")))));
     out.extend([String::new(), format!("what must hold for each component, and why some are embedded nowhere: appd embeds {app} components"), format!("every component on one kind of node: appd embeds {app} enrolled | own{}", if nodes.is_empty() { "" } else { " | <node>" })]);
     Ok(out.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_node_that_asks_systems_outside_says_which() {
+        let holds = r#""parts": {}, "addresses": { "alone": 0, "kept": 0, "refused": 0 }, "without": [], "leftOut": []"#;
+        let node = |name: &str, more: &str| format!(r#"{{ "name": "{name}", "key": "k", "scopes": ["main"], "says": null, "asked": 0, "has": null{more} }}"#);
+        let it = Json::read(&format!(r#"{{ "app": "library", "generation": 3, "own": {{ "nodes": [], "holds": {{ {holds} }} }}, "enrolled": {{ "nodes": [{}, {}], "holds": [{{ {holds}, "scopes": ["main"], "nodes": ["desk", "cellar"] }}] }} }}"#, node("desk", r#", "asks": ["payments", "printer"]"#), node("cellar", ""))).unwrap();
+        let lines = |which: Option<&str>| embeds(&it, which).ok().unwrap().lines().filter(|line| line.contains("by itself: ")).map(String::from).collect::<Vec<_>>();
+        for which in [None, Some("enrolled"), Some("desk")] { assert_eq!(lines(which), ["  desk asks by itself: payments, printer"], "{which:?}"); }
+        assert_eq!(lines(Some("cellar")), Vec::<String>::new());
+    }
 }

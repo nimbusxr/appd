@@ -249,7 +249,8 @@ mod tests {
             assert!(!pulls.is_finished() && reader(book).is_null());
             // The origin does not answer, and it is done here. What it is asked for since then keeps nobody waiting.
             done(&node, "lends", loan, "{}");
-            node.unsure.lock().unwrap().insert(node.waiting()[0].id.clone());
+            let id = node.waiting()[0].id.clone();
+            node.unsure.lock().unwrap().insert(id);
             let _next = node.passes();
             drop(passes);
             pulls.join().unwrap().unwrap();
@@ -285,10 +286,10 @@ mod tests {
         (at, heard)
     }
     fn node(at: &str) -> Arc<Node> {
-        let config = Config { origin: at.into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, caches: None, remembers: false, carried: None };
+        let config = Config { origin: at.into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, caches: None, remembers: false, carried: None, outside: Default::default() };
         let node = Node::open("a", config, None).unwrap();
         let nothing = serde_json::from_value(json!({ "episodes": {}, "routes": {}, "tables": {}, "splits": {} })).unwrap();
-        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", None, Default::default(), &node.key.public(), 1, nothing, node.db.clone(), None, false).unwrap()));
+        *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Default::default(), &node.key.public(), 1, nothing, node.db.clone(), None, false, Default::default()).unwrap()));
         node
     }
     /// Done here while the origin could not be reached, by somebody whose request wrote this record.

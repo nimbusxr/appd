@@ -7,7 +7,10 @@
 # them. GET /ready on it says whether this one may be counted on.
 #
 # On a developer's machine (framework/cli/edge.mjs) it has no bucket, and keeps what it has in a folder:
-#   workerd serve --experimental framework/host/server.capnp -d do-storage=<folder>
+#   workerd serve --experimental -I framework/host/own framework/host/server.capnp -d do-storage=<folder>
+#
+# Which systems outside it asks by itself is in a file `outside.json` in one of the folders that are named with -I: the operator's, or the empty one
+# in own/.
 using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
@@ -56,6 +59,9 @@ const server :Workerd.Worker = (
     (name = "ALLOW_PLAIN_HTTP", fromEnvironment = "APPD_ALLOW_PLAIN_HTTP"),
     # The file of the authority this server was started with, if it believes no other.
     (name = "AUTHORITY", fromEnvironment = "APPD_AUTHORITY"),
+    # The addresses and keys of the systems outside that its own node asks by itself (framework/core/src/outside.rs, `own`): from a file, so that
+    # they are in nobody's environment.
+    (name = "ASKS", json = embed "/outside.json"),
     (name = "VERSION", fromEnvironment = "APPD_VERSION"),
     # The name of the machine or container this runs in.
     (name = "SERVER", fromEnvironment = "HOSTNAME"),

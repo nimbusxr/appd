@@ -662,6 +662,58 @@ fn a_component_whose_configuration_names_a_secret_stays_at_the_origin() {
 }
 
 #[test]
+fn a_component_with_keys_for_systems_outside_runs_only_where_each_of_them_is_asked_with_another_key() {
+    let u = universe();
+    let (key, plain) = (json!({ "url": "https://pay.example", "key": { "$secret": "payments/key" } }), json!({ "url": "https://books.example" }));
+    let said = |embed: Option<Json>, config: Json| {
+        let mut s = Sim::new(&u);
+        install_entry(&mut s.state, "main", "bag", held(&u, "bag@2.0.0", embed, config)).map(|_| s.settle())?;
+        let snap = snapshot_of(&s.state).unwrap();
+        Ok::<_, EngineError>(json!([embedding_of(&s, "bag"), snap.episodes.values().next().unwrap().keyed]))
+    };
+    let stays = json!([null, house(), "secret"]);
+    // No device is given it. (An appd that does not know "keyed" sees that much.) What the composition asks for outright is that too.
+    for embed in [None, Some(json!(true))] {
+        assert_eq!(said(embed, json!({ "outside": { "pay": key, "books": plain } })).unwrap(), json!([stays, { "embed": house(), "systems": ["pay"] }]));
+    }
+    assert_eq!(said(Some(json!({ "when": ["daylight"] })), json!({ "outside": { "pay": key, "print": { "headers": { "x": { "$secret": "a" } } } } })).unwrap()[1], json!({ "embed": { "when": ["main/cap:daylight", "main/cap:house-device"] }, "systems": ["pay", "print"] }));
+    // The composition holds it back, only the origin can connect to one of them, or it names another secret.
+    for (embed, config) in [(Some(json!(false)), json!({ "outside": { "pay": key } })), (None, json!({ "outside": { "pay": key, "log": { "tcp": "log:1", "password": { "$secret": "log" } } } })), (None, json!({ "outside": { "pay": key }, "of": { "$secret": "a" } }))] {
+        assert_eq!(said(embed, config.clone()).unwrap(), json!([stays, null]), "{config}");
+    }
+    assert_eq!(said(Some(json!(true)), json!({ "outside": { "pay": key }, "of": { "$secret": "a" } })).unwrap_err().code, "SECRET_OFF_ORIGIN");
+}
+
+#[test]
+fn a_system_is_asked_by_devices_where_its_composition_says_so_and_never_with_a_key() {
+    let u = universe();
+    let at = |to: Json| {
+        let mut s = Sim::new(&u);
+        install_entry(&mut s.state, "main", "bag", held(&u, "bag@1.0.0", None, json!({ "outside": { "books": to } }))).unwrap();
+        s.settle();
+        json!(snapshot_of(&s.state).unwrap().episodes.values().next().unwrap().outside)["books"].clone()
+    };
+    let url = "https://books.example";
+    assert_eq!(at(json!({ "url": url, "embed": true })), json!(true));
+    assert_eq!(at(json!({ "url": url, "embed": { "when": ["house-device"] }, "publicKey": "pk_1" })), house());
+    assert_eq!(at(json!({ "embed": { "url": "http://books.local", "when": ["house-device"] } })), house());
+    assert_eq!(at(json!({ "url": url, "embed": { "url": "http://books.local" } })), json!(true));
+    for no in [json!({ "url": url }), json!({ "url": url, "embed": false })] {
+        assert_eq!((off_origin(&no), at(no)), (Ok(None), Json::Null));
+    }
+    // Refused when it is applied, and where it was not, no device is told of it.
+    let secret = json!({ "$secret": "books/key" });
+    for no in [
+        json!({ "url": url, "embed": true, "key": secret }), json!({ "url": url, "embed": true, "key": "made-up" }), json!({ "url": url, "embed": true, "password": "p" }), json!({ "url": url, "embed": true, "headers": { "x-of": secret } }),
+        json!({ "url": url, "embed": true, "headers": { "x-token": "made-up-made-up-made-up" } }), json!({ "url": url, "embed": true, "publicKey": format!("sk_{}_made_up_1", "live") }), json!({ "tcp": "log:1", "embed": true }),
+        json!({ "url": url, "embed": true, "auth": "signed" }), json!({ "embed": true }), json!({ "url": url, "embed": "any" }), json!({ "url": url, "embed": { "url": url, "whn": ["a"] } }), json!({ "url": url, "embed": { "when": [] } }),
+    ] {
+        assert!(off_origin(&no).is_err(), "{no}");
+        assert_eq!(at(no.clone()), Json::Null, "{no}");
+    }
+}
+
+#[test]
 fn a_component_whose_configuration_has_a_key_written_out_is_on_no_device() {
     let u = universe();
     let said = |config: Json| {

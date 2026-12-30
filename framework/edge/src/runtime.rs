@@ -14,12 +14,13 @@
 //! on this node is simply not here: a call to it fails with "offline", and its caller decides
 //! what that means (a shell leaves the panel out).
 use crate::machine;
+use crate::outside::Asks;
 use crate::os::{self, Mutex};
 use crate::remembered::{self, Ran, Remembered, Text};
 use crate::sign;
-use crate::store::{Counts, Shared};
+use crate::store::{Counts, Queued, Shared};
 use appd_core::after;
-use appd_core::conditions::{self, Ask, Held};
+use appd_core::conditions::{self, Ask};
 use appd_core::browsers;
 use appd_core::circles::ROUND;
 use appd_core::context::{self, text, Step};
@@ -27,6 +28,7 @@ use appd_core::counts::Arms;
 use appd_core::data::{self, Answer, Asked, Asking, Published, Routed};
 use appd_core::nodes::Holder;
 use appd_core::once::{promised_id, Promised};
+use appd_core::outside::{self, AskedBefore, AskedOutside, Promise, Way};
 pub use appd_core::data::Who;
 use appd_core::present::{Presenter, Shown};
 use appd_core::refusals;
@@ -42,6 +44,10 @@ use std::sync::{Arc, OnceLock};
 
 /// How deep components may call each other.
 const DEPTH: u32 = 24;
+/// How many things systems outside are asked from here for one request.
+const QUESTIONS: usize = 50;
+/// How long an answer may be that is handed on with the request though it only told something.
+const LOOKED: usize = 4 * 1024;
 
 pub use crate::os::now_ms;
 
@@ -54,8 +60,9 @@ struct Frame {
     entity: Option<String>,
     /// Somebody only looks: what is said may be said again. Since when they do (remembered.rs).
     looks: Option<u64>,
-    /// What it asks that is not ready to run is noted here, and not waited for: whoever has it run has the database (`Exec::serve`).
-    needs: Option<Arc<Mutex<BTreeSet<Code>>>>,
+    /// What it asks that is not ready to run is noted here, and not waited for: whoever has it run has the database (`Exec::serve`). The same
+    /// for what it asks a system outside.
+    needs: Option<Arc<Mutex<Lacks>>>,
     depth: u32,
 }
 
@@ -134,23 +141,44 @@ impl Call {
             Ok(Told::Value(value)) => format!("{{\"ok\":{value}}}"),
             Ok(Told::Text(text)) => format!("{{\"ok\":{text}}}"),
             Err(message) => refusals::told(&message).to_string(),
-        }, never || self.frame.needs.as_ref().is_some_and(|needs| !needs.lock().unwrap().is_empty()))
+        }, never || self.frame.needs.as_ref().is_some_and(|needs| !needs.lock().unwrap().nothing()))
     }
 }
 
 /// The code of a component, by its digest, and what it may take.
 type Code = (String, Share);
-/// What a request needs and is not ready to run yet. On a slow device that takes seconds: whoever has the database gives it back first,
-/// and begins anew once this is ready.
+/// What was found lacking while a request ran.
+#[derive(Default)]
+struct Lacks {
+    code: BTreeSet<Code>,
+    /// What a system outside is to be asked first. (One at a time: what a component asks next may depend on what it was told.)
+    asks: Option<Asks>,
+}
+impl Lacks {
+    fn nothing(&self) -> bool {
+        self.code.is_empty() && self.asks.is_none()
+    }
+}
+/// What a request needs and is not ready to run yet, or what it asks a system outside. On a slow device the first takes seconds, and the second does
+/// anywhere: whoever has the database gives it back first, and begins anew once this is there (`Node::gets`).
 pub struct Needs {
     exec: Arc<Exec>,
     code: BTreeSet<Code>,
+    asks: Option<Asks>,
+    /// The request, if it changes something and is kept here.
+    pub(crate) of: Option<Box<Queued>>,
 }
 impl Needs {
-    pub fn made_ready(self) {
+    /// Somebody else has to say something first.
+    pub(crate) fn asks(&self) -> bool {
+        self.asks.is_some()
+    }
+    /// The code is made ready to run, and what is still to be asked is handed out.
+    pub(crate) fn made_ready(self) -> (Option<Asks>, Option<Box<Queued>>) {
         for code in &self.code {
             self.exec.ready(code, false);
         }
+        (self.asks, self.of)
     }
 }
 
@@ -165,12 +193,10 @@ struct Part {
 /// One generation of the composition, as this node runs it.
 pub struct Exec {
     pub app: String,
-    /// The scopes this node was enrolled for. None: nobody enrolled it, and it is given every
-    /// scope's structure.
-    pub scopes: Option<Vec<String>>,
-    /// Which conditions hold for this node, of those that decide what it holds: the origin's
-    /// word, with the bundle.
-    pub held: Held,
+    /// What the origin takes this node for. The scopes it was enrolled for (none: nobody enrolled it, and it is given every
+    /// scope's structure); which conditions hold for it, of those that decide what it holds, and which systems outside it was enrolled to
+    /// ask: the origin's word, with the bundle.
+    pub holder: Holder,
     /// This node's key: who it is as a writer of records that are settled by merge.
     pub me: String,
     pub generation: u64,
@@ -210,11 +236,35 @@ pub struct Exec {
     /// is not in `given` is made of this, so that both runs make the same.
     promised: Mutex<Option<Promised>>,
     /// What the request's components said how to undo, should it come to nothing.
-    undo: Mutex<Vec<(Frame, Value)>>,
+    undo: Mutex<Vec<(Frame, Promise)>>,
+    /// The systems outside as they were set on this machine: where each is, and its key.
+    own: BTreeMap<String, Value>,
+    /// What the request under way asked outside.
+    outside: Mutex<Outside>,
     /// In how many seconds this run is to be followed by another, if it is one that follows a change and asked for that.
     again: Mutex<Option<u32>>,
     /// What its components said to whoever looks at the moment.
     pub(crate) remembered: Remembered,
+}
+
+/// What a run of a request here may ask systems outside. (None may where it was done before, or elsewhere: it comes to what it came to there.)
+#[derive(Clone, Default)]
+pub(crate) struct MayAsk {
+    /// The run, by which its questions are named (`run_of`). None of one that only looks.
+    pub(crate) run: String,
+    /// The origin runs it as well, by itself.
+    pub(crate) twice: bool,
+}
+/// Of what was asked outside for a request.
+#[derive(Default)]
+struct Outside {
+    asking: Option<MayAsk>,
+    /// Which of what is known already (`Inputs::outside`) was told again in this run.
+    told: Vec<usize>,
+    /// How many questions each component asked under a name, in each run: what undoes something is a run of its own.
+    counts: HashMap<(String, String), usize>,
+    /// Something it promised to undo could not be.
+    stays: bool,
 }
 
 /// What is known here of a request that another node did: which one that was, and the records whose copies here have it in them,
@@ -297,16 +347,44 @@ pub struct Inputs {
     /// origin runs it again after they are gone.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub arms: Arms,
+    /// What systems outside were asked, in that order, and what they said: they are not asked again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outside: Vec<AskedOutside>,
+    /// It came to nothing, and a person has to look at what it did outside (`Exec::unsettled`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsettled: Option<String>,
+}
+
+impl MayAsk {
+    /// `id`: that of a change.
+    pub(crate) fn of(id: Option<&str>, twice: bool) -> MayAsk {
+        MayAsk { run: id.map(run_of).unwrap_or_default(), twice }
+    }
 }
 
 impl Inputs {
     /// What a run that is given this has been given before it asks for anything. A record that is
     /// settled by merge carries what the request did to it already, whether this run asks it again or
     /// not: so what it answered stays with the request, also where it is kept anew (another node did
-    /// it, and handed it to this one). Without it the next run would do it a second time.
+    /// it, and handed it to this one). Without it the next run would do it a second time. The same goes for what was done outside.
     fn begun(&self, arms: Arms) -> Inputs {
-        Inputs { arms, merged: self.merged.clone(), counted: self.counted.clone(), ..Inputs::default() }
+        Inputs { arms, merged: self.merged.clone(), counted: self.counted.clone(), outside: self.outside.clone(), ..Inputs::default() }
     }
+    /// As it goes to the origin. Of what somebody only looked at there, what is long is left out: it is asked for again.
+    pub(crate) fn carried(&self) -> Inputs {
+        let long = |asked: &AskedOutside| !asked.changes && json!(asked).to_string().len() > LOOKED;
+        Inputs { outside: self.outside.iter().filter(|asked| !long(asked)).cloned().collect(), ..self.clone() }
+    }
+    /// It asked a system outside to change something, which that may have done.
+    pub(crate) fn did_outside(&self) -> bool {
+        self.outside.iter().any(|asked| asked.changes && !matches!(asked.heard, outside::Heard::Refusal { .. }))
+    }
+}
+
+/// The run of a change at a node. All of them ask under the same names, which are those of the origin's first attempt: whoever was asked by one of the
+/// two, and is asked again by the other, knows it again.
+pub(crate) fn run_of(request: &str) -> String {
+    format!("{request}#0.here")
 }
 
 /// The nth of something that one asker has been given in this run.
@@ -347,9 +425,9 @@ pub struct Chosen {
 impl Exec {
     /// Take a bundle's snapshot and the artifacts stored for it.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(app: &str, scopes: Option<Vec<String>>, held: Held, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool) -> Result<Exec, String> {
+    pub fn new(app: &str, holder: Holder, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool, own: BTreeMap<String, Value>) -> Result<Exec, String> {
         let published = Published { snapshot, generation, grace: BTreeMap::new() };
-        let mut exec = Exec { app: app.into(), scopes, held, me: me.into(), generation, published, parts: BTreeMap::new(), number: kept.as_ref().map_or(0, |kept| kept.next()), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
+        let mut exec = Exec { app: app.into(), holder, me: me.into(), generation, published, parts: BTreeMap::new(), number: kept.as_ref().map_or(0, |kept| kept.next()), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), own, outside: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
         let wanted: BTreeMap<Code, String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
         for ((digest, may), name) in wanted {
             let Some(manifest) = exec.db.lock().manifest(&digest) else { continue };
@@ -371,7 +449,7 @@ impl Exec {
             assert!(!self.db.is_owned_by_current_thread(), "{} is made ready by whoever has the database", part.name);
             let wasm = self.db.lock().artifact(&which.0);
             // (It hears of each who asks: of whoever needs what is compiled ahead just now, too.)
-            let made = wasm.ok_or_else(|| "its code is gone".to_string()).and_then(|wasm| machine::prepared(self.scopes.is_some(), &which.0, &wasm, which.1, self.kept.as_deref(), ahead));
+            let made = wasm.ok_or_else(|| "its code is gone".to_string()).and_then(|wasm| machine::prepared(self.holder.scopes.is_some(), &which.0, &wasm, which.1, self.kept.as_deref(), ahead));
             part.ready.get_or_init(|| {
                 made.inspect_err(|e| {
                     os::say(&format!("{} cannot run here: {e}", part.name));
@@ -390,7 +468,7 @@ impl Exec {
         for (which, _) in all {
             os::give_way();
             if let (Some(ready), Some(kept)) = (self.ready(which, true), &self.kept) {
-                machine::keep(self.scopes.is_some(), self.number, &which.0, ready, kept);
+                machine::keep(self.holder.scopes.is_some(), self.number, &which.0, ready, kept);
             }
         }
     }
@@ -414,11 +492,7 @@ impl Exec {
 
     /// Is this component embedded on this node?
     fn placed(&self, ep: &EpisodeView) -> bool {
-        appd_core::nodes::embedded(ep, self.scopes.as_deref(), &self.held)
-    }
-    /// What the origin takes this node for.
-    pub fn holder(&self) -> Holder {
-        Holder { scopes: self.scopes.clone(), held: self.held.clone() }
+        appd_core::nodes::embedded(ep, &self.holder)
     }
     /// Is it here: placed, its code arrived, and not known to be one that cannot run here?
     pub fn resident(&self, ep: &EpisodeView) -> bool {
@@ -427,7 +501,7 @@ impl Exec {
     /// What has yet to be made ready before this route can be run here.
     pub fn needs(self: &Arc<Self>, chosen: &Chosen) -> Option<Needs> {
         let ep = self.snapshot().episodes.get(&chosen.episode)?;
-        self.lacks(ep).map(|code| Needs { exec: self.clone(), code: [code].into() })
+        self.lacks(ep).map(|code| Needs { exec: self.clone(), code: [code].into(), asks: None, of: None })
     }
     /// It is here, and not ready to run.
     fn lacks(&self, ep: &EpisodeView) -> Option<Code> {
@@ -572,7 +646,8 @@ impl Exec {
     /// Run a route of a component embedded here, as the origin would. Returns the answer, the
     /// entities it wrote, and the clock readings and ids it was given. `has`: the records that have it in them already.
     /// Or what it needs first: then nothing of this counts. Whoever calls this has the database, and nobody else has it until this is over.
-    pub fn serve(self: &Arc<Self>, chosen: &Chosen, changes: bool, given: Option<Inputs>, promised: Option<Promised>, has: &BTreeMap<String, String>) -> Result<(Response, Vec<String>, Inputs), Needs> {
+    /// `asking`: what it may ask systems outside.
+    pub(crate) fn serve(self: &Arc<Self>, chosen: &Chosen, changes: bool, given: Option<Inputs>, promised: Option<Promised>, has: &BTreeMap<String, String>, asking: Option<MayAsk>) -> Result<(Response, Vec<String>, Inputs), Needs> {
         // (What is run again is given what it was given before, in the order in which it asks.)
         let looks = (!changes && given.is_none() && promised.is_none()).then(|| self.remembered.whose(&chosen.who.subject));
         self.wrote.lock().unwrap().clear();
@@ -584,7 +659,9 @@ impl Exec {
         *self.given.lock().unwrap() = given;
         *self.promised.lock().unwrap() = promised;
         *self.has.lock().unwrap() = Has { by: has.values().next().cloned(), records: has.keys().map(|name| (name.clone(), false)).collect() };
-        let needs = Arc::new(Mutex::new(BTreeSet::new()));
+        let run = asking.as_ref().map(|asking| asking.run.clone()).unwrap_or_default();
+        *self.outside.lock().unwrap() = Outside { asking, ..Outside::default() };
+        let needs = Arc::new(Mutex::new(Lacks::default()));
         let frame = Frame { who: chosen.who.clone(), episode: chosen.episode.clone(), entity: None, looks, needs: Some(needs.clone()), depth: 0 };
         let asked = json!({ "kind": "call", "entrypoint": chosen.entrypoint, "method": "fetch", "args": chosen.args });
         let answer = match self.snapshot().episodes.get(&chosen.episode).ok_or_else(|| format!("revoked: {} is no longer part of the composition", chosen.episode)).and_then(|ep| self.invoke(ep, asked, frame)) {
@@ -592,16 +669,27 @@ impl Exec {
             Err(message) => data::refusal(&message, &chosen.served),
         };
         let undo = std::mem::take(&mut *self.undo.lock().unwrap());
-        if answer.status >= 400 && needs.lock().unwrap().is_empty() {
-            for (frame, asked) in undo.into_iter().rev() {
+        if answer.status >= 400 {
+            let (frames, promises): (Vec<Frame>, Vec<Promise>) = undo.into_iter().unzip();
+            // (Each is a change of its own, and what it asks outside is asked under the names that it has at the origin.)
+            let names = outside::undone_as(&run, &promises);
+            for ((frame, Promise { entrypoint, method, args, .. }), name) in frames.into_iter().zip(promises).zip(names).rev() {
+                if !needs.lock().unwrap().nothing() {
+                    break;
+                }
+                if let Some(asking) = &mut self.outside.lock().unwrap().asking {
+                    asking.run = run_of(&name);
+                }
+                let asked = json!({ "kind": "call", "entrypoint": entrypoint, "method": method, "args": args });
                 if let Some(Err(message)) = self.snapshot().episodes.get(&frame.episode).map(|ep| self.invoke(ep, asked, frame.clone())) {
+                    self.outside.lock().unwrap().stays = true;
                     os::say(&format!("[{}] could not be undone here: {}", frame.episode, refusals::words(&message)));
                 }
             }
         }
-        let code = std::mem::take(&mut *needs.lock().unwrap());
-        if !code.is_empty() {
-            return Err(Needs { exec: self.clone(), code });
+        let lacks = std::mem::take(&mut *needs.lock().unwrap());
+        if !lacks.nothing() {
+            return Err(Needs { exec: self.clone(), code: lacks.code, asks: lacks.asks, of: None });
         }
         self.answered.store(true, Ordering::SeqCst);
         let (wrote, has) = (std::mem::take(&mut *self.wrote.lock().unwrap()), std::mem::take(&mut *self.has.lock().unwrap()));
@@ -613,6 +701,11 @@ impl Exec {
             made.counted = has.by.or_else(|| Some(self.me.clone()));
         }
         Ok((answer.into(), wrote, made))
+    }
+    /// Why a person has to look at what the request that was just run, and came to nothing, did outside. `all`: that. `stays`: whatever became of it.
+    pub(crate) fn unsettled(&self, all: &[AskedOutside], stays: bool) -> Option<String> {
+        let outside = self.outside.lock().unwrap();
+        outside::unsettled(all, &outside.told, stays || outside.stays)
     }
     /// In how many seconds what was just run asked to be run again.
     pub fn again(&self) -> Option<u32> {
@@ -648,7 +741,7 @@ impl Exec {
             return Err("components called each other too deeply".into());
         }
         if let Some((needs, code)) = frame.needs.as_ref().zip(self.lacks(ep)) {
-            needs.lock().unwrap().insert(code);
+            needs.lock().unwrap().code.insert(code);
             return Err(format!("[503] offline: {} is not ready to run yet", ep.entry));
         }
         let Some(module) = self.ready(&(ep.artifact.digest.clone(), ep.limits), false).filter(|_| self.placed(ep)) else {
@@ -744,8 +837,7 @@ impl Exec {
                 // A disk that is full, or broken: nothing of this can be done here.
                 return said.map(Told::Value).map_err(|e| format!("[503] offline: what this needs could not be stored or read here: {e}"));
             }
-            // What cannot be taken back is done where it can be checked.
-            "outside" | "connect" => return Err(format!("[503] offline: only the origin asks \"{}\" anything", text(&request["system"]))),
+            "connect" => return Err(format!("[503] offline: only the origin asks \"{}\" anything", text(&request["system"]))),
             "register" | "install" => return Err(format!("\"{op}\" is available only during activation, and a node activates nothing")),
             _ => {}
         }
@@ -763,7 +855,7 @@ impl Exec {
                 // Settled by merge, and this is a node that takes part (an enrolled one): what the
                 // entity answers is kept with the request, and when the request is run again
                 // that is its answer. What it did is in this node's record already.
-                let merge = merge.filter(|_| self.scopes.is_some());
+                let merge = merge.filter(|_| self.holder.scopes.is_some());
                 let on = format!("{name}#{method}");
                 if merge.is_some() {
                     if let Some(kept) = again(&mut self.given.lock().unwrap().merged, &on) {
@@ -781,7 +873,7 @@ impl Exec {
                 let held = self.db.lock().holds(&name);
                 let stored = match held {
                     Some(stored) => stored,
-                    None if appd_core::nodes::begins(declared.begin.as_ref(), &self.held, &owner.scope) => {
+                    None if appd_core::nodes::begins(declared.begin.as_ref(), &self.holder.held, &owner.scope) => {
                         self.db.lock().begin(&name);
                         None
                     }
@@ -844,11 +936,12 @@ impl Exec {
             // to the origin later, and takes it on there.
             Step::Hold { .. } | Step::Release { .. } => value(Value::Null),
             Step::Input { .. } => value(Value::Null),
-            Step::Outside { .. } | Step::Connect { .. } => Err("[503] offline: only the origin asks anything of the outside".into()),
+            Step::Outside { run, by, system, to, way, path, body, .. } => self.outside(frame, run, by, system, &to, way, path, body).map(Told::Value),
+            Step::Connect { .. } => Err("[503] offline: only the origin is connected to anything outside".into()),
             Step::Assistants { .. } => Err("[503] offline: only the origin knows which assistants somebody let in".into()),
-            Step::Undo { entrypoint, method, args, who, .. } => {
+            Step::Undo { by, entrypoint, method, args, who, .. } => {
                 let who = Who { undoes: Some(String::new()), ..who };
-                self.undo.lock().unwrap().push((next(me, who), json!({ "kind": "call", "entrypoint": entrypoint, "method": method, "args": args })));
+                self.undo.lock().unwrap().push((next(me, who), Promise { by, entrypoint, method, args: json!(args) }));
                 value(Value::Null)
             }
             // The next of the numbers the origin gave this node to hand out. Run again, the
@@ -864,6 +957,57 @@ impl Exec {
                 value(json!(number))
             }
         }
+    }
+
+    /// A component asks a system outside (framework/core/src/outside.rs). What is known of it already it is told. The rest is asked by whoever has it
+    /// run, if it may be asked from here at all, and then the request begins anew: nobody waits for a printer while they have the database.
+    #[allow(clippy::too_many_arguments)]
+    fn outside(&self, frame: &Frame, run: Option<String>, by: String, system: String, to: &Value, way: Way, path: String, body: Value) -> Result<Value, String> {
+        let offline = |why: String| Err(format!("[503] offline: {why}"));
+        let mut mine = self.outside.lock().unwrap();
+        let asking = mine.asking.clone();
+        let name = run.zip(asking.as_ref()).map(|(_, MayAsk { run, .. })| {
+            let n = mine.counts.entry((run.clone(), by.clone())).or_default();
+            *n += 1;
+            outside::name(run, &by, *n - 1)
+        });
+        let (changes, print) = (!way.looks(), outside::print(&system, way, &path, &body));
+        let given = self.given.lock().unwrap();
+        match outside::before(&given.outside, &mine.told, &by, &system, &print, changes, false) {
+            AskedBefore::Answer { at, value } => {
+                mine.told.push(at);
+                return Ok(value);
+            }
+            AskedBefore::Refusal { at, message } => {
+                mine.told.push(at);
+                return Err(message);
+            }
+            AskedBefore::Otherwise { message } => return Err(message),
+            // (What nobody knows of was asked again already, if that does no harm: `Node::asks_outside`.)
+            AskedBefore::Again { .. } | AskedBefore::No => {}
+        }
+        let at = outside::asked_here(&system, to, self.own.get(&system), way)?.clone();
+        let Some((needs, asking)) = frame.needs.as_ref().zip(asking) else {
+            return offline(format!("\"{system}\" is asked nothing for this"));
+        };
+        if changes && asking.twice && to["origin"] == true {
+            return offline(format!("the origin does this as well, and is the one that asks \"{system}\""));
+        }
+        if given.outside.len() >= QUESTIONS {
+            return offline(format!("systems outside were asked {QUESTIONS} things for this one request already"));
+        }
+        let idempotent = to["idempotent"] == true;
+        needs.lock().unwrap().asks.get_or_insert(Asks { by, system: system.clone(), way, path, body, to: at, print, name: name.unwrap_or_default(), idempotent });
+        offline(format!("\"{system}\" has yet to be asked"))
+    }
+
+    /// Where the origin has this node ask a system.
+    pub(crate) fn asked_at(&self, scope: &str, system: &str) -> Result<Value, String> {
+        if !self.holder.asks.iter().any(|one| one == system) {
+            return Err(format!("is not enrolled to ask \"{system}\""));
+        }
+        let told = || self.published.snapshot.episodes.values().filter(|ep| ep.scope == scope).map(|ep| &ep.config["outside"][system]).find(|to| to["url"].is_string());
+        self.own.get(system).or_else(told).cloned().ok_or_else(|| format!("does not know where \"{system}\" is: that is set in a file on it"))
     }
 
     /// Whether what the request writes in this record is there already.

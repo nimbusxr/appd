@@ -13,7 +13,7 @@ starts itself. Run every `axx` command from this directory, or `mise run accept`
 | `kafka/` | A small Kafka that is there to be broken: two brokers, reached through Toxiproxy (`compose.yaml`), and Level set up for it (`level.yaml`). Each way in is for one scenario. A run starts it for those tagged `@kafka` |
 | `helper.mjs` | What scenarios do to a host and nobody else does: send what a device would, ask at the wrong moment, kill it halfway |
 | `host.mjs` | How the scripts here ask a host: signed as `appd` signs, said a second time, so that a change to either shows |
-| `compose.yaml` | What stands around the host, which a run starts and takes away: an operator who signs (`operator.mjs`), HTTPS, and the host as if it were an older one (`https.cfg`), lines that fail (`wire.json`), a model that is not one and a library's catalogue that somebody else runs (`models/`), a payment provider, and the bucket with Hartwell's photos |
+| `compose.yaml` | What stands around the host, which a run starts and takes away: an operator who signs (`operator.mjs`), HTTPS, and the host as if it were an older one (`https.cfg`), lines that fail (`wire.json`), a model that is not one, a library's catalogue that somebody else runs and the printer of a building (`models/`), a payment provider, and the bucket with Hartwell's photos |
 | `payloads/`, `keys/` | What is sent as a file, and keys that are good for nothing else |
 | `compositions/` | Written by `prepare.sh` before each run, from the ones in `examples/`. Not kept in git, and nothing to edit |
 | `android-phone.sh` | Makes the phone that the scenarios on Android run on, once |
@@ -133,6 +133,8 @@ are at `${sys:host.url}`, as anybody's are. `scenes/managing.mjs` signs in every
 | Whoever is refused hears which part was wrong, however many components are in between | `features/appd/refusals` |
 | An answer is no longer on the way than it has to be | `features/appd/answers` |
 | A component asks a system outside, or is connected to one that does not speak HTTP, and is told no password | `features/appd/connections` |
+| A server in a building asks by itself what only it reaches, and what it was given a key for, cut off or for the cloud, and nothing is done twice (`@building`) | `features/appd/connections/on-site.feature` |
+| A device looks something up by itself where the composition says so, and no key is on one | `features/appd/connections/on-a-device.feature`, `features/appd/connections/keys.feature` |
 | What a component says happened is something others can go by, in Kafka too (`@cloud`, `@kafka`) | `features/appd/events` |
 | A release stops nothing that runs | `features/appd/keeps-running` |
 | In production: processes, a zone and a region are lost, cut off and moved while a store trades, and its books are compared afterwards (`@cloud`) | `features/appd/cloud` |
