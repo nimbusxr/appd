@@ -23,7 +23,7 @@ Feature: A store goes on selling when it has no power and no connection
     Given a PUT request to /_admin/apps/dark-card/composition
     And a request payload using an application/json compositions/retail.json resource
     And the request payload properties are:
-      | scopes.ecommerce.components.payments.config.outside.provider.key | sk_dark_card |
+      | scopes.ecommerce.components.payments.config.outside.provider.key.$secret | made-up/sk_dark_card |
     And the request is executed
     And a 2nd ordered POST request to /dark-card/store-001/inventory/mug/receive
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -91,7 +91,7 @@ Feature: A store goes on selling when it has no power and no connection
     Given a PUT request to /_admin/apps/dark-back/composition
     And a request payload using an application/json compositions/retail.json resource
     And the request payload properties are:
-      | scopes.ecommerce.components.payments.config.outside.provider.key | sk_dark_back |
+      | scopes.ecommerce.components.payments.config.outside.provider.key.$secret | made-up/sk_dark_back |
     And the request is executed
     And a 2nd ordered POST request to /dark-back/store-001/inventory/mug/receive
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -171,7 +171,7 @@ Feature: A store goes on selling when it has no power and no connection
     Given a PUT request to /_admin/apps/dark-over/composition
     And a request payload using an application/json compositions/retail.json resource
     And the request payload properties are:
-      | scopes.ecommerce.components.payments.config.outside.provider.key | sk_dark_over |
+      | scopes.ecommerce.components.payments.config.outside.provider.key.$secret | made-up/sk_dark_over |
     And the request is executed
     And a 2nd ordered POST request to /dark-over/store-001/inventory/mug/receive
     And a request payload using an application/json empty content template for 2nd ordered request

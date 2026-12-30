@@ -62,7 +62,7 @@ pub struct Embedding {
     pub does: Option<Allow>,
     /// What its team says: all of it that every version running here has in common.
     pub may: Option<Allow>,
-    /// Why the first is less than the second: "composition" or "secret".
+    /// Why the first is less than the second: "composition", "secret" or "key".
     pub held: Option<&'static str>,
 }
 
@@ -199,6 +199,10 @@ fn embedding(scope: &str, name: &str, entry: &EntrySpec, realm_of: &dyn Fn(&str)
     if std::iter::once(&entry.config).chain(entry.variants.values().map(|v| &v.config)).any(names_a_secret) {
         return Ok(Embedding { does: None, may, held: Some("secret") });
     }
+    // (One that was applied before anybody looked for this, or whose new version may be embedded and whose last one might not.)
+    if std::iter::once(&entry.config).chain(entry.variants.values().map(|v| &v.config)).any(|config| typed_key(config).is_some()) {
+        return Ok(Embedding { does: None, may, held: Some("key") });
+    }
     let does = match &entry.embed {
         None => may.clone(),
         Some(said) => match said.conditions() {
@@ -226,6 +230,35 @@ pub fn names_a_secret(config: &Json) -> bool {
         Json::Array(items) => items.iter().any(names_a_secret),
         _ => false,
     }
+}
+
+/// Where a configuration has something in it that looks like a key, written out: "maps.apiKey". Such a component is on no device, for its
+/// configuration goes wherever it does. It goes by the names keys are given, and by what the best known begin with. What anybody may see
+/// says so in its name: "publicKey", "publishableKey". `outside` is left out: no device is sent that (`structure` in framework/core/src/nodes.rs).
+pub fn typed_key(config: &Json) -> Option<String> {
+    fn within(at: &str, name: &str, value: &Json) -> Option<String> {
+        match value {
+            // (The name of a secret is none.)
+            Json::Object(map) if map.contains_key("$secret") => None,
+            Json::Object(map) => map.iter().find_map(|(key, value)| within(&if at.is_empty() { key.clone() } else { format!("{at}.{key}") }, key, value)),
+            Json::Array(items) => items.iter().enumerate().find_map(|(n, item)| within(&format!("{at}[{n}]"), name, item)),
+            Json::String(text) if looks_like_a_key(name, text) => Some(at.to_string()),
+            _ => None,
+        }
+    }
+    let map = config.as_object()?;
+    map.iter().filter(|(name, _)| *name != "outside").find_map(|(name, value)| within(name, name, value))
+}
+fn looks_like_a_key(name: &str, value: &str) -> bool {
+    const BEGIN: [&str; 14] = ["sk_live_", "sk_test_", "rk_live_", "rk_test_", "whsec_", "sk-ant-", "sk-proj-", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-"];
+    const NAMES: [&str; 11] = ["apikey", "secretkey", "accesskey", "privatekey", "signingkey", "encryptionkey", "secret", "password", "token", "credential", "credentials"];
+    if value.contains("PRIVATE KEY-----") || BEGIN.iter().any(|begin| value.len() >= begin.len() + 8 && value.starts_with(begin)) {
+        return true;
+    }
+    let name: String = name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    // (An address is none, nor is what a field is called: "token": "/token", "password": "Password".)
+    let made_up = value.len() >= 8 && (value.len() >= 16 || value.contains(|c: char| c.is_ascii_digit())) && !value.contains(char::is_whitespace) && !value.starts_with('/') && !value.contains("://");
+    made_up && !name.contains("public") && !name.contains("publishable") && NAMES.iter().any(|end| name.ends_with(end))
 }
 
 /// A composition is valid when its entries' exclusive claims are pairwise disjoint. This is the

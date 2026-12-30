@@ -226,7 +226,8 @@ export type EntrySpec = {
  */
 artifact: ArtifactRef, manifest: Manifest, 
 /**
- * The settings its code is given.
+ * The settings its code is given. A system that it asks is under `outside`: where it is, and the name of the key it is asked with.
+ * The code is told neither.
  */
 config: JsonValue, 
 /**
@@ -308,7 +309,7 @@ limits: Share,
 may?: Allow, 
 /**
  * Why it is embedded on less than its team says: "composition" (the composition holds it
- * back) or "secret" (its configuration names one, and a secret never leaves the origin).
+ * back), "secret" (its configuration names one, and a secret never leaves the origin), or "key" (something in it looks like one, written out).
  */
 held?: string, 
 /**

@@ -21,7 +21,7 @@ Feature: The console signs in to a Kafka that wants to be told a password
     Given a PUT request to /_admin/apps/level-mistaken/composition
     And a request payload using an application/json compositions/level.json resource
     And the request payload properties are:
-      | scopes.main.components.cluster.config.outside.strict.password | another-one |
+      | scopes.main.components.cluster.config.outside.strict.password.$secret | made-up/another-one |
     And the request is executed
     And a 2nd ordered GET request to /level-mistaken/main/clusters/strict/brokers
     When the 2nd ordered request is executed

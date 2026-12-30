@@ -47,6 +47,7 @@ The numbers are requirements of [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/t
 - **A device speaks HTTPS and checks the certificate first.** Plain HTTP goes to its own machine only, unless it was started for development. (12.2.1, 12.3.2)
 - **What a device asks another one in the building is sealed for that one**, and both prove who they are. (12.3.3, 12.3.5)
 - **Somebody can agree to one request on their own device, for another one to do.** They are asked in a sentence, which is signed with the request, and the other device shows it. A request that differs, a second use and one that is too old are refused, all of it without a connection. (4.1.5)
+- **No key of a system outside reaches a device.** A component whose configuration names a secret is copied to none, and of the systems that a component asks a device is told the names, not the addresses. (13.3.2)
 - **Whoever signs out on a device of their own leaves nothing of theirs there.** What they did without a connection is sent first. (14.3.1)
 
 ### Assistants
@@ -70,7 +71,7 @@ These are programs that somebody lets in to act for them, over MCP.
 - **Who may use what.** Put a condition (`when`) on each component that is not for everybody. appd checks what you say, and does not notice what you forgot.
 - **What you take away at once.** A release ends nothing that is under way: what you change in a configuration, or take out, goes on for up to 60 seconds in changes that had begun. If you cannot wait, have a condition say no: within three seconds nothing begins any more, and nothing is taken up again.
 - **Nothing changes on a `GET` or a `QUERY`.** appd does not check that yours keep to it.
-- **Secrets are named, not written down.** Set them with `appd secret` and name them in the configuration. A component that needs one stays at the origin.
+- **Secrets are named, not written down.** Set them with `appd secret` and name them in the configuration. appd refuses a [key of another service](/guides/providers/) that is written out, and what looks like one in the settings of a component that devices are given. It cannot see one in your code or in the files of a web app.
 - **What a device may hold.** Whoever has the device can read the components on it and its copies of records, which appd does not encrypt. A phone keeps them encrypted until somebody unlocks it for the first time after it was switched on, and not after that. So allow a copy (`embed`, `copy`) only of what may be lost with the device. One that you enrolled keeps its copies when somebody signs out, because whoever comes next may have no connection.
 - **A web app's scripts.** They run at your application's address, and can do what the person at the page can. Read a release of one as closely as any other code.
 - **Who pressed the button, in another application.** If you let a component of another application steer yours, appd knows which component asks, and not which person used it. That is for the other application to check.

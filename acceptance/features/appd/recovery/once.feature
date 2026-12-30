@@ -112,9 +112,9 @@ Feature: A change happens once
     Given a POST request to /_admin/apps/once-long/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                    | lookout@1.0.0                     |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_once_long                      |
+      | artifact                            | lookout@1.0.0                     |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_once_long              |
     And the request is executed
     And a 2nd ordered POST request to /once-long/main/ask
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -141,9 +141,9 @@ Feature: A change happens once
     Given a POST request to /_admin/apps/once-slow/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                    | lookout@1.0.0                     |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_once_slow                      |
+      | artifact                            | lookout@1.0.0                     |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_once_slow              |
     And the request is executed
     And a 2nd ordered POST request to /once-slow/main/ask
     And a request payload using an application/json empty content template for 2nd ordered request

@@ -12,7 +12,8 @@ anywhere else: their private halves are in this repository.
 - `secrets.json`: what the host is given of the operator's secrets before a run: the key the
   stand-in payment provider knows the scenarios' stores by, the one it knows the film's by,
   whose payments are counted, those of the stand-in carrier and language model, and the one that appd
-  signs assistants' tokens with.
+  signs assistants' tokens with. Those under `made-up/` are what single scenarios ask a system outside with, each named after
+  what it is: a composition names a key and never has one written out.
 - `authority.pem`: a certificate authority made for the tests and trusted by nothing else. Its
   private half was thrown away, so it signs nothing more.
 - `origin.pem`, `origin.key.pem`: the certificate and key of the origin over HTTPS

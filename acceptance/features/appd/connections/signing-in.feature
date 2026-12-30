@@ -12,10 +12,10 @@ Feature: A component signs in without being told the password
     Given a POST request to /_admin/apps/sign-in-proof/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                         | lookout@1.0.0           |
-      | config.outside.provider.tcp      | provider.localhost:8789 |
-      | config.outside.provider.user     | reader                  |
-      | config.outside.provider.password | a-made-up-password      |
+      | artifact                                 | lookout@1.0.0              |
+      | config.outside.provider.tcp              | provider.localhost:8789    |
+      | config.outside.provider.user             | reader                     |
+      | config.outside.provider.password.$secret | made-up/a-made-up-password |
     And the request is executed
     And a 2nd ordered POST request to /sign-in-proof/main/sign-in
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -37,10 +37,10 @@ Feature: A component signs in without being told the password
     Given a POST request to /_admin/apps/sign-in-false/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                         | lookout@1.0.0           |
-      | config.outside.provider.tcp      | provider.localhost:8789 |
-      | config.outside.provider.user     | reader                  |
-      | config.outside.provider.password | another-made-up-one     |
+      | artifact                                 | lookout@1.0.0               |
+      | config.outside.provider.tcp              | provider.localhost:8789     |
+      | config.outside.provider.user             | reader                      |
+      | config.outside.provider.password.$secret | made-up/another-made-up-one |
     And the request is executed
     And a 2nd ordered POST request to /sign-in-false/main/sign-in
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -57,10 +57,10 @@ Feature: A component signs in without being told the password
     Given a POST request to /_admin/apps/sign-in-easy/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                         | lookout@1.0.0           |
-      | config.outside.provider.tcp      | provider.localhost:8789 |
-      | config.outside.provider.user     | reader                  |
-      | config.outside.provider.password | a-third-made-up-one     |
+      | artifact                                 | lookout@1.0.0               |
+      | config.outside.provider.tcp              | provider.localhost:8789     |
+      | config.outside.provider.user             | reader                      |
+      | config.outside.provider.password.$secret | made-up/a-third-made-up-one |
     And the request is executed
     And a 2nd ordered POST request to /sign-in-easy/main/sign-in
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -77,10 +77,10 @@ Feature: A component signs in without being told the password
     Given a POST request to /_admin/apps/sign-in-plain/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                         | lookout@1.0.0           |
-      | config.outside.provider.tcp      | provider.localhost:8789 |
-      | config.outside.provider.user     | reader                  |
-      | config.outside.provider.password | a-fourth-made-up-one    |
+      | artifact                                 | lookout@1.0.0                |
+      | config.outside.provider.tcp              | provider.localhost:8789      |
+      | config.outside.provider.user             | reader                       |
+      | config.outside.provider.password.$secret | made-up/a-fourth-made-up-one |
     And the request is executed
     And a 2nd ordered POST request to /sign-in-plain/main/sign-in
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -96,11 +96,11 @@ Feature: A component signs in without being told the password
     Given a POST request to /_admin/apps/sign-in-open/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                         | lookout@1.0.0           |
-      | config.outside.provider.tcp      | provider.localhost:8789 |
-      | config.outside.provider.user     | reader                  |
-      | config.outside.provider.password | a-sixth-made-up-one     |
-      | config.outside.provider.says     | ["{password}"]          |
+      | artifact                                 | lookout@1.0.0               |
+      | config.outside.provider.tcp              | provider.localhost:8789     |
+      | config.outside.provider.user             | reader                      |
+      | config.outside.provider.password.$secret | made-up/a-sixth-made-up-one |
+      | config.outside.provider.says             | ["{password}"]              |
     When the request is executed
     Then the response payload properties are:
       | error.code    | BAD_OUTSIDE                                                                                                                   |
@@ -110,12 +110,12 @@ Feature: A component signs in without being told the password
     Given a POST request to /_admin/apps/sign-in-misspelt/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                         | lookout@1.0.0           |
-      | config.outside.provider.tcp      | provider.localhost:8789 |
-      | config.outside.provider.tls      | true                    |
-      | config.outside.provider.user     | reader                  |
-      | config.outside.provider.password | a-seventh-made-up-one   |
-      | config.outside.provider.says     | ["{user} {pasword}"]    |
+      | artifact                                 | lookout@1.0.0                 |
+      | config.outside.provider.tcp              | provider.localhost:8789       |
+      | config.outside.provider.tls              | true                          |
+      | config.outside.provider.user             | reader                        |
+      | config.outside.provider.password.$secret | made-up/a-seventh-made-up-one |
+      | config.outside.provider.says             | ["{user} {pasword}"]          |
     When the request is executed
     Then the response payload properties are:
       | error.code    | BAD_OUTSIDE                                                                                                  |
@@ -126,10 +126,10 @@ Feature: A component signs in without being told the password
     Given a POST request to /_admin/apps/sign-in-late/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                         | lookout@1.0.0           |
-      | config.outside.provider.tcp      | provider.localhost:8789 |
-      | config.outside.provider.user     | reader                  |
-      | config.outside.provider.password | a-fifth-made-up-one     |
+      | artifact                                 | lookout@1.0.0               |
+      | config.outside.provider.tcp              | provider.localhost:8789     |
+      | config.outside.provider.user             | reader                      |
+      | config.outside.provider.password.$secret | made-up/a-fifth-made-up-one |
     And the request is executed
     And a 2nd ordered POST request to /sign-in-late/main/sign-in
     And a request payload using an application/json empty content template for 2nd ordered request

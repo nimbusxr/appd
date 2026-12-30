@@ -35,7 +35,7 @@ export default defineConfig({
 			// Every page is listed here (`npm run check:sidebar`): one that is left out is one nobody finds.
 			sidebar: [
 				{ label: 'Tutorials', items: ['tutorials/first-app', 'tutorials/screens'] },
-				{ label: 'Guides', items: ['guides/install', 'guides/records', 'guides/after', 'guides/live', 'guides/look', 'guides/device', 'guides/titles', 'guides/offline', 'guides/rollout', 'guides/servers', 'guides/events', 'guides/passwords'] },
+				{ label: 'Guides', items: ['guides/install', 'guides/records', 'guides/after', 'guides/live', 'guides/look', 'guides/device', 'guides/titles', 'guides/offline', 'guides/rollout', 'guides/servers', 'guides/events', 'guides/providers', 'guides/passwords'] },
 				{ label: 'References', items: ['references/cli', 'references/manifest', 'references/composition', 'references/blocks', 'references/sdk-rust', 'references/sdk-go', 'references/sdk-kotlin', 'references/sdk-web'] },
 				{ label: 'Explanations', items: ['explanations/how-it-works', 'explanations/security', 'explanations/app-stores', 'explanations/limits'] },
 			],
