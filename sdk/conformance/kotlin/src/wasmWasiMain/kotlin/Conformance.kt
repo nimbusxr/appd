@@ -93,6 +93,7 @@ fun run() = component { r ->
         "Book" -> book().json
         "Blocks" -> allBlocks()
         "MoreBlocks" -> moreBlocks()
+        "Pieces" -> starterPieces()
         "Cards" -> cards()
         "HeadedBlocks" -> headedBlocks()
         "NoComparison" -> noComparison()

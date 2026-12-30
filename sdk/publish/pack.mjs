@@ -108,7 +108,7 @@ function maven() {
   copy(host("android"), join(fresh(join(ROOT, "sdk/android/node/native")), "arm64-v8a"));
   for (const group of ["sdk", "starters"]) fresh(join(out, group, "maven"));
   const gradle = (at) => run("gradle", ["--console=plain", "--quiet", "--init-script", join(import.meta.dirname, "maven.init.gradle"), `-Pappd.into=${out}`, `-Pappd.sdk=${versions.sdk}`, `-Pappd.starters=${versions.starters}`, ...(process.env.GRADLE_OFFLINE ? ["--offline"] : []), "publish"], { cwd: join(ROOT, at) });
-  gradle("sdk/kotlin"); gradle("sdk/publish/android");
+  for (const at of ["sdk/kotlin", "starters/pieces/kotlin", "sdk/publish/android"]) gradle(at);
   // Maven Central takes none of them where one names something without a version, and does not say so before a release.
   const lacking = ["sdk", "starters"].flatMap((group) => readdirSync(join(out, group, "maven"), { recursive: true }).filter((file) => file.endsWith(".pom")).flatMap((file) => {
     const pom = read(join(out, group, "maven", file)), managed = pom.match(/<dependencyManagement>[^]*<\/dependencyManagement>/)?.[0] ?? "";

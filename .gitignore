@@ -26,6 +26,7 @@ examples/library/react-native/android/app/build/
 examples/*/components/*/build/
 acceptance/test-components/*/build/
 sdk/kotlin/build/
+starters/pieces/kotlin/build/
 sdk/conformance/*/build/
 .gradle/
 .kotlin/

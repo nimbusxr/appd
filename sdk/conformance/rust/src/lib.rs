@@ -105,6 +105,7 @@ fn handle(r: &Request) -> Result {
         ("Book", _) => Ok(json!(book::page())),
         ("Blocks", _) => book::all(),
         ("MoreBlocks", _) => book::more(),
+        ("Pieces", _) => book::pieces(),
         ("Cards", _) => {
             let books = ["Emma", "Walden", "Villette"].map(Value::from);
             let cards = ["cards", "broken"].iter().flat_map(|how| blocks::drawn_by("card.ui", how, &books, |book| blocks::text(text(book))));

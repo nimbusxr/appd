@@ -331,16 +331,16 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --quiet --allow-empty -m "appd $VERSION" -m "From https://github.com/nimbusxr/appd/commit/$GITHUB_SHA"
           git tag "$VERSION" && git push --quiet --atomic origin HEAD:refs/heads/main "refs/tags/$VERSION"
       # Go takes a module in a folder from a tag that begins with that folder.
-      - if: env.WHICH == 'sdk'
-        name: Go, by its tag
+      - name: Go, by its tag
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          AT: ${{ env.WHICH == 'sdk' && 'sdk/go' || 'starters/pieces/go' }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/sdk/go/v$VERSION" --silent 2> /dev/null \
-            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/sdk/go/v$VERSION" -f sha="$GITHUB_SHA" --silent \
-            || { echo "::error::The release app may tag no commit whose workflows are others than those on main now. Whoever may push tags does it, and runs this job again: git push origin $GITHUB_SHA:refs/tags/sdk/go/v$VERSION"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$AT/v$VERSION" --silent 2> /dev/null \
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$AT/v$VERSION" -f sha="$GITHUB_SHA" --silent \
+            || { echo "::error::The release app may tag no commit whose workflows are others than those on main now. Whoever may push tags does it, and runs this job again: git push origin $GITHUB_SHA:refs/tags/$AT/v$VERSION"; exit 1; }
           # (Whoever asks the proxy first has it fetch the tag.)
-          curl -fsS --retry 5 --retry-all-errors "https://proxy.golang.org/github.com/nimbusxr/appd/sdk/go/@v/v$VERSION.info"
+          curl -fsS --retry 5 --retry-all-errors "https://proxy.golang.org/github.com/nimbusxr/appd/$AT/@v/v$VERSION.info"
       # npm and Maven Central show what they were given after minutes, or many. The starters lean on the SDKs, and whoever runs this again would send them twice.
       - name: npm and Maven Central show them
         run: |
