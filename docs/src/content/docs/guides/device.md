@@ -439,13 +439,13 @@ show([
 ```
 
 ```go
-back := Post("/returns", Object{"book": id})
-back.Sign = &blocks.Sign{
+agrees := blocks.Sign{
 	Agrees:  "Hand back " + title,
 	Into:    "code",
 	Records: &[]string{"main/card/" + reader},
 	Came:    new("answer"),
 }
+back := Post("/returns", Object{"book": id}).Sign(agrees)
 return Show(
 	pieces.Button("Hand it back at the desk", back),
 	Refusal("code"),
@@ -491,9 +491,9 @@ if who == nil {
 }
 return Show(
 	Text(who.Subject+" wants to"),
-	TextOf(blocks.Text{Agreed: &who.ID}),
+	Agreed(who.ID),
 	pieces.Button("Take it back", Post("/returns", who.For.Body)),
-	Piece("code", Object{"text": Object{"$slip": who.ID}}),
+	Piece("code", Object{"text": Slip(who.ID)}),
 )
 ```
 
@@ -507,9 +507,9 @@ return show(
 )
 ```
 
-- **:rust[`agreed(…)`]:go[`Agreed`]:kotlin[`agreed(…)`]** is the sentence that the reader said yes to. The device draws it, and your component is not told it: so whoever stands at the desk reads the same words.
+- **:rust[`agreed(…)`]:go[`Agreed(…)`]:kotlin[`agreed(…)`]** is the sentence that the reader said yes to. The device draws it, and your component is not told it: so whoever stands at the desk reads the same words.
 - **The request** is done in the reader's name if it is the one they agreed to, and refused if anything about it is different. In the manifest, its route says `"presented": "offline"`.
-- **:rust[`slip(…)`]:go[`$slip`]:kotlin[`slip(…)`]** is what the device answers once it is done. The reader's phone reads it in the same way, and then what the desk said stands under `answer`.
+- **:rust[`slip(…)`]:go[`Slip(…)`]:kotlin[`slip(…)`]** is what the device answers once it is done. The reader's phone reads it in the same way, and then what the desk said stands under `answer`.
 
 The rest of the reader's page is still as old as their last connection, and may go on saying when the book is due. So let what is not true any more give way to the answer, with :rust[`.show(equals("answer", ""))`]:go[`.Show(Equals("answer", ""))`]:kotlin[`.show(equals("answer", ""))`] on it and :rust[`.value("answer", "")`]:go[`.Value("answer", "")`]:kotlin[`.value("answer", "")`] around it. If another panel shows it, the name begins with that panel's: :rust[`.came("loan/answer")`]:go[`Came: new("loan/answer")`]:kotlin[`came = "loan/answer"`] puts the answer under the name `answer` in the panel `loan`.
 
