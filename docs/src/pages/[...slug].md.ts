@@ -2,6 +2,7 @@
 // text/markdown first, as agents do. /guides/records/ is also /guides/records.md.
 import { getCollection, type CollectionEntry } from 'astro:content';
 import config from 'virtual:starlight/user-config';
+import { inMarkdown } from '../lib/languages.mjs';
 import { instead } from '../lib/release.mjs';
 
 type Page = CollectionEntry<'docs'>;
@@ -13,7 +14,7 @@ export async function getStaticPaths() {
 }
 
 /** What a page in MDX says without the pieces that only draw: its imports, and tags with a capital letter. */
-const words = (body: string) => body.replace(/^import .*\n/gm, '').replace(/^\s*<\/?[A-Z][^>]*>\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+const words = (body: string) => inMarkdown(body).replace(/^import .*\n/gm, '').replace(/^\s*<\/?[A-Z][^>]*>\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 
 /** What it says at its top as long as there is no release (src/lib/release.mjs). */
 const none = (page: Page) => { const it = instead(page.data.needs); return it ? `**${it.title}.** ${it.parts.map(({ says, commands }) => `${says}\n\n\`\`\`sh\n${commands}\n\`\`\`\n\n`).join('')}` : ''; };

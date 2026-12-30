@@ -1,23 +1,27 @@
 // @ts-check
+import { satteri } from '@astrojs/markdown-satteri';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import starlightLinksValidator from 'starlight-links-validator';
 import starlightLlmsTxt from 'starlight-llms-txt';
 import { dark, light } from './src/lib/code-colors.mjs';
+import { early, languages } from './src/lib/languages.mjs';
 
 export default defineConfig({
 	site: 'https://appd.nimbusxr.us',
 	trailingSlash: 'ignore',
+	// What of a page is of one language only, Rust, Go or Kotlin, is shown to whoever picked that one.
+	markdown: { processor: satteri({ mdastPlugins: [languages] }) },
 	integrations: [
 		starlight({
 			title: 'appd',
 			description: 'appd runs an application as a set of components, each built, released and removed on its own, also where there is no connection.',
 			favicon: '/favicon.svg',
 			// What a link to a page shows where somebody shares it: a picture with the logo and the front page's first words (public/og.png).
-			head: Object.entries({ 'og:image': 'https://appd.nimbusxr.us/og.png', 'og:image:type': 'image/png', 'og:image:width': '1200', 'og:image:height': '630', 'og:image:alt': 'appd, in beta. Change anything. Stop nothing.' })
-				.map(([property, content]) => ({ tag: 'meta', attrs: { property, content } })),
+			head: [{ tag: 'script', content: early }, ...Object.entries({ 'og:image': 'https://appd.nimbusxr.us/og.png', 'og:image:type': 'image/png', 'og:image:width': '1200', 'og:image:height': '630', 'og:image:alt': 'appd, in beta. Change anything. Stop nothing.' })
+				.map(([property, content]) => (/** @type {const} */ ({ tag: 'meta', attrs: { property, content } })))],
 			customCss: ['./src/styles/custom.css'],
-			components: { Hero: './src/components/Hero.astro', PageTitle: './src/components/PageTitle.astro', SiteTitle: './src/components/SiteTitle.astro', SocialIcons: './src/components/Kinds.astro' },
+			components: { Hero: './src/components/Hero.astro', PageTitle: './src/components/PageTitle.astro', SiteTitle: './src/components/SiteTitle.astro', SocialIcons: './src/components/Kinds.astro', LanguageSelect: './src/components/CodeLanguage.astro' },
 			expressiveCode: {
 				themes: [dark, light],
 				// What is typed and what is printed has no window drawn around it, and long lines of it are broken. A file has

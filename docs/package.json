@@ -13,8 +13,9 @@
     "prebuild": "npm run gen",
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
-    "test": "npm run build && npm run check:sidebar && npm run check:claims && npm run check:offline",
+    "test": "npm run build && npm run check:sidebar && npm run check:languages && npm run check:claims && npm run check:offline",
     "check:sidebar": "node scripts/check-sidebar.mjs",
+    "check:languages": "node scripts/check-languages.mjs",
     "check:claims": "node scripts/check-claims.mjs",
     "check:offline": "node scripts/check-offline.mjs dist",
     "check:commands": "node scripts/check-commands.mjs"

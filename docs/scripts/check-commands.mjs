@@ -6,6 +6,8 @@
 //   npm run check:commands                               all of them, in a folder that is removed afterwards
 //   npm run check:commands -- [--in <folder>] [<page>…]  in this one, which stays, and these pages only. The pages before
 //                                                        them are not followed again where they were in it already
+//   npm run check:commands -- --language go …            as whoever picked Go reads them. Without it: as each does, one after the
+//                                                        other, wherever the components on a page are in that language
 //
 // A page that starts containers (CONTAINERS) is followed only where it is named: it needs Docker, builds the image, and
 // takes some minutes.
@@ -36,13 +38,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { fences } from '../src/lib/fences.mjs';
+import { LANGUAGES, RUST_ONLY } from '../src/lib/languages.mjs';
 
 const docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), root = path.resolve(docs, '..');
 process.chdir(docs);
-const { values: { in: kept }, positionals } = parseArgs({ allowPositionals: true, options: { in: { type: 'string' } } });
+const { values: { in: kept, language: asked }, positionals } = parseArgs({ allowPositionals: true, options: { in: { type: 'string' }, language: { type: 'string', multiple: true } } });
 const TUTORIAL = 'tutorials/first-app', AFTER = { 'guides/look': 'tutorials/screens', 'guides/device': 'tutorials/screens', 'guides/titles': 'tutorials/screens', 'guides/events': 'guides/servers' }, CONTAINERS = ['guides/servers', 'guides/events'];
 const pagesIn = (folder) => fs.readdirSync(`src/content/docs/${folder}`).map((file) => `${folder}/${path.parse(file).name}`);
-const others = positionals.length ? positionals : [...pagesIn('tutorials'), ...pagesIn('guides')].filter((page) => page !== TUTORIAL && !CONTAINERS.includes(page));
+const named = positionals.length ? positionals : [TUTORIAL, ...[...pagesIn('tutorials'), ...pagesIn('guides')].filter((page) => page !== TUTORIAL && !CONTAINERS.includes(page))];
+/** The pages to be followed as whoever picked this language reads them. One with nothing in it of any language is followed once. */
+const readIn = (language) => named.filter((page) => language === 'rust' || (!RUST_ONLY.includes(page) && (asked || fences(page).some(({ of }) => of))));
+const refuse = (why) => { console.error(`check-commands: ${why}`); process.exit(2); };
+if (asked?.some((one) => !Object.hasOwn(LANGUAGES, one))) refuse(`--language is one of ${Object.keys(LANGUAGES).join(', ')}`);
+for (const [page, before] of Object.entries(AFTER)) if (RUST_ONLY.includes(before) && !RUST_ONLY.includes(page) && fences(page).some(({ of }) => of)) refuse(`${page} goes on from ${before}, which is in Rust only so far`);
+for (const page of positionals) if (asked?.some((one) => !readIn(one).includes(page))) refuse(`the components on ${page} are in Rust only so far`);
 const home = kept ? path.resolve(kept) : fs.mkdtempSync(path.join(os.tmpdir(), 'appd-pages-'));
 fs.mkdirSync(home, { recursive: true });
 const simulator = process.env.APPD_SIMULATOR, left = [], unrun = [];
@@ -56,6 +65,7 @@ const here = (text) => text.replaceAll('https://github.com/nimbusxr/appd/release
 	.replaceAll('git clone https://github.com/nimbusxr/appd ../appd', `[ -d ../appd ] || git clone ${root} ../appd`)
 	.replaceAll('https://github.com/nimbusxr/appd.git#main:', `${root}/`)
 	.replaceAll('git = "https://github.com/nimbusxr/appd", package = "appd-pieces"', `path = "${root}/starters/pieces", package = "appd-pieces"`).replaceAll('git = "https://github.com/nimbusxr/appd"', `path = "${root}/sdk/rust"`)
+	.replaceAll('go get github.com/nimbusxr/appd/sdk/go', `go mod edit -require=github.com/nimbusxr/appd/sdk/go@v0.0.0 -replace=github.com/nimbusxr/appd/sdk/go=${root}/sdk/go`)
 	.replaceAll('127.0.0.1:8787', url.host).replaceAll('127.0.0.1:8786', `${url.hostname}:${url.port - 1}`)
 	.replaceAll('127.0.0.1:8790', device.host).replaceAll('--port 8790', `--port ${device.port}`).replaceAll('tcp:8787', `tcp:${url.port}`).replaceAll(/(?<=simctl \w+ )booted\b/g, simulator ?? 'booted');
 
@@ -117,12 +127,14 @@ function change(file, text) {
 	for (const place of text.split(/^\s*…\n/m)) {
 		const lines = place.trimEnd().split('\n'), side = (left) => lines.filter((line) => !line.startsWith(left)).map((line) => line.slice(1)).join('\n');
 		const parts = `\n${fs.readFileSync(file, 'utf8')}`.split(`\n${side('+')}\n`);
-		if (parts.length !== 2) throw new Error(`these lines are in ${path.relative(home, file)} ${parts.length - 1} times, and not once:\n${side('+')}`);
+		if (parts.length !== 2) throw new Error(`these lines are in ${path.relative(folder, file)} ${parts.length - 1} times, and not once:\n${side('+')}`);
 		fs.writeFileSync(file, parts.join(`\n${side('-')}\n`).slice(1));
 	}
 }
 
-const began = performance.now(), library = path.join(home, 'library');
+const began = performance.now();
+/** The language the pages are followed in now, the reader's folder, and the application in it: each language has its own. */
+let language, folder, library;
 const note = (text) => console.log(`${((performance.now() - began) / 1000).toFixed(1).padStart(6)} s  ${text}`);
 /** What GitHub has of a release, laid out as it is there, and where the reader's script puts it. */
 const shelf = path.join(home, 'releases'), installed = path.join(home, 'installed'), made = [];
@@ -147,16 +159,16 @@ function images(page) {
 	}
 }
 /** The library as it is where a page ends that others go on from. */
-const ending = (page) => path.join(home, `after-${path.basename(page)}`), goneOnFrom = new Set([TUTORIAL, ...Object.values(AFTER)]);
-let first, second, more = [], done = 0, pages = 0, containers = false;
+const ending = (page) => path.join(folder, `after-${path.basename(page)}`), goneOnFrom = new Set([TUTORIAL, ...Object.values(AFTER)]);
+let first, second, more = [], done = 0, pages = 0, containers = false, released = false;
 /** How many times the library has answered with its screen, or a part of it. */
 const answered = async () => JSON.parse((await second.run('appd times library')).said).times['main/desk']?.addresses['GET /desk/*']?.answered.total ?? 0;
 /** Does what a page says, block by block. */
 async function follow(page) {
 	pages++;
-	const blocks = fences(page);
+	const blocks = fences(page, language);
 	for (const [i, { lang, title, words, line, text: written }] of blocks.entries()) {
-		const text = here(written), at = `${page}.md:${line}`, file = title && path.join(home, title), marked = (word) => words.split(' ').includes(word);
+		const text = here(written), at = `${page}.md:${line}`, file = title && path.join(folder, title), marked = (word) => words.split(' ').includes(word);
 		try {
 			if (Object.keys(needs).some((need) => marked(need) && !needs[need])) { if (lang === 'sh') left.push(at); continue; }
 			if (marked('unrun')) { unrun.push(at); continue; }
@@ -165,9 +177,9 @@ async function follow(page) {
 				if (marked('stays')) {
 					if (!first) {
 						// What the tutorial starts goes on in the terminal it was started from, and the reader opens another in the same folder.
-						const { said: folder } = await second.run('pwd');
+						const { said: where } = await second.run('pwd');
 						second.read();
-						[first, second] = [second, new Terminal(folder.trim())];
+						[first, second] = [second, new Terminal(where.trim())];
 						await first.starts(text, shown);
 					} else if (marked('instead')) {
 						await first.end();
@@ -196,6 +208,8 @@ async function follow(page) {
 			} else if (title) {
 				fs.mkdirSync(path.dirname(file), { recursive: true });
 				fs.writeFileSync(file, `${text}\n`);
+				// (The SDK for Kotlin comes from this checkout too. The reader has no such file, and Gradle asks for none.)
+				if (path.basename(file) === 'build.gradle.kts' && text.includes('us.nimbusxr.appd:component')) fs.writeFileSync(path.join(path.dirname(file), 'settings.gradle.kts'), `includeBuild("${root}/sdk/kotlin")\n`);
 			}
 		} catch (error) {
 			throw new Error(`${at}: ${error.message}`);
@@ -205,14 +219,15 @@ async function follow(page) {
 /** Follows a page from where the one before it ends, which is followed first where it was not yet. */
 async function visit(page) {
 	if (page === TUTORIAL) {
-		release();
-		second = new Terminal(home);
+		if (!released) release();
+		released = true;
+		second = new Terminal(folder);
 	} else {
 		const before = AFTER[page] ?? TUTORIAL;
 		if (!fs.existsSync(ending(before))) await visit(before);
 		// The files, and what the library had stored by then.
 		copy(ending(before), library);
-		const tutorial = fences(TUTORIAL), runs = tutorial.findIndex(({ lang, words }) => lang === 'sh' && words.includes('stays'));
+		const tutorial = fences(TUTORIAL, language), runs = tutorial.findIndex(({ lang, words }) => lang === 'sh' && words.includes('stays'));
 		[first, second] = [new Terminal(library), new Terminal(library)];
 		// (Which components it has by now, the first tutorial cannot say.)
 		await first.starts(here(tutorial[runs].text), here(tutorial[runs + 1].text).split('\n').filter((line) => !line.startsWith(' ')).join('\n'));
@@ -240,7 +255,15 @@ const leave = async () => {
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await leave(); process.exit(1); });
 
 try {
-	for (const page of others) await visit(page);
+	for (language of asked ?? Object.keys(LANGUAGES)) {
+		const all = readIn(language);
+		if (!all.length) continue;
+		note(`in ${LANGUAGES[language]}`);
+		folder = path.join(home, language);
+		library = path.join(folder, 'library');
+		fs.mkdirSync(folder, { recursive: true });
+		for (const page of all) if (positionals.length || page !== TUTORIAL || !fs.existsSync(ending(TUTORIAL))) await visit(page);
+	}
 	if (!positionals.length) console.log(`check-commands: not followed, for they start containers: ${CONTAINERS.join(', ')}`);
 	if (left.length) console.log(`check-commands: not run, for there is no Flutter or no React Native, or APPD_SIMULATOR or ANDROID_SERIAL names no phone: ${left.join(', ')}`);
 	if (unrun.length) console.log(`check-commands: not run, for they change the machine or need what only a reader has: ${unrun.join(', ')}`);

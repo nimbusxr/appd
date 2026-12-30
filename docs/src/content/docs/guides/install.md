@@ -46,7 +46,13 @@ To see that it is there:
 appd --version
 ```
 
-To build a component you also need the tools of the language it is written in. For Rust these are [Rust](https://rustup.rs) itself and `rustup target add wasm32-unknown-unknown`. If one is missing, appd tells you which.
+To build a component you also need the tools of the language it is written in. If one is missing, appd tells you which.
+
+| | |
+|---|---|
+| Rust | [Rust](https://rustup.rs) itself, and `rustup target add wasm32-unknown-unknown` |
+| Go | [Go](https://go.dev/dl/) 1.26 or newer |
+| Kotlin | [Gradle](https://gradle.org/install/) 9 or newer, and a JDK, 17 or newer |
 
 [Your first app](/tutorials/first-app/) goes on from here.
 

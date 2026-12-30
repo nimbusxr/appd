@@ -1,0 +1,36 @@
+---
+// In which language the components on every page are shown (src/lib/languages.mjs). It stands where Starlight has room for the language a site is
+// read in, of which this one has one only: in the header, and on a phone in the menu.
+import Select from '@astrojs/starlight/components/Select.astro';
+import { KEPT, LANGUAGES } from '../lib/languages.mjs';
+const options = Object.values(LANGUAGES).map((label, i) => ({ label, value: label, selected: i === 0 }));
+---
+<code-language data-kept={KEPT}><Select label="Language of the code" options={options} width="5.75em">
+	<svg slot="icon" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6" /></svg>
+</Select></code-language>
+<script is:inline define:vars={{ KEPT }}>
+	try { const it = localStorage.getItem(KEPT); if (it) document.querySelectorAll('code-language select').forEach((select) => { select.value = it; }); } catch {}
+</script>
+<script>
+	const all = () => document.querySelectorAll<HTMLSelectElement>('code-language select');
+	const tabs = () => [...document.querySelectorAll<HTMLElement>('starlight-tabs[data-sync-key="language"] [role="tab"]')];
+	/** Shows this one on the whole page, and on every page after it. */
+	function pick(label: string, kept: string) {
+		all().forEach((select) => { select.value = label; });
+		document.documentElement.dataset.code = label.toLowerCase();
+		try { localStorage.setItem(kept, label); } catch { /* It holds for this page. */ }
+	}
+	class CodeLanguage extends HTMLElement {
+		connectedCallback() {
+			const kept = this.dataset.kept!;
+			this.querySelector('select')!.addEventListener('change', ({ currentTarget }) => {
+				const label = (currentTarget as HTMLSelectElement).value;
+				pick(label, kept);
+				tabs().find((tab) => tab.textContent?.trim() === label && tab.ariaSelected !== 'true')?.click();
+			});
+		}
+	}
+	customElements.define('code-language', CodeLanguage);
+	const kept = document.querySelector<HTMLElement>('code-language')?.dataset.kept;
+	if (kept) for (const tab of tabs()) tab.addEventListener('click', () => pick(tab.textContent!.trim(), kept));
+</script>

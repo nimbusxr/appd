@@ -64,7 +64,7 @@ import { tally } from '../../lib/tally.mjs';
 <section class="two">
 <div class="source">
 <Code lang="json" title="component.json" code={tally.manifest} />
-<Tabs>
+<Tabs syncKey="language">
 {tally.code.map(({ label, lang, code }) => <TabItem label={label}><Code lang={lang} code={code} frame="none" /></TabItem>)}
 </Tabs>
 </div>

@@ -156,12 +156,12 @@ cp ios/build/Build/Products/Debug-iphonesimulator/Library ios/Info.plist ios/Lib
 
 For Android it is the library `android-camera`, which brings the permission along:
 
-```diff lang="kotlin" title="library/android/build.gradle.kts"
+```diff lang="kotlin" title="library/android/build.gradle.kts" app
      implementation("us.nimbusxr.appd:compose:0.1.+")
 +    implementation("us.nimbusxr.appd:android-camera:0.1.+")
 ```
 
-```diff lang="kotlin" title="library/android/src/main/kotlin/Library.kt"
+```diff lang="kotlin" title="library/android/src/main/kotlin/Library.kt" app
 +import us.nimbusxr.appd.camera.CameraScanner
  import us.nimbusxr.appd.ui.AppdScreens
  …

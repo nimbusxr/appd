@@ -16,7 +16,7 @@ In this tutorial we'll build the beginning of a library's application: it knows 
 
 There are no screens in it yet. We'll talk to the library with `curl`, and [the next tutorial](/tutorials/screens/) adds them.
 
-You'll need a Mac, a Linux machine, or [Windows with WSL](/guides/install/#on-windows). The components are written in Rust. You can follow along without knowing it.
+You'll need a Mac, a Linux machine, or [Windows with WSL](/guides/install/#on-windows). You can write the components in Rust, Go or Kotlin: pick one at the top of the page, or in the menu on a phone, and every page shows that one. You can follow along without knowing it.
 
 ## Get appd
 
@@ -28,18 +28,46 @@ curl -fsSL https://github.com/nimbusxr/appd/releases/latest/download/install.sh 
 
 If it says at the end that this terminal does not look there yet, type the command it gives you.
 
+:::rust
 The components need [Rust](https://rustup.rs), and what lets it build for WebAssembly:
 
 ```sh
 rustup target add wasm32-unknown-unknown
 ```
+:::
+
+:::go
+The components need [Go](https://go.dev/dl/), 1.26 or newer. This says which one you have:
+
+```sh
+go version
+```
+:::
+
+:::kotlin
+The components need [Gradle](https://gradle.org/install/), 9 or newer, and a JDK, 17 or newer. Kotlin itself is fetched by Gradle. This says which ones you have:
+
+```sh
+gradle --version
+```
+:::
 
 ## Write a component
 
 A component is a folder with a manifest and some code. Ours keeps the loans. We make a folder for the application, and one for the component in it:
 
-```sh
+```sh rust
 mkdir -p library/loans/src
+cd library
+```
+
+```sh go
+mkdir -p library/loans
+cd library
+```
+
+```sh kotlin
+mkdir -p library/loans/src/wasmWasiMain/kotlin
 cd library
 ```
 
@@ -61,6 +89,7 @@ The manifest says what the component is, before any of it runs. Create `componen
 
 It answers two addresses, and it keeps one kind of record: a `loan`. Each loan will be a small object of its own, with its own storage, and it does one thing at a time. When two people want the same book in the same moment, one of them is first.
 
+:::rust
 A Rust project needs a `Cargo.toml`:
 
 ```toml title="library/loans/Cargo.toml"
@@ -75,6 +104,36 @@ crate-type = ["cdylib"]
 [dependencies]
 appd = { git = "https://github.com/nimbusxr/appd" }
 ```
+:::
+
+:::go
+A Go project needs a `go.mod`. Go writes it, and fetches the SDK:
+
+```sh
+cd loans
+go mod init loans
+go get github.com/nimbusxr/appd/sdk/go
+cd ..
+```
+:::
+
+:::kotlin
+A Kotlin project needs a `build.gradle.kts`:
+
+```kotlin title="library/loans/build.gradle.kts"
+plugins { kotlin("multiplatform") version "2.5.0" }
+
+repositories { mavenCentral() }
+
+kotlin {
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmWasi { binaries.executable() }
+    sourceSets.commonMain.dependencies {
+        implementation("us.nimbusxr.appd:component:0.1.+")
+    }
+}
+```
+:::
 
 And this is the code:
 
@@ -114,7 +173,99 @@ fn handle(r: &Request) -> Result {
 }
 ```
 
-There is one function, and everything the component is asked arrives in it. A request for `POST /loans` comes as `Lend`, because the manifest says so. `Lend` takes a book and a name from what was sent, which is refused where one of them is missing. Then it asks the loan of that book to `lend` itself. That comes to the same function as `entity:loan`. Only there does `state` mean anything: it is what this one loan remembers.
+```go title="library/loans/main.go"
+// Who has which book.
+package main
+
+import appd "github.com/nimbusxr/appd/sdk/go"
+
+func init() { appd.Handle(handle) }
+func main() {}
+
+func handle(r *appd.Request) (any, error) {
+	switch r.Target() {
+	// POST /loans
+	case "Lend":
+		book, err := r.HTTP().Text("book")
+		if err != nil {
+			return nil, err
+		}
+		to, err := r.HTTP().Text("to")
+		if err != nil {
+			return nil, err
+		}
+		loan, err := appd.Entity[any]("loan", book, "lend", to)
+		if err != nil {
+			return nil, err
+		}
+		return appd.Created(loan)
+	// GET /loans/:book
+	case "Look":
+		book := r.HTTP().Param("book")
+		loan, err := appd.Entity[any]("loan", book, "look")
+		if err != nil {
+			return nil, err
+		}
+		return appd.OK(loan)
+
+	// What one loan does. `r.ID` is the book it is about.
+	case "entity:loan":
+		switch r.Method {
+		case "lend":
+			if who := appd.Get[string]("to"); who != "" {
+				return nil, appd.Refuse(409, "%s has it", who)
+			}
+			to := appd.Arg[string](r, 0)
+			appd.Put("to", to)
+			return map[string]any{"book": r.ID, "to": to}, nil
+		case "look":
+			to := appd.Get[any]("to")
+			return map[string]any{"book": r.ID, "to": to}, nil
+		}
+	}
+	return appd.Unknown(r)
+}
+```
+
+```kotlin title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+// Who has which book.
+@file:OptIn(ExperimentalWasmInterop::class)
+
+import appd.*
+import kotlin.wasm.ExperimentalWasmInterop
+import kotlin.wasm.WasmExport
+
+@WasmExport("appd_handle")
+fun run() = component { r ->
+    when (r.target) {
+        // POST /loans
+        "Lend" -> {
+            val book = r.http.text("book")
+            val to = r.http.text("to")
+            created(entity("loan", book, "lend", to))
+        }
+        // GET /loans/:book
+        "Look" -> ok(entity("loan", r.http.param("book"), "look"))
+
+        // What one loan does. `r.id` is the book it is about.
+        "entity:loan" -> when (r.method) {
+            "lend" -> {
+                val who = state["to"]
+                if (!who.none) refuse(409, "${who.text} has it")
+                state["to"] = r.arg(0)
+                obj("book" to r.id, "to" to r.arg(0))
+            }
+            "look" -> obj("book" to r.id, "to" to state["to"])
+            else -> unknown(r)
+        }
+        else -> unknown(r)
+    }
+}
+
+fun main() {}
+```
+
+There is one function, and everything the component is asked arrives in it. A request for `POST /loans` comes as `Lend`, because the manifest says so. `Lend` takes a book and a name from what was sent, which is refused where one of them is missing. Then it asks the loan of that book to `lend` itself. That comes to the same function as `entity:loan`. Only there can anything be kept, with :rust[`state`]:go[`Put` and `Get`]:kotlin[`state`]: it is what this one loan remembers.
 
 ## Make it an application
 
@@ -132,7 +283,7 @@ Start it, in the folder this file is in:
 appd dev
 ```
 
-The first time this builds appd too. Then it builds what is in our folder, runs it, and says so:
+The first time takes longer, because what the component is built with is fetched and built too. Then it runs, and appd says so:
 
 ```console
 Listening on http://127.0.0.1:8787
@@ -243,7 +394,112 @@ fn handle(r: &Request) -> Result {
 }
 ```
 
-Save both files. `appd dev` builds the component again, puts it in the place of the one that ran, and says so in the first terminal:
+```go title="library/loans/main.go" {21-30}
+// Who has which book.
+package main
+
+import appd "github.com/nimbusxr/appd/sdk/go"
+
+func init() { appd.Handle(handle) }
+func main() {}
+
+func handle(r *appd.Request) (any, error) {
+	switch r.Target() {
+	// POST /loans
+	case "Lend":
+		book, err := r.HTTP().Text("book")
+		if err != nil {
+			return nil, err
+		}
+		to, err := r.HTTP().Text("to")
+		if err != nil {
+			return nil, err
+		}
+		rules, err := appd.Entries("loans", "rule")
+		if err != nil {
+			return nil, err
+		}
+		for _, rule := range rules {
+			_, err := appd.Invoke[any]("loans", rule, "may", book, to)
+			if err != nil {
+				return nil, err
+			}
+		}
+		loan, err := appd.Entity[any]("loan", book, "lend", to)
+		if err != nil {
+			return nil, err
+		}
+		return appd.Created(loan)
+	// GET /loans/:book
+	case "Look":
+		book := r.HTTP().Param("book")
+		loan, err := appd.Entity[any]("loan", book, "look")
+		if err != nil {
+			return nil, err
+		}
+		return appd.OK(loan)
+
+	// What one loan does. `r.ID` is the book it is about.
+	case "entity:loan":
+		switch r.Method {
+		case "lend":
+			if who := appd.Get[string]("to"); who != "" {
+				return nil, appd.Refuse(409, "%s has it", who)
+			}
+			to := appd.Arg[string](r, 0)
+			appd.Put("to", to)
+			return map[string]any{"book": r.ID, "to": to}, nil
+		case "look":
+			to := appd.Get[any]("to")
+			return map[string]any{"book": r.ID, "to": to}, nil
+		}
+	}
+	return appd.Unknown(r)
+}
+```
+
+```kotlin title="library/loans/src/wasmWasiMain/kotlin/Loans.kt" {15-17}
+// Who has which book.
+@file:OptIn(ExperimentalWasmInterop::class)
+
+import appd.*
+import kotlin.wasm.ExperimentalWasmInterop
+import kotlin.wasm.WasmExport
+
+@WasmExport("appd_handle")
+fun run() = component { r ->
+    when (r.target) {
+        // POST /loans
+        "Lend" -> {
+            val book = r.http.text("book")
+            val to = r.http.text("to")
+            for (rule in entries("loans", "rule")) {
+                invoke("loans", rule, "may", book, to)
+            }
+            created(entity("loan", book, "lend", to))
+        }
+        // GET /loans/:book
+        "Look" -> ok(entity("loan", r.http.param("book"), "look"))
+
+        // What one loan does. `r.id` is the book it is about.
+        "entity:loan" -> when (r.method) {
+            "lend" -> {
+                val who = state["to"]
+                if (!who.none) refuse(409, "${who.text} has it")
+                state["to"] = r.arg(0)
+                obj("book" to r.id, "to" to r.arg(0))
+            }
+            "look" -> obj("book" to r.id, "to" to state["to"])
+            else -> unknown(r)
+        }
+        else -> unknown(r)
+    }
+}
+
+fun main() {}
+```
+
+Save both files. `appd dev` builds the component again, which takes :rust[about a second]:go[less than a second]:kotlin[about ten seconds], puts it in the place of the one that ran, and says so in the first terminal:
 
 ```console stays
 [appd] library has the new loans (… s)
@@ -266,7 +522,7 @@ curl http://127.0.0.1:8787/library/main/loans/middlemarch
 
 `holds` keeps a book for somebody. It gets a folder too:
 
-```sh
+```sh rust
 mkdir -p holds/src
 ```
 
@@ -281,6 +537,32 @@ crate-type = ["cdylib"]
 
 [dependencies]
 appd = { git = "https://github.com/nimbusxr/appd" }
+```
+
+```sh go
+mkdir holds
+cd holds
+go mod init holds
+go get github.com/nimbusxr/appd/sdk/go
+cd ..
+```
+
+```sh kotlin
+mkdir -p holds/src/wasmWasiMain/kotlin
+```
+
+```kotlin title="library/holds/build.gradle.kts"
+plugins { kotlin("multiplatform") version "2.5.0" }
+
+repositories { mavenCentral() }
+
+kotlin {
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmWasi { binaries.executable() }
+    sourceSets.commonMain.dependencies {
+        implementation("us.nimbusxr.appd:component:0.1.+")
+    }
+}
 ```
 
 ```rust title="library/holds/src/lib.rs"
@@ -325,10 +607,110 @@ fn handle(r: &Request) -> Result {
 }
 ```
 
-`register` is how one component adds to another. Here it adds a rule to `loans`, and says that `Rule` answers for it.
+```go title="library/holds/main.go"
+// Keeps a book for somebody.
+package main
+
+import appd "github.com/nimbusxr/appd/sdk/go"
+
+func init() { appd.Handle(handle) }
+func main() {}
+
+func handle(r *appd.Request) (any, error) {
+	switch r.Target() {
+	// When this component starts: "ask me before you lend a book".
+	case "activate":
+		says := map[string]any{}
+		return nil, appd.Register("loans", "rule", "held", says, "Rule")
+	// `loans` asks: may this book go to this person?
+	case "Rule":
+		book, to := appd.Arg[string](r, 0), appd.Arg[string](r, 1)
+		held, err := appd.Entity[string]("hold", book, "look")
+		if err != nil {
+			return nil, err
+		}
+		if held != "" && held != to {
+			return nil, appd.Refuse(409, "kept for %s", held)
+		}
+		return nil, nil
+	// POST /holds
+	case "Hold":
+		book, err := r.HTTP().Text("book")
+		if err != nil {
+			return nil, err
+		}
+		who, err := r.HTTP().Text("for")
+		if err != nil {
+			return nil, err
+		}
+		hold, err := appd.Entity[any]("hold", book, "keep", who)
+		if err != nil {
+			return nil, err
+		}
+		return appd.Created(hold)
+
+	// What one hold does.
+	case "entity:hold":
+		switch r.Method {
+		case "keep":
+			who := appd.Arg[string](r, 0)
+			appd.Put("for", who)
+			return map[string]any{"book": r.ID, "for": who}, nil
+		case "look":
+			return appd.Get[string]("for"), nil
+		}
+	}
+	return appd.Unknown(r)
+}
+```
+
+```kotlin title="library/holds/src/wasmWasiMain/kotlin/Holds.kt"
+// Keeps a book for somebody.
+@file:OptIn(ExperimentalWasmInterop::class)
+
+import appd.*
+import kotlin.wasm.ExperimentalWasmInterop
+import kotlin.wasm.WasmExport
+
+@WasmExport("appd_handle")
+fun run() = component { r ->
+    when (r.target) {
+        // When this component starts: "ask me before you lend a book".
+        "activate" -> register("loans", "rule", "held", obj(), "Rule")
+        // `loans` asks: may this book go to this person?
+        "Rule" -> {
+            val held = entity("hold", r.arg(0).text, "look")
+            if (!held.none && held != r.arg(1)) {
+                refuse(409, "kept for ${held.text}")
+            }
+        }
+        // POST /holds
+        "Hold" -> {
+            val book = r.http.text("book")
+            val who = r.http.text("for")
+            created(entity("hold", book, "keep", who))
+        }
+
+        // What one hold does.
+        "entity:hold" -> when (r.method) {
+            "keep" -> {
+                state["for"] = r.arg(0)
+                obj("book" to r.id, "for" to r.arg(0))
+            }
+            "look" -> state["for"]
+            else -> unknown(r)
+        }
+        else -> unknown(r)
+    }
+}
+
+fun main() {}
+```
+
+:rust[`register`]:go[`Register`]:kotlin[`register`] is how one component adds to another. Here it adds a rule to `loans`, and says that `Rule` answers for it.
 
 :::tip[When there are many]
-The empty `json!({})` has room for what `holds` wants to say about its rule. If hundreds of rules are registered and you need three, `loans` can ask with `entries_where` for those that say a certain thing there, such as `"shelf": "novels"`. The others are not even sent.
+The empty :rust[`json!({})`]:go[`says`]:kotlin[`obj()`] has room for what `holds` wants to say about its rule. If hundreds of rules are registered and you need three, `loans` can ask with :rust[`entries_where`]:go[`EntriesWhere`]:kotlin[`entriesWhere`] for those that say a certain thing there, such as `"shelf": "novels"`. The others are not even sent.
 :::
 
 The manifest comes last this time: `appd dev` takes a folder for a component once it has one. `holds` needs `loans`, and has something to do when it starts:

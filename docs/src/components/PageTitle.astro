@@ -5,6 +5,7 @@ import Kind from './Kind.astro';
 import NoRelease from './NoRelease.astro';
 import Video from './Video.astro';
 import { KINDS } from '../lib/blocks';
+import { LANGUAGES, RUST_ONLY } from '../lib/languages.mjs';
 import { instead } from '../lib/release.mjs';
 const { id, entry } = Astro.locals.starlightRoute, kind = id.split('/')[0] as keyof typeof KINDS, none = instead(entry.data.needs);
 ---
@@ -12,11 +13,14 @@ const { id, entry } = Astro.locals.starlightRoute, kind = id.split('/')[0] as ke
 <h1 id="_top">{entry.data.title}</h1>
 {kind in KINDS && entry.data.description && <p class="lead">{entry.data.description}</p>}
 {entry.data.video && <div class="seen"><Video {...entry.data.video} /></div>}
+{RUST_ONLY.includes(id) && Object.entries(LANGUAGES).slice(1).map(([one, name]) => <p class={`so-far in-${one}`} data-pagefind-ignore>The components on this page are in Rust so far. The <a href={`/references/sdk-${one}/`}>SDK for {name}</a> says what the functions are called there.</p>)}
 {none && <div class="seen"><NoRelease {...none} /></div>}
 <style>
 	.which { display: flex; align-items: center; gap: 0.75rem; min-height: 3rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
 	.which :global(.kind) { height: 2.6rem; }
 	h1 { margin-top: 0.9rem; color: var(--sl-color-white); font-size: var(--sl-text-h1); font-weight: 500; line-height: 1.08; letter-spacing: -0.03em; text-wrap: balance; }
-	.seen { margin-top: 2rem; }
+	.seen, .so-far { margin-top: 2rem; }
+	.so-far { padding: 1rem 1.5rem; background: var(--pane); }
+	.so-far a { color: var(--sl-color-text-accent); }
 	.lead { margin-top: 1rem; color: var(--sl-color-gray-3); font-size: 1.15rem; line-height: 1.5; text-wrap: pretty; }
 </style>
