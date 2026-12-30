@@ -37,6 +37,33 @@ Three weeks are long for a guide, so here a loan lasts ten seconds. The loan not
          }
 ```
 
+```diff lang="go" title="library/loans/main.go"
+ 			appd.Put("to", to)
++			appd.Put("until", appd.Now()+10_000)
+ 			return map[string]any{"book": r.ID, "to": to}, nil
+ 		case "look":
+ 			to := appd.Get[any]("to")
+-			return map[string]any{"book": r.ID, "to": to}, nil
++			return map[string]any{
++				"book":     r.ID,
++				"to":       to,
++				"reminded": appd.Has("reminded"),
++			}, nil
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+                 state["to"] = r.arg(0)
++                state["until"] = now() + 10_000
+                 obj("book" to r.id, "to" to r.arg(0))
+             }
+-            "look" -> obj("book" to r.id, "to" to state["to"])
++            "look" -> obj(
++                "book" to r.id,
++                "reminded" to state.has("reminded"),
++                "to" to state["to"],
++            )
+```
+
 And this is what runs:
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
@@ -53,13 +80,13 @@ And this is what runs:
 +            }
 +            ok(Value::Null)
 +        }
-+        // In how many seconds it is over. Null: there is nothing to remind of.
++        // How many seconds are left. Null: nobody is to be reminded.
 +        ("entity:loan", "left") => {
-+            if state::get("reminded").is_some() {
++            let until = int(&state::get("until").unwrap_or_default());
++            if until == 0 || state::get("reminded").is_some() {
 +                return Ok(Value::Null);
 +            }
-+            let left = |until| (int(&until) - now() as i64 + 999) / 1000;
-+            Ok(json!(state::get("until").map(left)))
++            Ok(json!((until - now() as i64 + 999) / 1000))
 +        }
 +        ("entity:loan", "reminded") => {
 +            state::put("reminded", &json!(true));
@@ -68,7 +95,74 @@ And this is what runs:
          _ => unknown(r),
 ```
 
-`Remind` is told which record was changed, `{ "kind": "loan", "id": "emma" }`, and nothing about what was done to it. It looks at the loan and decides from that. There is still time: `again` asks appd to run it once more after so many seconds. The time is over: it reminds the reader, and notes that it did.
+```diff lang="go" title="library/loans/main.go"
++	// After a loan was changed.
++	case "Remind":
++		book := appd.Arg[map[string]string](r, 0)["id"]
++		left, err := appd.Entity[*int64]("loan", book, "left")
++		if err != nil {
++			return nil, err
++		}
++		switch {
++		case left == nil: // nobody has it, or they know already
++		case *left > 0:
++			err = appd.Again(uint32(*left))
++		default:
++			// Here a letter would be sent, with `Outside`.
++			_, err = appd.Entity[any]("loan", book, "reminded")
++		}
++		if err != nil {
++			return nil, err
++		}
++		return appd.OK(nil)
++
+ 	// What one loan does. `r.ID` is the book it is about.
+ …
++		// How many seconds are left. Nil: nobody is to be reminded.
++		case "left":
++			until := appd.Get[int64]("until")
++			if until == 0 || appd.Has("reminded") {
++				return nil, nil
++			}
++			return (until - appd.Now() + 999) / 1000, nil
++		case "reminded":
++			appd.Put("reminded", true)
++			return nil, nil
+ 		}
+ 	}
+ 	return appd.Unknown(r)
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
++        // After a loan was changed.
++        "Remind" -> {
++            val book = r.arg(0)["id"].text
++            val left = entity("loan", book, "left")
++            when {
++                left.none -> {} // nobody has it, or they know already
++                left.int > 0 -> again(left.int.toInt())
++                // Here a letter would be sent, with `outside`.
++                else -> entity("loan", book, "reminded")
++            }
++            ok(null)
++        }
++
+         // What one loan does. `r.id` is the book it is about.
+ …
++            // How many seconds are left, or null: remind nobody.
++            "left" -> {
++                val until = state["until"]
++                if (until.none || state.has("reminded")) null
++                else (until.int - now() + 999) / 1000
++            }
++            "reminded" -> {
++                state["reminded"] = true
++            }
+             else -> unknown(r)
+         }
+```
+
+`Remind` is told which record was changed, `{ "kind": "loan", "id": "emma" }`, and nothing about what was done to it. It looks at the loan and decides from that. There is still time: :rust[`again`]:go[`Again`]:kotlin[`again`] asks appd to run it once more after so many seconds. The time is over: it reminds the reader, and notes that it did.
 
 Save both files:
 
@@ -115,16 +209,16 @@ Now try to make it forget. Lend another book, end `appd dev` with Ctrl-C right a
 - **One at a time for each record.** If a loan is changed while `Remind` runs for it, that is followed by another run.
 - **Several changes may share one run**, if they come before it begins. So go by how the record is, and not by how often you are called. If you need to know what happened, write that down in the record.
 - **It is run again until it succeeds.** If it refuses, or breaks off, it is run again after 2, 4, 8 seconds, and in the end every 17 minutes. When the record is changed meanwhile, at once. Each failure is a line in what appd writes.
-- **What it stores in its own record calls no other run.** Our `reminded` would go round in a circle otherwise. Only `again` does.
+- **What it stores in its own record calls no other run.** Our `reminded` would go round in a circle otherwise. Only :rust[`again`]:go[`Again`]:kotlin[`again`] does.
 - **It runs as nobody.** There is no reader who asks. A component whose `when` asks for somebody is not there for it.
 
 :::caution[What another system does may be done twice]
-If a machine dies in the middle, appd goes on with the same run, and `outside` asks under the same name as before (in the header `Idempotency-Key`), so a system that goes by such names does it once. But a run that fails is followed by a new one, and that asks under a new name. So do first what may be refused, then ask the other system, and note it right after, as `Remind` does.
+If a machine dies in the middle, appd goes on with the same run, and :rust[`outside`]:go[`Outside`]:kotlin[`outside`] asks under the same name as before (in the header `Idempotency-Key`), so a system that goes by such names does it once. But a run that fails is followed by a new one, and that asks under a new name. So do first what may be refused, then ask the other system, and note it right after, as `Remind` does.
 :::
 
 ## Long work
 
-Work that takes minutes is done in the same way, in short parts. A record says what is left to do. Each run does the next part, notes how far it got, and says `again(1)` while there is more. In between, a machine may be replaced, and a new version of the component does the next part. To pause it, write into the record that it is paused: the next run sees that, and does not ask for another.
+Work that takes minutes is done in the same way, in short parts. A record says what is left to do. Each run does the next part, notes how far it got, and says :rust[`again(1)`]:go[`Again(1)`]:kotlin[`again(1)`] while there is more. In between, a machine may be replaced, and a new version of the component does the next part. To pause it, write into the record that it is paused: the next run sees that, and does not ask for another.
 
 A run may compute for as long as any request. [What a component may take](/references/composition/#limits) says how long that is.
 
@@ -133,7 +227,7 @@ A run may compute for as long as any request. [What a component may take](/refer
 | | |
 |---|---|
 | It has to happen before anybody gets an answer | Do it in the request, as `Lend` asks its rules |
-| It has to follow a change, or has its own time for each record | `after`, and `again` in it |
+| It has to follow a change, or has its own time for each record | `after`, and :rust[`again`]:go[`Again`]:kotlin[`again`] in it |
 | It has to be looked for, and no record says so | [`every`](/references/manifest/#every): once an hour, whatever happens |
 
 ## With no connection
@@ -143,7 +237,7 @@ A device that your operator enrolled, or the server of a building, goes on by it
 Two things follow from that:
 
 - **Both have to come to the same.** While the line is cut, the origin and the device each run what they know of. That works if a run goes by how the record is.
-- **What only another system can do waits.** `outside` is refused on a device that is cut off. The run fails, is tried again, and succeeds at the origin.
+- **What only another system can do waits.** A question with :rust[`outside`]:go[`Outside`]:kotlin[`outside`] is refused on a device that is cut off. The run fails, is tried again, and succeeds at the origin.
 
 If something must not happen on a device at all, say so:
 

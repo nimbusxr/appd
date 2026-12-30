@@ -45,14 +45,15 @@ A real service has an address with `https`. Ours is on this machine, so that you
 
 ## Ask it
 
-`outside` takes the name of the service, a path, and what to send. In `loans`, we do that once the book is lent:
+:rust[`outside`]:go[`Outside`]:kotlin[`outside`] takes the name of the service, a path, and what to send. In `loans`, we do that once the book is lent:
 
 ```diff lang="rust" title="library/loans/src/lib.rs"
 -            created(entity("loan", &book, "lend", json!([to]))?)
 +            let loan = entity("loan", &book, "lend", json!([to]))?;
 +            undo("Undo", "lend", json!([book]))?;
-+            let text = json!({ "to": to, "text": format!("Enjoy {book}!") });
-+            outside("texts", "/messages", text)?;
++            let said = format!("Enjoy {book}!");
++            let message = json!({ "to": to, "text": said });
++            outside("texts", "/messages", message)?;
 +            created(loan)
          }
  …
@@ -70,14 +71,57 @@ A real service has an address with `https`. Ours is on this machine, so that you
          ("entity:loan", "look") => {
 ```
 
+```diff lang="go" title="library/loans/main.go"
++		if err := appd.Undo("Undo", "lend", book); err != nil {
++			return nil, err
++		}
++		said := "Enjoy " + book + "!"
++		message := map[string]any{"to": to, "text": said}
++		_, err = appd.Outside("texts", "/messages", message)
++		if err != nil {
++			return nil, err
++		}
+ 		return appd.Created(loan)
+ …
++	// The lending came to nothing after all.
++	case "Undo":
++		book := appd.Arg[string](r, 0)
++		return appd.Entity[any]("loan", book, "back")
++
+ 	// What one loan does. `r.ID` is the book it is about.
+ …
++		case "back":
++			appd.Delete("to")
++			return nil, nil
+ 		case "look":
+```
+
+```diff lang="kotlin" title="library/loans/src/wasmWasiMain/kotlin/Loans.kt"
+-            created(entity("loan", book, "lend", to))
++            val loan = entity("loan", book, "lend", to)
++            undo("Undo", "lend", book)
++            val message = obj("text" to "Enjoy $book!", "to" to to)
++            outside("texts", "/messages", message)
++            created(loan)
+         }
+ …
++        // The lending came to nothing after all.
++        "Undo" -> entity("loan", r.arg(0).text, "back")
++
+         // What one loan does. `r.id` is the book it is about.
+ …
++            "back" -> state.delete("to")
+             "look" -> obj("book" to r.id, "to" to state["to"])
+```
+
 ```console stays
 [appd] library has the new loans (… s)
 ```
 
-We come to `undo` in a moment. First let us see what the service is asked. `nc`, which your machine most likely has, can play its part: it takes one request, answers it, and here it keeps what it was sent in a file.
+We come to :rust[`undo`]:go[`Undo`]:kotlin[`undo`] in a moment. First let us see what the service is asked. `nc`, which your machine most likely has, can play its part: it takes one request and answers it, a second after it was started. Here it keeps what it was sent in a file.
 
 ```sh
-printf 'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}' | nc -l 9000 > asked.txt &
+(sleep 1; printf 'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}') | nc -l 9000 > asked.txt &
 curl -X POST http://127.0.0.1:8787/library/main/loans -d '{"book": "persuasion", "to": "Ada"}'
 cat asked.txt
 ```
@@ -101,7 +145,7 @@ The key is there, and `loans` never saw it.
 A service may refuse. Let ours do that:
 
 ```sh
-printf 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 36\r\n\r\n{"message":"Grace has no telephone"}' | nc -l 9000 > asked.txt &
+(sleep 1; printf 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 36\r\n\r\n{"message":"Grace has no telephone"}') | nc -l 9000 > asked.txt &
 curl -X POST http://127.0.0.1:8787/library/main/loans -d '{"book": "villette", "to": "Grace"}'
 curl http://127.0.0.1:8787/library/main/loans/villette
 ```
@@ -119,7 +163,7 @@ curl http://127.0.0.1:8787/library/main/loans/villette
 }
 ```
 
-The refusal went to whoever asked, and *Villette* is on its shelf again. That was `undo`: it says what to do if the request comes to nothing after all, and appd does it. Say it right after what it takes back.
+The refusal went to whoever asked, and *Villette* is on its shelf again. That was :rust[`undo`]:go[`Undo`]:kotlin[`undo`]: it says what to do if the request comes to nothing after all, and appd does it. Say it right after what it takes back.
 
 ## If it does not answer
 
@@ -129,11 +173,23 @@ If yours does not know it, find out first whether it was done, with a question o
 
 | To | Use |
 |---|---|
-| have something done once, and hear a refusal as an error | `outside` |
-| ask for something with a `POST` that changes nothing | `outside_look` |
-| say the method yourself, and hear every answer with its status | `outside_http` |
+| have something done once, and hear a refusal as an error | :rust[`outside`]:go[`Outside`]:kotlin[`outside`] |
+| ask for something with a `POST` that changes nothing | :rust[`outside_look`]:go[`OutsideLook`]:kotlin[`outsideLook`] |
+| say the method yourself, and hear every answer with its status | :rust[`outside_http`]:go[`OutsideHTTP`]:kotlin[`outsideHttp`] |
 
-If nobody answers a question that changes nothing, your component is told so after a few seconds, and can go on without. [The SDK's reference](/references/sdk-rust/#systems-outside) has each of them.
+If nobody answers a question that changes nothing, your component is told so after a few seconds, and can go on without.
+
+:::rust
+[The SDK's reference](/references/sdk-rust/#systems-outside) has each of them.
+:::
+
+:::go
+[The SDK's reference](/references/sdk-go/#systems-outside) has each of them.
+:::
+
+:::kotlin
+[The SDK's reference](/references/sdk-kotlin/#systems-outside) has each of them.
+:::
 
 ## On a device
 
@@ -144,7 +200,7 @@ If the component is to go on [without a connection](/guides/offline/), give the 
 - `messages` has the `outside` in its configuration, and [provides](/tutorials/first-app/#let-others-have-a-say) something that sends a message. It stays at the origin.
 - `loans` asks `messages`, and may be copied to devices.
 
-On a device that is cut off, `loans` then hears that `messages` cannot be reached (`error.offline()`), and can lend the book all the same. When the device is connected again the origin does the loan once more, and this time the message goes out.
+On a device that is cut off, `loans` then hears that `messages` cannot be reached (:rust[`error.offline()`]:go[`appd.Offline(err)`]:kotlin[`error.offline`]), and can lend the book all the same. When the device is connected again the origin does the loan once more, and this time the message goes out.
 
 ## If the key goes somewhere else
 
