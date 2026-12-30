@@ -409,7 +409,8 @@ passes then. If it does not, nothing that person did persists: it is all held as
 
 A secret never leaves the origin: configuration names it (`{ $secret: payments/provider-key }`),
 the origin keeps the value (`appd secret`), and a component whose configuration names one
-cannot be embedded.
+cannot be embedded. A key that is written out is refused, and of the systems outside that a component asks a device is
+told the names only (ADR 156).
 
 What runs is signed. A team signs its artifacts, the operator signs which teams an
 application trusts, and the origin signs what it sends a node. A node given the operator's

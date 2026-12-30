@@ -20,6 +20,7 @@
 use crate::conditions::{hold_in, named, of_nodes, Held};
 use crate::data::{Answer, Asking, Published};
 use crate::method::looks;
+use crate::outside;
 use crate::sign;
 use appd_engine::{unanswered, Allow, Copying, EpisodeView, Own, Snapshot};
 use serde::{Deserialize, Serialize};
@@ -136,7 +137,8 @@ pub fn wanted(p: &Published, scopes: Option<&[String]>, held: &Held, pages: bool
 }
 
 /// The published structure as a node is told it: every component it may know of, and the
-/// configuration of those it is given and of no other.
+/// configuration of those it is given and of no other. Of the systems outside it is told the names only: a node asks none
+/// of them, so where they are and whatever is said to them stays here, whoever wrote what there.
 ///
 /// What it may not know of is left out whole: the component, its addresses, what it registered
 /// with others and what was registered with it, and whatever waits for any of that. Where a
@@ -148,9 +150,7 @@ fn structure(p: &Published, scopes: Option<&[String]>, held: &Held) -> Snapshot 
     out.episodes.retain(|key, _| known.contains(key));
     for ep in out.episodes.values_mut() {
         let runs = given(ep, scopes, held);
-        if !runs {
-            ep.config = Value::Null;
-        }
+        ep.config = if runs { outside::named(&ep.config) } else { Value::Null };
         ep.view.retain(|_, target| {
             if !known.contains(&target.episode) && p.snapshot.episodes.contains_key(&target.episode) {
                 target.episode.clear();
@@ -185,7 +185,10 @@ fn structure(p: &Published, scopes: Option<&[String]>, held: &Held) -> Snapshot 
 /// somebody has signed in.
 pub fn listed(p: &Published, scopes: Option<&[String]>, held: &Held, nodes: &[Enrolled]) -> String {
     let known: Vec<&String> = p.snapshot.episodes.iter().filter(|(_, ep)| told(ep, scopes, held)).map(|(key, _)| key).collect();
-    sign::sha256hex(sign::canonical(&json!([nodes, kept(p, held), known])).as_bytes())[..16].to_string()
+    // (A node that holds what an earlier appd told it of the systems outside lets go of that: it is told anew.)
+    let asks: Vec<&String> = p.snapshot.episodes.iter().filter(|(_, ep)| given(ep, scopes, held) && ep.config["outside"].is_object()).map(|(key, _)| key).collect();
+    let all = if asks.is_empty() { json!([nodes, kept(p, held), known]) } else { json!([nodes, kept(p, held), known, { "names": asks }]) };
+    sign::sha256hex(sign::canonical(&all).as_bytes())[..16].to_string()
 }
 
 /// Whose a bundle is, and what holds for them.
@@ -442,6 +445,7 @@ fn absent(ep: &EpisodeView, scopes: Option<&[String]>, held: &Held) -> String {
         return match ep.held.as_deref() {
             _ if ep.may.as_ref().and_then(Allow::conditions).is_none() => "its team does not say it may be embedded",
             Some("secret") => "its configuration names a secret, and a secret never leaves the origin",
+            Some("key") => "its configuration has something in it that looks like a key, and that never leaves the origin",
             _ => "the composition holds it back",
         }.into();
     };
@@ -747,6 +751,22 @@ mod tests {
         assert_eq!(said["snapshot"]["tables"]["web/cap:board"].as_array().unwrap().len(), 6);
         assert_ne!(listed(&p, None, &member.held, &[]), listed(&p, None, &stranger.held, &[]));
         assert_eq!(said["listed"], json!(listed(&p, None, &member.held, &[])));
+    }
+
+    #[test]
+    fn no_node_is_told_where_a_system_outside_is_or_what_it_is_asked_with() {
+        let (mut p, enrolled) = (published(), holder(Some(&["web"]), &[HOUSE, "web/cap:house-device"]));
+        let (before, stranger) = (listed(&p, enrolled.scopes.as_deref(), &enrolled.held, &[]), holder(None, &[]));
+        // As one was applied before a key that is written out was refused.
+        let to = json!({ "url": "https://pay.example", "key": "sk_written_out", "headers": { "x-api-key": "k_written_out" } });
+        p.snapshot.episodes.get_mut("web/board#1").unwrap().config = json!({ "of": "board", "outside": { "provider": to } });
+        for whose in [&enrolled, &stranger] {
+            let said = sent(&p, whose);
+            assert_eq!(said["snapshot"]["episodes"]["web/board#1"]["config"], json!({ "of": "board", "outside": { "provider": {} } }));
+            assert!(!said.to_string().contains("written_out") && !said.to_string().contains("pay.example"));
+        }
+        // And one that was told more by an earlier appd asks for it anew, though the composition is the same.
+        assert_ne!(listed(&p, enrolled.scopes.as_deref(), &enrolled.held, &[]), before);
     }
 
     #[test]

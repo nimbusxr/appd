@@ -289,7 +289,7 @@ export class Supervisor extends DurableObject<Env> {
 
   /** Run a variant of a component beside it, for an audience; or change the one of that name. */
   variant(app: string, scope: string, name: string, variant: string, input: VariantInput, force: boolean, team?: string, stop: string[] = []) {
-    return this.change(app, "variant", async () => { const spec = this.variantOf(variant, input, await this.named([{ artifact: input?.artifact }])); return this.edited(team, scope, name, () => this.engine({ op: "setVariant", scope, name, variant, spec, force, stop })); });
+    return this.change(app, "variant", async () => { const named = await this.named([{ artifact: input?.artifact }]), spec = this.variantOf(variant, input, named, this.engine({ op: "said", scope, name })?.embed); return this.edited(team, scope, name, () => this.engine({ op: "setVariant", scope, name, variant, spec, force, stop })); });
   }
 
   /** Take a variant away: everyone is back on the component itself. */
@@ -410,8 +410,8 @@ export class Supervisor extends DurableObject<Env> {
     // The manifest is as its author wrote it; the engine fills in whatever it leaves out.
     const spec: EntrySpec = { artifact: found.artifact, manifest: found.manifest as Manifest, config: typeof input === "string" ? null : (input.config ?? null) as JsonValue };
     if (typeof input === "string") return spec;
-    const unsaid = ask({ op: "passwordUnsaid", config: spec.config as any });
-    if (unsaid) throw new Refusal("BAD_OUTSIDE", unsaid);
+    const wrong = ask({ op: "miswritten", config: spec.config as any, manifest: spec.manifest as any, embed: (input.embed ?? null) as any });
+    if (wrong) throw new Refusal(wrong.code, wrong.message);
     const unread = Object.keys(input).find((key) => !SAID.includes(key));
     if (unread) throw new Refusal("BAD_ENTRY", `nothing reads "${unread}" of ${ref}: a component of a composition says ${SAID.join(", ")}`);
     if (input.audience !== undefined && input.audience !== null) spec.audience = audience(input.audience);
@@ -436,13 +436,13 @@ export class Supervisor extends DurableObject<Env> {
       if (!(web.manifest as any).files) throw new Refusal("BAD_WEB", `"web" names files a browser is given, and ${input.web} is a component`);
       spec.web = web.artifact;
     }
-    for (const [name, variant] of Object.entries(input.variants ?? {})) (spec.variants ??= {})[name] = this.variantOf(name, variant, named);
+    for (const [name, variant] of Object.entries(input.variants ?? {})) (spec.variants ??= {})[name] = this.variantOf(name, variant, named, input.embed);
     return spec;
   }
 
-  private variantOf(name: string, input: VariantInput, named: Finds): VariantSpec {
+  private variantOf(name: string, input: VariantInput, named: Finds, embed: unknown): VariantSpec {
     if (input?.audience === undefined || input.audience === null) throw new Refusal("BAD_AUDIENCE", `variant "${name}" needs an audience: who gets it instead of the component itself`);
-    const { artifact, manifest, config } = this.specOf({ artifact: input.artifact, config: input.config }, named);
+    const { artifact, manifest, config } = this.specOf({ artifact: input.artifact, config: input.config, embed }, named);
     return { artifact, manifest, config, audience: audience(input.audience) };
   }
 

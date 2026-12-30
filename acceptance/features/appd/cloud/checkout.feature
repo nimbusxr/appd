@@ -31,9 +31,9 @@ Feature: A region is lost while a shopper pays
     And a 2nd ordered PUT request to /_admin/apps/<store>/scopes/ecommerce/components/payments
     And a request payload using an application/json empty content template for 2nd ordered request
     And the request payload properties for 2nd ordered request are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_<store>                        |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_<store>                |
     And the 2nd ordered request is executed
     And a 3rd ordered PUT request to /<store>/ecommerce/inventory/online/mug
     And the request header authorization is "Bearer key-maya-70c3e9d2" for 3rd ordered request
@@ -87,9 +87,9 @@ Feature: A region is lost while a shopper pays
     And a 2nd ordered PUT request to /_admin/apps/card-done/scopes/ecommerce/components/payments
     And a request payload using an application/json empty content template for 2nd ordered request
     And the request payload properties for 2nd ordered request are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_card-done                      |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_card-done              |
     And the 2nd ordered request is executed
     And a 3rd ordered PUT request to /card-done/ecommerce/inventory/online/mug
     And the request header authorization is "Bearer key-maya-70c3e9d2" for 3rd ordered request

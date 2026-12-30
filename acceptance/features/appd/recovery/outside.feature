@@ -28,9 +28,9 @@ Feature: What is done outside is done once, or undone
     Given a POST request to /_admin/apps/outside-lost/scopes/shop/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_outside_lost                   |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_outside_lost           |
     And the request is executed
     And a 2nd ordered POST request to /outside-lost/shop/payments
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -74,9 +74,9 @@ Feature: What is done outside is done once, or undone
     Given a POST request to /_admin/apps/outside-declined/scopes/shop/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_outside_declined               |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_outside_declined       |
     And the request is executed
     And a 2nd ordered POST request to /outside-declined/shop/payments
     And a request payload using an application/json empty content template for 2nd ordered request
@@ -103,9 +103,9 @@ Feature: What is done outside is done once, or undone
     And a POST request to /_admin/apps/outside-died/scopes/shop/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_outside_died                   |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_outside_died           |
     And the request is executed
     And the outage command is run with 'interrupt acceptance/features/appd/recovery/interrupt-charge.json --once http://127.0.0.1:8789/books/sk_outside_died:times=1'
     And a GET request to /books/sk_outside_died on provider
@@ -128,9 +128,9 @@ Feature: What is done outside is done once, or undone
     And a POST request to /_admin/apps/outside-left/scopes/shop/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_outside_left                   |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_outside_left           |
     And the request is executed
     And a GET request to /books/sk_outside_left on provider
     When the outage command is run with 'interrupt acceptance/features/appd/recovery/interrupt-charge-no-key.json --once http://127.0.0.1:8789/books/sk_outside_left:times=1'
@@ -153,9 +153,9 @@ Feature: What is done outside is done once, or undone
     And a 2nd ordered PUT request to /_admin/apps/outside-refused/scopes/ecommerce/components/payments
     And a request payload using an application/json empty content template for 2nd ordered request
     And the request payload properties for 2nd ordered request are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_outside_refused                |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_outside_refused        |
     And the 2nd ordered request is executed
     And a 3rd ordered PUT request to /outside-refused/ecommerce/inventory/online/mug
     And a request payload using an application/json empty content template for 3rd ordered request
@@ -217,9 +217,9 @@ Feature: What is done outside is done once, or undone
     And a 2nd ordered PUT request to /_admin/apps/outside-dead/scopes/ecommerce/components/payments
     And a request payload using an application/json empty content template for 2nd ordered request
     And the request payload properties for 2nd ordered request are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_outside_dead                   |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_outside_dead           |
     And the 2nd ordered request is executed
     And a 3rd ordered PUT request to /outside-dead/ecommerce/inventory/online/mug
     And a request payload using an application/json empty content template for 3rd ordered request
@@ -278,9 +278,9 @@ Feature: What is done outside is done once, or undone
     And a 2nd ordered PUT request to /_admin/apps/outside-stuck/scopes/ecommerce/components/payments
     And a request payload using an application/json empty content template for 2nd ordered request
     And the request payload properties for 2nd ordered request are:
-      | artifact                    | payments@1.0.0                    |
-      | config.outside.provider.url | http://provider.localhost:8789/v1 |
-      | config.outside.provider.key | sk_outside_stuck                  |
+      | artifact                            | payments@1.0.0                    |
+      | config.outside.provider.url         | http://provider.localhost:8789/v1 |
+      | config.outside.provider.key.$secret | made-up/sk_outside_stuck          |
     And the 2nd ordered request is executed
     And a 3rd ordered PUT request to /outside-stuck/ecommerce/inventory/online/mug
     And a request payload using an application/json empty content template for 3rd ordered request

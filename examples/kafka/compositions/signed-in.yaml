@@ -22,7 +22,7 @@ compositions:
               # `true` where the brokers' certificates are from an authority that browsers trust. `own`: from your own, whose certificate appd was started with (--authority).
               tls: own
               user: console
-              # The password itself, or the name of a secret: no component sees it either way.
+              # The name of a secret: no component sees what it is.
               password: { $secret: kafka/console }
               # What Kafka hears first, by PLAIN: in which way somebody signs in (SaslHandshake), and then as whom and with what (SaslAuthenticate). appd writes it, and no component sees it.
               says:
