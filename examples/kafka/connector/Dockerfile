@@ -1,6 +1,6 @@
 # Compiles this connector, and puts it into a folder with what of Debezium makes its messages, as Debezium ships it (3.8.0.Final):
 #   docker build --output <folder> examples/kafka/connector
-# That folder is mounted into Kafka's own image. No image comes of this.
+# The folder `appd-events` in it is mounted into Kafka's own image. No image comes of this.
 #
 # Debezium's files come from Maven Central, where what was released stays as it is. (Debezium's own image is made anew every night under the same
 # name, and the one of the day before is deleted: whoever named one exactly had it for a day.)
@@ -21,6 +21,7 @@ RUN mkdir /made /plugin && cd /made \
  && javac --release 21 -Xlint:all,-serial -proc:none -Werror -cp "/libs/*" -d . /src/appd/events/*.java \
  && cp -r /src/META-INF . && jar --create --file /plugin/appd-events.jar appd META-INF
 
+# (In a folder of its own, which everybody may open: on Linux the one that Docker makes is for its owner only, and Kafka runs as somebody else.)
 FROM scratch
-COPY --from=debezium / /
-COPY --from=made /plugin /
+COPY --from=debezium / /appd-events/
+COPY --from=made /plugin /appd-events/
