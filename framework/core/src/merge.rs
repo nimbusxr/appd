@@ -180,6 +180,9 @@ fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
     }
 }
 
+/// Under which name the origin writes (framework/host/src/entity.ts). A node writes under its key.
+pub const ORIGIN: &str = "origin";
+
 /// Everything the host keeps about a record settled by merge.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct Doc {
@@ -257,7 +260,12 @@ pub fn join(a: &Doc, b: &Doc) -> Doc {
 
 /// Take another node's copy into mine, except for what it says I wrote.
 pub fn join_from(mine: &Doc, theirs: &Doc, me: &str) -> Doc {
-    join(mine, &Doc { keys: theirs.keys.iter().filter_map(|(key, cell)| cell.without(me).map(|cell| (key.clone(), cell))).collect() })
+    join(mine, &without(theirs, me))
+}
+
+/// This copy without what `node` is said to have written.
+pub fn without(doc: &Doc, node: &str) -> Doc {
+    Doc { keys: doc.keys.iter().filter_map(|(key, cell)| cell.without(node).map(|cell| (key.clone(), cell))).collect() }
 }
 
 /// What `me` added to each counter between two states of a record, less what it took away.
@@ -341,6 +349,7 @@ mod tests {
         assert_eq!(view(&join_from(&mine, &forged, "origin"))["onHand"], json!(10));
         let theirs = absorb(&mine, &stock(), &state(&[("onHand", json!(7))]), "a", 2);
         assert_eq!(view(&join_from(&mine, &theirs, "origin"))["onHand"], json!(7));
+        assert_eq!((view(&without(&theirs, "origin"))["onHand"].clone(), view(&without(&theirs, "a"))["onHand"].clone()), (json!(-3), json!(10)));
     }
 
     #[test]
