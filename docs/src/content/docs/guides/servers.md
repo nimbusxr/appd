@@ -350,6 +350,8 @@ sudo chown 10001 outside/outside.json
 sudo chmod 600 outside/outside.json
 ```
 
+Is there another printer one day, change the file. The server reads it again by itself, and goes by the new one a few seconds later. What is being printed at that moment ends where it began.
+
 Then enroll the server at the origin, and say what it may ask. The first command shows the server's own `key`, by which the origin knows it:
 
 ```sh unrun
@@ -365,8 +367,20 @@ Which server asks what is in the answer of `appd embeds library enrolled`.
 - **No key comes from the origin.** You put each one where it is used. With many buildings, whatever brings files to your servers does it, such as Kubernetes or Ansible.
 - **Give each building a key of its own**, if your provider lets you. Is a server lost, you cancel that one, and the others go on.
 - **Keep the file out of Git.** There is a key in it.
-- **Three servers in one building** need the same file each. To change it, stop all three, put the new one on each, and start them again.
+- **Three servers in one building** need the same file each. Put a new one on them in any order. They go on with the old one until the last of them has it, and then all go by the new one.
+- **Is something wrong with it?** Then the server goes on with the last file that was in order. `appd embeds library enrolled` says what is wrong, and which server still lacks the new file.
 - **While the server is off, nobody reaches its printer.** Your components [are told](/guides/providers/#when-nobody-knows).
+
+## Another password for the bucket
+
+If yours changes from time to time, give it to the servers in a file, which they read again when it changes. Put it into a folder that each of them has as `/login`:
+
+```ini title="login/bucket"
+AWS_ACCESS_KEY_ID=appd-2027
+AWS_SECRET_ACCESS_KEY=…
+```
+
+Make the new password first, write it into the file on each server, and only then take the old one away. For a login that is good for an hour, add its `AWS_SESSION_TOKEN`.
 
 ## A new version of appd
 

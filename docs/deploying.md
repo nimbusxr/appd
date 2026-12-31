@@ -77,7 +77,7 @@ that is how it knows who ran there before.
 | Setting | |
 |---|---|
 | `APPD_OPERATORS` | The public keys of whoever may manage it: `<name>=<key>`, with commas between them (`appd keygen` makes one). Without it, nobody can |
-| `BUCKET`, `AWS_...`, `WORKERD_CLUSTER_KEY` | As for an edge server, below |
+| `BUCKET`, `AWS_...`, `WORKERD_CLUSTER_KEY` | As for an edge server, below. The [login for the bucket](#the-login-for-the-bucket) may be in a file |
 | `APPD_ADDRESS` | Where the others reach this one, on port 7000: the container's own address, unless it is set. It has to be set where containers on two machines cannot reach each other. The same for an edge server |
 | `LIMIT_MB` | From which size a process is replaced by an empty one. Three quarters of the machine's memory, or of the container's, unless it is set. Where neither the container nor this sets a limit, one that has grown to twice what it began with is also replaced once less than a tenth of the machine's memory is left: one at a time, a minute apart at least, among those that share a bucket (two clouds on one machine know nothing of each other) |
 | `APPD_THREADS` | How many threads it has. One for each core, as far as `LIMIT_MB` has 500 MB for each, unless it is set |
@@ -147,7 +147,8 @@ The image says nothing about where it runs. These settings do:
 | `WORKERD_CLUSTER_KEY` | How the servers of one place know each other: 32 random bytes or more, for a single one as well. One with another key than those that run does not start, and its log says so ([ADR 131](adrs/0131-one-with-another-key-does-not-start-beside-the-others.md)). To change it, stop all of them first |
 | `LIMIT_MB` | From which size a process is replaced by an empty one. An edge server has one thread: it is one node |
 | `APPD_OPERATOR` | The operator's key. With it, only components that the operator's teams signed run here |
-| `/outside/outside.json` | A file, and no setting: the [systems outside](#systems-outside-that-it-asks-by-itself) that it asks by itself. Left out: none |
+| `/login/bucket` | A file, and no setting: the [login for the bucket](#the-login-for-the-bucket), if it is to change while it runs. For the cloud too. `AWS_CREDENTIALS_FILE` names another place for it |
+| `/outside/outside.json` | A file, and no setting: the [systems outside](#systems-outside-that-it-asks-by-itself) that it asks by itself. Left out: none. It may change while it runs |
 
 It runs as user 10001, not as root, and writes nowhere but to `/state`, which has to be that user's
 (`fsGroup: 10001` on Kubernetes). It needs no capabilities, and its own files may be read-only. [What keeps
@@ -195,12 +196,32 @@ The file is `/outside/outside.json` in the container. Compose takes it from the 
 mount a Secret there, with `defaultMode: 0440` and the pod's `fsGroup: 10001`.
 
 - **Only appd may read it.** Give it to the user it runs as: `chown 10001 outside.json && chmod 600 outside.json`. With a file that everybody on the machine may read, or one that is not
-  in order, no server starts, and its log says why. It is a file and no variable because `docker inspect` shows variables.
-- **It is the same on all servers of a place.** They are one node, which is in one of them at a time. One with another file than those that run does not start, as with another
-  `WORKERD_CLUSTER_KEY`. The bucket has a fingerprint for that, made with that key.
-- **To change it,** stop all of them, put the new file on each, and start them.
+  in order, no server starts, and its log says why. One that runs goes on with the last file that was in order, and says so. It is a file and no variable because `docker inspect` shows variables.
+- **It is the same on all servers of a place.** They are one node, which is in one of them at a time. The bucket has a fingerprint of each server's file, made with
+  `WORKERD_CLUSTER_KEY`, and nothing else of it.
+- **To change it,** put the new file on each server, in any order, while they run ([ADR 159](adrs/0159-what-one-place-is-told-is-in-files-that-are-read-again.md)). All of them go by the old one until the last that runs
+  has the new one, and a second or two later by the new one. What was being asked by then ends as it began. Until then the node's `problem`, the log of each server and
+  `appd embeds <app> enrolled` say which server lacks it.
+- **A server that starts** goes by the file that the others go by. One that has only another does not start beside them, and its log says so: put the same file on each, and it
+  starts then.
+- **Is `/outside` not mounted yet?** Mount it first, one server after another, and put the file there afterwards.
 
 On a machine for development it is `node framework/cli/edge.mjs serve --origin <url> --app <app> --outside <file>`.
+
+### The login for the bucket
+
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` stay as they are for as long as a container runs. For a login that changes, put it into the file
+`/login/bucket`, in the cloud as in a building, or into another that `AWS_CREDENTIALS_FILE` names. For a follower, name it in any case:
+
+```sh
+AWS_ACCESS_KEY_ID=…
+AWS_SECRET_ACCESS_KEY=…
+AWS_SESSION_TOKEN=…     # if there is one
+```
+
+It counts before the two variables as soon as it is there, and is read again when it changes. `compose.yaml` takes it from the file `bucket` in the folder `login`, or in the one that
+`LOGIN` names. Let only user 10001 read it. To change the login, make the new one in the store, put it into the file on every server, and take the old one away afterwards. A file
+without a login in it changes nothing, and the log says so.
 
 ### Starting the only server of a place again
 

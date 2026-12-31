@@ -185,3 +185,4 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 155 | [A device has what a change wrote with the answer](0155-a-device-has-what-a-change-wrote-with-the-answer.md) | accepted, adds to 25 and 141 |
 | 156 | [No key is in a composition, and none reaches a device](0156-no-key-is-in-a-composition-and-none-reaches-a-device.md) | accepted, adds to 22 and 53, changes 121; what a node is told besides the names: 157 |
 | 157 | [A server in a building asks with a key of its own, a device asks what needs none, and the origin's keys stay there](0157-whoever-has-the-address-and-the-key-asks.md) | accepted, adds to 22 and 53, changes 156 |
+| 159 | [What one place is told is in files that are read again when they change](0159-what-one-place-is-told-is-in-files-that-are-read-again.md) | accepted, changes 131 and 157 |
