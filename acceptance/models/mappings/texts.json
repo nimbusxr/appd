@@ -1,0 +1,20 @@
+{
+  "mappings": [
+    {
+      "name": "sent",
+      "request": { "method": "POST", "urlPath": "/texts/messages", "headers": { "authorization": { "matches": "Bearer known-[a-z-]+" } } },
+      "response": {
+        "status": 201,
+        "headers": { "content-type": "application/json" },
+        "body": "{ \"to\": \"{{jsonPath request.body '$.to'}}\", \"by\": \"{{request.headers.authorization}}\" }",
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "name": "not-with-this-key",
+      "priority": 10,
+      "request": { "method": "POST", "urlPath": "/texts/messages" },
+      "response": { "status": 401, "headers": { "content-type": "application/json" }, "jsonBody": { "error_code": 40101, "message": "This key is not known here" } }
+    }
+  ]
+}

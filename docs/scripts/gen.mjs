@@ -51,7 +51,7 @@ for (const line of usage.slice(1, usage.findIndex((l) => l.startsWith('The host 
 const groups = {
 	'Start appd': ['dev', 'serve'],
 	'Build and publish components': ['build', 'publish', 'artifacts'],
-	'Compose an application': ['apply', 'composition', 'install', 'replace', 'remove'],
+	'Compose an application': ['apply', 'get', 'edit', 'composition', 'install', 'replace', 'remove'],
 	'Release to some people first': ['variant', 'promote', 'unvariant', 'assignment'],
 	'See what runs': ['status', 'wiring', 'structure', 'counts', 'times'],
 	'Keys and trust': ['keygen', 'operator', 'operators', 'trust', 'token', 'asked', 'secret', 'authority', 'authorities'],

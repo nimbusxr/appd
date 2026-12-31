@@ -347,7 +347,7 @@ export class EdgeNode extends DurableObject<Env> {
     if (Date.now() - began > 1000) says("warn", `the store took ${Date.now() - began} ms to keep what changed`, { node: this.ctx.id.name });
   }
   /** One request to somebody else. */
-  async #fetch({ method, url, headers, stays }: { method: string; url: string; headers: [string, string][]; stays?: boolean }, body: Uint8Array, whole: number, silent: number): Promise<Answer | { lost: string; sent: boolean }> {
+  async #fetch({ method, url, headers, stays }: { method: string; url: string; headers: [string, string][]; stays?: boolean }, body: Uint8Array, whole: number, silent: number): Promise<Answer | { lost: string; sent: boolean; ours?: boolean }> {
     // (To wait for it first and to send then is not the same: what is written in between holds the request, and its time runs out in here.)
     if (this.#leaves) return { lost: LEAVES, sent: false };
     const over = limit(whole, silent, this.#kept());
@@ -357,7 +357,7 @@ export class EdgeNode extends DurableObject<Env> {
       // (Where it says how to connect, the helper does that: framework/edge/src/outside.rs.)
       const through = headers.some(([name]) => name === TELLS), r: Response = await (through ? this.env.TLS : this.env.OUTSIDE).fetch(url, { method, headers, redirect: "manual", signal: over.signal, ...(body.length && { body }) });
       const no = through ? await none(r) : null;
-      if (no) return { lost: no.why, sent: no.what === "broken" };
+      if (no) return { lost: no.why, sent: no.what === "broken", ours: no.what === "ours" };
       const all = await taken(over.hears(r.body), ANSWERS);
       return all ? { status: r.status, headers: said(r.headers), body: all } : { lost: `an answer of more than ${ANSWERS >> 20} MB`, sent: true };
     } catch (e) {

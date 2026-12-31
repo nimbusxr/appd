@@ -74,6 +74,8 @@ pub enum Request {
     Releases,
     Outcome,
     Structure,
+    /// What an application is to be made of, as somebody writes it. `of`: not this one, but what it would be.
+    Composition { of: Option<Desired> },
     /// How the components are connected, and what waits.
     Wiring,
     /// Where this state's structure differs from another one.
@@ -117,6 +119,7 @@ pub struct Results {
     releases: BTreeMap<String, Releases>,
     outcome: Outcome,
     structure: Report,
+    composition: Composed,
     wiring: Wiring,
     compare: Comparison,
 }
@@ -177,6 +180,13 @@ pub struct Report {
     pub summary: Summary,
     pub structure: Structure,
     /// The structure as canonical JSON, for fingerprinting.
+    pub canonical: String,
+}
+
+#[derive(Serialize, TS)]
+pub struct Composed {
+    pub composition: Json,
+    /// The same as canonical JSON, for fingerprinting.
     pub canonical: String,
 }
 
@@ -287,6 +297,10 @@ fn run(state: &mut State, entries: &mut Option<Entries>, request: Request) -> Do
         Request::Outcome => {
             let components = structure_of(state)?.components.into_iter().map(|(entry, c)| (entry, c.status.to_string())).collect();
             return read(answer(|r| &r.outcome, Outcome { settled: settled(state)?, quiet: quiet(state)?, components, warnings: [unreadable(state), warnings(state)?].concat() }));
+        }
+        Request::Composition { of } => {
+            let composition = written(of.as_ref().unwrap_or(&state.desired));
+            return read(answer(|r| &r.composition, Composed { canonical: stable(&composition), composition }));
         }
         Request::Structure => {
             let structure = structure_of(state)?;

@@ -39,6 +39,55 @@ test("what a component names besides itself is in the same question", async () =
   assert.deepEqual(waited(), ["several"]);
 });
 
+/** One that says all that can be said of an application. */
+const WHOLE = {
+  scopes: {
+    all: { abstract: true, components: { "shelf-1": "shelf-1@1.0.0" } },
+    main: {
+      extends: "all", imports: { children: ["shelf-3"] },
+      components: {
+        lent: { artifact: "shelf-2@1.0.0", config: { days: 21, outside: { texts: { url: "https://texts.example", key: [{ $secret: "texts/key" }, { $secret: "texts/backup-key" }] } } }, audience: { percent: 50 }, limits: { memory: 64 }, embed: false,
+          variants: { longer: { artifact: "shelf-4@1.0.0", config: { days: 28 }, audience: { subjects: ["ada"] } } } },
+      },
+    },
+    children: { components: { "shelf-3": { artifact: "shelf-3@1.0.0", when: ["shelf-5"] }, "shelf-5": "shelf-5@1.0.0" } },
+  },
+  follows: { each: 7 },
+};
+
+test("an application is given back as it was written, and applying that changes nothing", async () => {
+  assert.deepEqual((await supervisor.composition(APP)).composition, { scopes: {} }, "there is none yet");
+  const { ok, error } = await supervisor.apply(APP, WHOLE, false);
+  assert.ok(ok, JSON.stringify(error));
+  const it = await supervisor.composition(APP);
+  assert.deepEqual(it.composition, WHOLE);
+  const again = await supervisor.apply(APP, it.composition, false, [], it.fingerprint), now = await supervisor.composition(APP);
+  assert.deepEqual([again.ok.generation, now.composition, now.fingerprint], [it.generation, it.composition, it.fingerprint]);
+  // What is changed by a command is in it too.
+  await supervisor.replace(APP, "main", "lent", { config: { days: 14 } }, ["config"], false);
+  assert.deepEqual((await supervisor.composition(APP)).composition.scopes.main.components.lent.config, { days: 14 });
+});
+
+test("who changes an application as they read it changes nothing where somebody was quicker, and is asked twice in vain where nobody was", async () => {
+  await supervisor.apply(APP, { scopes: { main: { components: shelves(2) } } }, false);
+  const { fingerprint } = await supervisor.composition(APP), mine = { scopes: { main: { components: shelves(3) } } };
+  const [first, second] = await Promise.all([supervisor.apply(APP, mine, false, [], fingerprint), supervisor.apply(APP, { scopes: { main: { components: shelves(4) } } }, false, [], fingerprint)]);
+  assert.deepEqual([!!first.ok, second.error?.code], [true, "CHANGED"]);
+  // (Said once more, as by whoever did not hear the answer, it is what is there.)
+  assert.ok((await supervisor.apply(APP, mine, false, [], fingerprint)).ok);
+  assert.equal(Object.keys((await supervisor.composition(APP)).composition.scopes.main.components).length, 3);
+  // Without having read it, whoever comes last has it their way, as ever.
+  assert.ok((await supervisor.apply(APP, { scopes: { main: { components: shelves(1) } } }, false)).ok);
+});
+
+test("the files of an application are given back as its composition says them", () => {
+  const known = (files) => ask({ op: "knownFiles", files }).ok, files = { "assetlinks.json": "[]", "security.txt": { text: "Contact: us", root: false } };
+  registry.claims?.(APP, ["assetlinks.json"]);
+  registry.puts(APP, known(files));
+  assert.deepEqual(registry.filesOf(APP), files);
+  assert.deepEqual(registry.filesOf("other"), {});
+});
+
 test("a registry that still runs in an older appd is asked what it knows, and the release is made", async () => {
   supervisor.env.REGISTRY = { idFromName: (name) => name, get: () => older(registry, ["several"]) };
   const { ok } = await supervisor.apply(APP, { scopes: { main: { components: shelves(3) } } }, false);

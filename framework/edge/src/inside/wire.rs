@@ -25,7 +25,7 @@ impl Wire {
         let request = parcel(&json!({ "method": method, "url": url, "headers": headers, "stays": within.stays }), body);
         let (said, body) = opened(taken(paused(|| unsafe { fetch(request.as_ptr(), request.len(), within.whole.as_millis() as u32, within.silent.as_millis() as u32) })));
         match said["lost"].as_str() {
-            Some(why) => Err(Lost::new(why, said["sent"] == json!(true))),
+            Some(why) => Err(Lost { ours: said["ours"] == json!(true), ..Lost::new(why, said["sent"] == json!(true)) }),
             None => Ok(Answered { status: said["status"].as_u64().unwrap_or(502) as u16, headers: serde_json::from_value(said["headers"].clone()).unwrap_or_default(), body }),
         }
     }

@@ -611,7 +611,7 @@ pub fn may_not(manager: &Manager, method: &str, parts: &[String], query: &str) -
         (["artifacts", _, _], _) => looks,
         (["apps", app, ..], _) if !trusted.iter().any(|t| t == app) => return Some(format!("\"{app}\" does not trust the team \"{}\"", manager.who)),
         (["apps", _], _) => looks,
-        (["apps", _, "structure" | "wiring" | "embeds" | "counts" | "times" | "assignment" | "trust" | "key"], _) => looks,
+        (["apps", _, "structure" | "composition" | "wiring" | "embeds" | "counts" | "times" | "assignment" | "trust" | "key"], _) => looks,
         // (By force too: what a version cannot read then is its own. And it may say which components may stop by it, though these are
         // others': it may take its own out as well, and would otherwise be kept from undoing what it released.)
         // (Which of them are its own is said by `not_their_claim`.)

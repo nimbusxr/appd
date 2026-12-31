@@ -312,6 +312,7 @@ Each is short, and made in the same way. Most are about what one page of the web
 | `demos/first-app.demo.feature` | The first tutorial: a component is changed while it runs, and a second one adds a rule to it. Its files are in `demos/first-app/`: `before/` what is there at first, `after/` what is saved while `appd dev` runs, and `live/`, `follows/` and `events/` the same for three of the guides below |
 | `demos/every-screen.demo.feature` | The tutorial on screens: another look for the covers, in a browser and on a phone at once |
 | `demos/a-look-of-its-own.demo.feature` | The guide to looks: other colors and letters, then other covers, with no component built again |
+| `demos/nothing-restarts.demo.feature` | The guide to asking another service: a library gets a new key, mistyped at first, and another printer, while people borrow books. Its library, and who is around it, are in `demos/main-street/` |
 | `demos/some-people-first.demo.feature` | The guide to releasing: a new version for a fifth of the readers, then for all |
 | `demos/without-a-connection.demo.feature` | The guide to working without a connection: a book kept longer on a phone that is cut off |
 | `demos/a-server-is-lost.demo.feature` | The guide to servers: one of two loses its power, and then both get a new version of appd |
@@ -333,7 +334,7 @@ DEMO_VOICE_URL=http://<host>:<port>/voice mise run video every-screen     # .axx
 ```
 
 What they need and how they look is the profile `docs` (`axx.docs.yaml`): a tag says which application a video is of (`@library`, `@first-app`,
-`@five-apps`, `@device`, `@servers`, `@events`, `@kubernetes`, `@level`, `@calculator`, `@distribution`, `@mission`, `@store`), and only that one is started, with the
+`@five-apps`, `@device`, `@servers`, `@events`, `@kubernetes`, `@level`, `@calculator`, `@distribution`, `@mission`, `@store`, `@main-street`), and only that one is started, with the
 apps for phones that are in the picture. `@servers`, `@events` and `@store` need an image of appd that is called `appd:1`, and the first of them `appd:2` as well
 (`node framework/cli/image.mjs --tag appd:1 --version 1`). The task puts `framework/cli` on the path, so that the terminal in the picture shows `appd replace …`
 as somebody types it. A first cue with no words, `# demo: [card 1.7s solid]`, is the logo: its blue cube falls into its place, and the title comes after it

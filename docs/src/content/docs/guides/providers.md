@@ -17,13 +17,15 @@ appd secret texts/key key-1843
 
 `texts/key` is a name you choose. The key itself is now kept by appd at the origin, which is where your application runs. Nobody can read it back, you included.
 
+That is all the command does: it keeps a key under a name. What the key is for, appd does not know yet. That is said in the composition, by the same name.
+
 :::tip
 A key that you type is in your terminal's history. With `appd secret --from keys.json` it comes from a file: `{ "texts/key": "…" }`.
 :::
 
 ## Say where the service is
 
-That goes into the composition, under a name for the service, here `texts`:
+That goes into the composition, the file that says what your application is made of. There the service gets a name, here `texts`, with its address and the name of its key:
 
 ```yaml title="library/library.yaml"
 application: library
@@ -40,6 +42,8 @@ components:
 ```console stays
 [appd] library is as library.yaml says now (… s)
 ```
+
+`{ $secret: texts/key }` means: what is kept under the name `texts/key`. appd looks it up each time it asks the service. So the key is in no file, and you can send `library.yaml` to anybody.
 
 A real service has an address with `https`. Ours is on this machine, so that you can see what arrives there.
 
@@ -139,6 +143,71 @@ idempotency-key: …
 ```
 
 The key is there, and `loans` never saw it.
+
+## When the key changes
+
+Keys expire, and one day you are sent a new one. Keep it under the same name:
+
+```sh
+appd secret texts/key kye-2071
+```
+
+There is nothing else to do. `library.yaml` stays as it is, because only the name is in it. Nothing is started again, and the next text message goes out with the new key.
+
+But look at that key: there is a typing mistake in it. So the service refuses it, with the status 401, and nobody's text message should be lost for that. appd still has the key from before, and asks again with that one, at once. You can watch it do so. This time our service says no to the first request, and yes to the second:
+
+```sh
+for says in '401 Unauthorized' '200 OK'; do (sleep 1; printf "HTTP/1.1 $says\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}") | nc -l 9000; done > asked.txt &
+curl -X POST http://127.0.0.1:8787/library/main/loans -d '{"book": "cranford", "to": "Ada"}'
+grep Authorization asked.txt
+```
+
+```console
+…
+Authorization: Bearer kye-2071
+Authorization: Bearer key-1843
+```
+
+Ada has her book and her message. In the first terminal appd says that something is wrong, with the name of the key and never the key:
+
+```console stays
+{…,"level":"warn","app":"library",…,"message":"\"texts\" does not take the key it is asked with, \"texts/key\": it is asked again with what \"texts/key\" was before it was changed"}
+```
+
+To put it right, run the same command with the right key:
+
+```sh
+appd secret texts/key key-2071
+```
+
+:::caution
+Has somebody seen your key who should not have it? Then cancel it at the company that gave it to you. Setting a new one here does not do that, and for as long as that company takes the old one, appd may ask with it.
+:::
+
+### More than one key
+
+Some companies give you two keys, so that one always works. Keep each under a name of its own, and name both in the composition, the one you prefer first:
+
+```yaml
+outside:
+  texts:
+    url: https://api.texts.example/v1
+    key:
+      - { $secret: texts/key }
+      - { $secret: texts/other-key }
+```
+
+appd goes through them in this order, and stops at the first that the service takes:
+
+1. `texts/key`
+2. what `texts/key` was before you changed it last
+3. `texts/other-key`
+4. what `texts/other-key` was before you changed it last
+
+- **Each request begins at the top again.** So once the first key is right, it is the one that is used.
+- **There can be up to four names.** With one name you need no list.
+- **Only a 401 means that the key was wrong.** After any other answer, or none, appd does not go on to the next key: the service may have refused for another reason, or have done it already.
+- **If no key is taken**, your component hears the 401, like any other refusal.
 
 ## If it says no
 
@@ -334,7 +403,7 @@ outside:
 
 `appd` answers whose certificate it is and until when it is good. One that has run out, or whose private key belongs to another one, it refuses.
 
-**When a new one is due**, run the same command with the new file. The next question goes out with it, and what is under way goes on. If the bank does not know the new one yet, `appd secret bank/certificate --back` brings back the one before.
+**When a new one is due**, run the same command with the new file. The next question goes out with it, and what is under way goes on. If the bank does not know the new one yet and says so while the connection is made, appd shows it the one from before, as it does [with a key](#when-the-key-changes). Not every server says so: some only close the connection. Then `appd secret bank/certificate --back` puts the old one back. There can be a list of certificates too.
 
 **A server in your building** shows one of its own. Its text stands in [the file on that server](/guides/servers/#a-server-in-a-building), with its line ends as JSON writes them. `jq` prints what the file has to say then:
 
@@ -372,6 +441,7 @@ For a system that does not speak HTTP, such as a database or a mail server, see 
 - **A device is told the address of what it may ask itself**, and of everything else the name. It is never told a key.
 - **Only a machine that you enrolled for it is believed** when it says what a printer or a provider answered.
 - **The key goes over HTTPS only**, except to your own machine and to names that end in `.internal`.
-- **A new key or certificate needs no restart.** Run `appd secret` again with the same name. The origin's next request uses it. If it was the wrong one, `appd secret texts/key --back` brings back the one before.
+- **A new key or certificate needs no restart.** Run `appd secret` again with the same name. The origin's next request uses it.
+- **A wrong one stops nobody.** The one from before is used for as long as the service takes it, and the log says so. `appd secret texts/key --back` puts it back in the first place.
 
 appd reads the composition, and not your code. A secret key in the source of a component, or in the files of a web app, goes wherever these go: keep it with `appd secret` instead.

@@ -27,7 +27,7 @@ pub(crate) async fn leads(helper: &Helper, mut line: impl AsyncRead + AsyncWrite
     if !first.is_empty() && there.write_all(&first).await.is_err() { return; }
     if let Err(e) = carries(line, there).await {
         // (What broke off without a word is no news to whoever is told that it ended.)
-        if let Lost::Refused(why) = known.lost(&e) { says(&format!("{}: {why}", tells.to)); helper.ends(tells.id, why); }
+        if let Lost::Refused(why) | Lost::Ours(why) = known.lost(&e) { says(&format!("{}: {why}", tells.to)); helper.ends(tells.id, why); }
     }
 }
 
@@ -52,7 +52,7 @@ async fn connected(known: &crate::Known, to: &str) -> Result<TlsStream<TcpStream
     let tcp = tokio::time::timeout(CONNECTS, TcpStream::connect(to)).await.map_err(|_| late("to connect"))?.map_err(|e| nobody(e.to_string()))?;
     let _ = tcp.set_nodelay(true);
     tokio::time::timeout(CONNECTS, TlsConnector::from(known.config.clone()).connect(name, tcp)).await.map_err(|_| Opened { there: true, ..late("to agree on how to encrypt") })?
-        .map_err(|e| Opened { no: Some(match lost(&e, known.own, known.until.as_ref().map(|about| crate::over(about, crate::now_s()))) { Lost::Refused(why) | Lost::Nobody(why) | Lost::Broken(why) => why }), there: true })
+        .map_err(|e| Opened { no: Some(match lost(&e, known.own, known.until.as_ref().map(|about| crate::over(about, crate::now_s()))) { Lost::Refused(why) | Lost::Ours(why) | Lost::Nobody(why) | Lost::Broken(why) => why }), there: true })
 }
 
 /// Both ways, until the other side ends it, or for a little longer than this side has.

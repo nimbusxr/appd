@@ -46,6 +46,7 @@ usage: appd <command>
                                                   keep a secret at the origin, for configurations that name it. Whatever runs with it has the
                                                   new value from its next request on; --file: what is in this file, such as a certificate with
                                                   its key (PEM), which is refused where the two do not belong together or it has run out;
+                                                  a system outside that does not take the new key or certificate is asked with the one before;
                                                   --back: the value it had before the last change is the one again; --from: each in a JSON file
                                                   of them, { "<name>": "<value>" }
   authority (add <file> [--name <name>] | remove <name> | --back)
@@ -82,6 +83,10 @@ usage: appd <command>
                                                   which a component that runs now would stop is refused, and says why; --stop: these may, and
                                                   wait until what they require is there; --force: though a version cannot read every record
                                                   that may be stored: one that it cannot read then answers with an error, and all others work
+  get <app> [--json]                              print what an application is made of now, as a file that `appd apply` takes: also what was changed
+                                                  by another command since. A secret is only named in it. Comments are not kept
+  edit <app> [--stop <a,b>] [--force] [--json]    open that in your editor (VISUAL, or EDITOR) and apply it when you close it, unless somebody else
+                                                  changed the application meanwhile; --stop and --force: as for apply
   composition <composition.yaml>                  print it as the management API takes it, with its short forms written out
   install <app> <scope> <name@version> [--as <name>] [--config <json>] [--percent <n>] [--subjects <a,b>] [--stop <a,b>] [--force] [--json]
                                                   add a published component to a scope of a running application; --as: under another name;

@@ -4,3 +4,4 @@ version 2 = version two
 T-shirt = tee shirt
 appd = app dee
 workerd = worker dee
+city/our-key = city slash our key

@@ -22,7 +22,7 @@ import { ask } from "./core.ts";
 import type { SteerAsked, Steerer } from "./core.gen.ts";
 import { away, words } from "./again.ts";
 import { says } from "./logs.ts";
-import { allRuns, allWatches, clockOf, componentOf, FINISHING_MS, registry } from "./runtime.ts";
+import { allRuns, allWatches, clockOf, componentOf, fingerprint, FINISHING_MS, registry } from "./runtime.ts";
 import type { Env, Published } from "./runtime.ts";
 import type { Registry } from "./registry.ts";
 import { Promises, SHORTEST_MS } from "./promised.ts";
@@ -222,9 +222,14 @@ export class Supervisor extends DurableObject<Env> {
   async structure(app: string) {
     await this.current(app);
     const { canonical, ...view } = this.engine({ op: "structure" });
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
-    const fingerprint = [...new Uint8Array(hash)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
-    return { app, generation: this.published.generation, ...view, fingerprint };
+    return { app, generation: this.published.generation, ...view, fingerprint: await fingerprint(canonical) };
+  }
+
+  /** What it is to be made of, as somebody writes it and can apply it again (`apply`), and a fingerprint of that. */
+  async composition(app: string) {
+    await this.current(app);
+    const { composition, canonical } = this.engine({ op: "composition", of: null });
+    return { app, generation: this.published.generation, composition: composition as { scopes: Record<string, JsonValue>; follows?: JsonValue }, fingerprint: await fingerprint(canonical) };
   }
 
   /** How the components are connected: who uses, extends, owns and serves what, and what waits. */
@@ -245,8 +250,8 @@ export class Supervisor extends DurableObject<Env> {
     return this.engine({ op: "component", entry: `${scope}/${name}` });
   }
 
-  /** app.reconcile(desired): replace the whole composition. */
-  apply(app: string, doc: { scopes: Record<string, { extends?: string; abstract?: boolean; imports?: Record<string, string[]>; components?: Record<string, EntryInput> }>; follows?: unknown }, force: boolean, stop: string[] = []) {
+  /** app.reconcile(desired): replace the whole composition. `was`: only if it is still the one with this fingerprint, or is this one already. */
+  apply(app: string, doc: { scopes: Record<string, { extends?: string; abstract?: boolean; imports?: Record<string, string[]>; components?: Record<string, EntryInput> }>; follows?: unknown }, force: boolean, stop: string[] = [], was?: string) {
     return this.change(app, "apply", async () => {
       const said = doc?.follows as Follows | null | undefined;
       if (said && !(typeof said === "object" && Object.entries(said).every(([of, n]) => (of === "each" || of === "all") && Number.isInteger(n) && n > 0 && n < 2 ** 32))) throw new Refusal("BAD_LIMITS", 'how many answers that go on may be open is "follows": { "each": <for each who asks>, "all": <in all> }, or one of the two');
@@ -256,7 +261,13 @@ export class Supervisor extends DurableObject<Env> {
         for (const [name, input] of Object.entries(s.components ?? {})) components[name] = this.specOf(input, named);
         scopes[scope] = { components, ...(s.extends ? { extends: s.extends } : {}), ...(s.abstract ? { abstract: true } : {}), ...(s.imports ? { imports: s.imports } : {}) };
       }
-      return this.engine({ op: "setDesired", desired: { scopes, ...(said && { follows: said }) }, force, stop });
+      const desired = { scopes, ...(said && { follows: said }) }, now = () => this.engine({ op: "composition", of: null }).canonical;
+      if (was !== undefined) {
+        const had = now(), same = await fingerprint(had) === was || had === this.engine({ op: "composition", of: desired }).canonical;
+        // (Somebody may have changed it in between.)
+        if (!same || now() !== had) throw new Refusal("CHANGED", `"${app}" was changed since: it is no longer what this change was made to`);
+      }
+      return this.engine({ op: "setDesired", desired, force, stop });
     });
   }
 

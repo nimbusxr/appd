@@ -16,6 +16,8 @@ const written = (said: object): string => JSON.stringify(said).replace(/[\u007f-
 
 /** The two did not come to trust each other. So nothing of the question was read there. */
 export class Refused extends Error {}
+/** It was our certificate that is not taken there. Another one may be. */
+export class OursRefused extends Refused {}
 /** Why there is no answer, if there is none. */
 export async function none(answer: Response): Promise<{ what: string; why: string } | null> {
   const what = answer.headers.get(TELLS);
@@ -25,7 +27,7 @@ export async function none(answer: Response): Promise<{ what: string; why: strin
 export async function asks(env: Pick<Env, "OUTSIDE" | "TLS">, how: object | null, url: string, { headers, ...init }: RequestInit & { headers: Record<string, string> }): Promise<Response> {
   if (!how) return env.OUTSIDE.fetch(url, { ...init, headers });
   const answer: Response = await env.TLS.fetch(url, { ...init, headers: { ...headers, [TELLS]: written({ to: new URL(url).origin, ...how }) } }), no = await none(answer);
-  if (no) throw no.what === "refused" ? new Refused(no.why) : new Error(no.why);
+  if (no) throw no.what === "ours" ? new OursRefused(no.why) : no.what === "refused" ? new Refused(no.why) : new Error(no.why);
   return answer;
 }
 

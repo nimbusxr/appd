@@ -4,6 +4,8 @@
 hooks:
   commands: []
 
+properties:
+
 services:
   appd:
     command: framework/cli/appd serve --fresh --data .appd/acceptance examples/library/components examples/library/web
@@ -18,6 +20,24 @@ services:
     ready:
       log: library is at
       timeout: 900s
+  main-street:
+    # A library (demos/main-street), and what is around it: a register that wants a key, two printers, and readers who borrow a book every second.
+    command: framework/cli/appd serve --fresh --data .appd/acceptance acceptance/demos/main-street/loans
+    dir: ..
+    active:
+      tags: ["@main-street"]
+    ready:
+      http:
+        url: ${sys:host.url}/_ready
+      timeout: 900s
+  main-street-around:
+    command: mise exec -- node demos/main-street/around.mjs ${sys:host.url}
+    dependsOn: [main-street]
+    active:
+      tags: ["@main-street"]
+    ready:
+      http:
+        url: http://127.0.0.1:9000/
   kubernetes:
     command: mise exec -- node ../examples/kubernetes/open.mjs
     active:

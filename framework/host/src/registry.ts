@@ -163,6 +163,11 @@ export class Registry extends DurableObject<Env> {
       if (root) sql.exec("INSERT INTO root (name, app, sure) VALUES (?, ?, 1)", name, app);
     }
   }
+  /** What an application has there, as its composition says it (framework/core/src/wellknown.rs, `files`). */
+  filesOf(app: string): Record<string, string | { text: string; root: false }> {
+    const { sql } = this.ctx.storage, root = new Set(sql.exec("SELECT name FROM root WHERE app = ? AND sure = 1", app).toArray().map((r) => r.name));
+    return Object.fromEntries(sql.exec("SELECT name, text FROM files WHERE app = ? ORDER BY name", app).toArray().map(({ name, text }) => [name, root.has(name) ? text as string : { text: text as string, root: false }]));
+  }
   /** One that this application has, or whichever has the name at the root. */
   file(app: string | null, name: string): Pick<KnownFile, "type" | "text"> | null {
     const { sql } = this.ctx.storage, whose = app ?? sql.exec("SELECT app FROM root WHERE name = ? AND sure = 1", name).toArray()[0]?.app;
@@ -270,6 +275,10 @@ export class Registry extends DurableObject<Env> {
       if (!uses.includes(app)) kv.put(`uses:${name}`, [...uses, app]);
     }
     return kv.get(`secret:${name}`) ?? null;
+  }
+  /** What each of these was before it was last changed. Null: it was not changed, or that was taken back. */
+  secretsBefore(names: string[]): unknown[] {
+    return names.map((name) => ((this.ctx.storage as any).kv.get(`was:${name}`) as { value: unknown } | undefined)?.value ?? null);
   }
   /** It is this from now on, for each application that is given it. What it was before is kept, until it is changed once more. */
   async setSecret(name: string, value: unknown): Promise<SecretSet> {

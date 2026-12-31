@@ -9,23 +9,23 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The commands that ask a host to do or to say something, each as somebody types it. `{key}` is a key file, `{file}` one that is not there yet.
-const ASKS: [&str; 38] = [
+const ASKS: [&str; 40] = [
     "publish shell", "trust library --key {key} --team books={key}", "asked", "asked library", "enrol library desk --key K --scopes main", "unenrol library desk", "secret library/door 1234", "secret library/door --back", "secret --from secrets.json", "operator add robin --key {key}", "operator remove robin", "operators --back", "counts library", "times library", "authority add ours.pem", "authority remove ours", "authority --back", "secret library/door --file ours.pem",
     "let-in library reading --component reading/main/watched", "shut-out library reading", "steerers library", "claims library", "claims library --again c1", "settle library c1", "withdraw library --subject ada", "apply library.yaml", "install library main loans@1.0.0",
     "replace library main loans 1.0.1", "remove library main loans", "variant library main loans next loans@1.0.1 --percent 5", "promote library main loans next", "unvariant library main loans next", "assignment library", "status library", "structure library",
-    "embeds library", "wiring library", "carry library {file}",
+    "embeds library", "wiring library", "carry library {file}", "get library", "edit library",
 ];
 /// Those that only look.
-const LOOKS: [&str; 14] = ["artifacts", "operators", "asked", "asked library", "counts library", "times library", "steerers library", "claims library", "assignment library", "status library", "structure library", "embeds library --json", "wiring library --json", "authorities"];
+const LOOKS: [&str; 15] = ["get library", "artifacts", "operators", "asked", "asked library", "counts library", "times library", "steerers library", "claims library", "assignment library", "status library", "structure library", "embeds library --json", "wiring library --json", "authorities"];
 /// Those that ask no host, or run one.
 const ALONE: [&str; 6] = ["dev", "serve", "build", "keygen", "token", "composition"];
 
 type Answer = (u16, &'static [(&'static str, &'static str)], &'static str);
 /// Not now, and it says so: something is being taken over.
 const AWAY: Answer = (503, &[("x-appd-away", "1"), ("retry-after", "0")], r#"{"error":{"code":"MOVING","message":"what this needs cannot be reached right now: ask again in a moment"}}"#);
-const DID: Answer = (200, &[], r#"{"claims":[],"asked":[],"fibers":[],"components":{},"version":1,"key":"K"}"#);
+const DID: Answer = (200, &[], r#"{"claims":[],"asked":[],"fibers":[],"components":{},"version":1,"key":"K","composition":{"application":"library","scopes":{"main":{"components":{}}}},"fingerprint":"F"}"#);
 
-/// `sent`: what came with the last request.
+/// `sent`: what came with the last request, behind what stood in its address (`was=F {...}`).
 struct Host { port: u16, asked: Arc<Mutex<Vec<String>>>, sent: Arc<Mutex<String>>, at: PathBuf }
 impl Host {
     /// `says`: what it answers to a request (`GET /path`) that came so many times before.
@@ -53,7 +53,7 @@ impl Host {
         }
         let mut body = vec![0; long];
         from.read_exact(&mut body).unwrap();
-        *sent.lock().unwrap() = String::from_utf8(body).unwrap();
+        *sent.lock().unwrap() = first.split(' ').nth(1).and_then(|at| at.split_once('?')).map(|(_, query)| format!("{query} ")).unwrap_or_default() + &String::from_utf8(body).unwrap();
         let what = first.split(' ').take(2).collect::<Vec<_>>().join(" ").split('?').next().unwrap().to_string();
         let before = { let mut all = asked.lock().unwrap(); all.push(what.clone()); all.iter().filter(|it| **it == what).count() - 1 };
         let (status, headers, body) = says(&what, before);
@@ -61,10 +61,12 @@ impl Host {
         let _ = write!(&to, "HTTP/1.1 {status} Said\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: {}\r\n{headers}\r\n{body}", body.len());
     }
     /// Whether the command did it, what it printed, and what it said beside that.
-    fn run(&self, line: &str) -> (bool, String, String) {
+    fn run(&self, line: &str) -> (bool, String, String) { self.run_with("true", line) }
+    /// `editor`: what somebody has as theirs.
+    fn run_with(&self, editor: &str, line: &str) -> (bool, String, String) {
         let (url, key) = (format!("http://127.0.0.1:{}", self.port), self.at.join("key.json").display().to_string());
         let line = line.replace("{key}", &key).replace("{file}", &self.at.join("carried.json").display().to_string());
-        let it = Command::new(env!("CARGO_BIN_EXE_appd")).args(line.split(' ')).current_dir(&self.at).stdin(Stdio::null()).env("APPD_URL", &url).env("APPD_ADMIN_URL", &url).env("APPD_KEY", &key).output().unwrap();
+        let it = Command::new(env!("CARGO_BIN_EXE_appd")).args(line.split(' ')).current_dir(&self.at).stdin(Stdio::null()).env("APPD_URL", &url).env("APPD_ADMIN_URL", &url).env("APPD_KEY", &key).env_remove("VISUAL").env("EDITOR", editor).env("TMPDIR", &self.at).output().unwrap();
         (it.status.success(), String::from_utf8(it.stdout).unwrap(), String::from_utf8(it.stderr).unwrap())
     }
     /// How many times each request came, since somebody asked for that last.
@@ -173,4 +175,66 @@ fn a_device_is_enrolled_to_ask_systems_outside_and_an_earlier_host_that_knows_of
     assert_eq!(sent(), r#"{"key":"K","scopes":["main"],"asks":["printer","payments"]}"#);
     let (ok, printed, said) = enrol(" --asks printer");
     assert!(!ok && printed.is_empty() && said.contains("an earlier appd"), "{printed}{said}");
+}
+
+/// The library as a host gives it back, which was changed from what the file beside it says.
+const IS: Answer = (200, &[], r#"{"app":"library","fingerprint":"F1.F2","composition":{"application":"library","scopes":{"main":{"components":{"loans":{"artifact":"loans@1.0.0","config":{"days":21,"outside":{"texts":{"url":"https://texts.example","key":{"$secret":"texts/key"}}}}}}}}}}"#);
+
+#[test]
+fn an_application_is_printed_as_a_file_that_makes_it_what_it_is() {
+    let host = Host::new(|what, _| if what == "GET /_admin/apps/library/composition" { IS } else { DID });
+    let (ok, printed, _) = host.run("get library");
+    assert_eq!((ok, printed.as_str()), (true, "application: library\ncomponents:\n  loans:\n    artifact: loans@1.0.0\n    config:\n      days: 21\n      outside:\n        texts:\n          url: https://texts.example\n          key: { $secret: texts/key }\n"));
+    fs::write(host.at.join("again.yaml"), printed).unwrap();
+    assert!(host.run("apply again.yaml").0);
+    assert_eq!(*host.sent.lock().unwrap(), "", "it looked at what came of it last");
+    assert!(host.run("get library --json").1.starts_with("{\n  \"application\": \"library\""));
+}
+
+/// Whoever edits an application: their editor is a line that changes the file. What the host was sent, and what they were told.
+#[test]
+fn an_application_is_edited_and_applied_when_the_editor_is_closed() {
+    let sent = Arc::new(Mutex::new(vec![]));
+    let edits = |editor: &str, refuses: Option<Answer>| {
+        let refuses = Arc::new(Mutex::new(refuses));
+        let host = Host::new(move |what, before| match what { "GET /_admin/apps/library/composition" => IS, "PUT /_admin/apps/library/composition" if before == 0 => refuses.lock().unwrap().take().unwrap_or(DID), _ => DID });
+        let (ok, printed, said) = host.run_with(editor, "edit library");
+        let left: Vec<String> = fs::read_dir(&host.at).unwrap().flatten().filter(|it| it.file_name().to_string_lossy().starts_with("appd-library")).map(|it| fs::read_to_string(it.path()).unwrap()).collect();
+        sent.lock().unwrap().push(host.heard().get("PUT /_admin/apps/library/composition").copied().unwrap_or(0));
+        (ok, format!("{printed}{said}"), left)
+    };
+    let days = "sed -i.bak 's/days: 21/days: 28/'";
+    let (ok, said, left) = edits(days, None);
+    assert!(ok && said.contains("library is at") && left.iter().all(|it| it.contains("days: 21")), "{said} {left:?}");
+    // Closed as it is, or with nothing but a remark more: nobody is asked for anything.
+    for nothing in ["true", "sed -i.bak '1s/^/# mine\\n/'"] {
+        let (ok, said, _) = edits(nothing, None);
+        assert!(ok && said == "nothing was changed\n", "{said}");
+    }
+    // Somebody was quicker: what was written is kept.
+    let (ok, said, left) = edits(days, Some((409, &[], r#"{"error":{"code":"CHANGED","message":"\"library\" was changed since"}}"#)));
+    assert!(!ok && said.contains("was changed since") && said.contains("What you wrote is in") && left.iter().any(|it| it.contains("days: 28")), "{said} {left:?}");
+    // What is refused is shown again with the reason above it. This editor changes the same once more, which is as good as closing it.
+    let (ok, said, left) = edits(days, Some((409, &[], r#"{"error":{"code":"WOULD_STOP","message":"holds would stop"}}"#)));
+    assert!(!ok && said.contains("holds would stop") && left.iter().any(|it| it.contains("days: 28")), "{said} {left:?}");
+    // And whoever puts it right then has it applied.
+    let twice = "f() { if grep -q '#   ' \"$1\"; then sed -i.bak 's/days: 28/days: 14/' \"$1\"; else sed -i.bak 's/days: 21/days: 28/' \"$1\"; fi; }; f";
+    let (ok, said, _) = edits(twice, Some((409, &[], r#"{"error":{"code":"WOULD_STOP","message":"holds would stop"}}"#)));
+    assert!(ok && said.contains("library is at"), "{said}");
+    // What cannot be read, and another application's name, no host is asked for.
+    for wrong in ["sed -i.bak 's/days: 21/days: [/'", "sed -i.bak 's/^application: library/application: other/'"] {
+        let (ok, said, _) = edits(wrong, None);
+        assert!(!ok && said.contains("Nothing was changed"), "{said}");
+    }
+    assert!(!edits("false", None).0);
+    assert_eq!(*sent.lock().unwrap(), [1, 0, 0, 1, 1, 2, 0, 0, 0]);
+}
+
+#[test]
+fn an_edit_says_which_composition_it_was_made_to() {
+    // (The status is asked for afterwards: this host says nothing of it, so what was sent last is the change.)
+    let host = Host::new(|what, _| if what == "GET /_admin/apps/library/composition" { IS } else { (500, &[], r#"{"error":{"code":"INTERNAL","message":"no"}}"#) });
+    host.run_with("sed -i.bak 's/days: 21/days: 28/'", "edit library --stop holds");
+    let sent = host.sent.lock().unwrap().clone();
+    assert!(sent.starts_with("stop=holds&was=F1.F2 {") && sent.contains(r#""days":28"#) && sent.contains(r#"{"$secret":"texts/key"}"#), "{sent}");
 }

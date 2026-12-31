@@ -1,0 +1,11 @@
+application: library
+components:
+  loans:
+    artifact: loans@1.0.0
+    config:
+      outside:
+        printer:
+          url: http://front-desk.localhost:9000
+        register:
+          key: { $secret: city/our-key }
+          url: http://register.localhost:9000

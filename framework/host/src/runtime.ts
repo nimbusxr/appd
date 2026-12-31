@@ -161,6 +161,9 @@ export function sweeps(ctx: Pick<ExecutionContext, "waitUntil">): void {
 export const b64 = (bytes: Uint8Array): string => bytes.toBase64();
 export const unb64 = (text: string): Uint8Array => Uint8Array.fromBase64(text);
 
+/** Stands for what was said, and is the same for the same. */
+export const fingerprint = async (canonical: string): Promise<string> => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical)))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+
 /** What appd keeps for itself where secrets are has a name that begins so. */
 export const OURS = "appd:";
 /** A configuration with its secrets filled in: the core says which it names, the registry
@@ -171,6 +174,15 @@ export async function withSecrets(env: Env, config: unknown, app?: string): Prom
   if (!names.length) return config;
   const values = await several<Registry>()(registry(env), names.map((name) => ["secret", name, app] as const));
   return ask({ op: "fill", config: config as any, values: Object.fromEntries(names.map((name, i) => [name, name.startsWith(OURS) ? null : values[i] as any])) });
+}
+
+/** What the secrets are that a configuration names, and what each was before it was last changed: for whoever was not let in with one (outside.ts). */
+export async function nowAndBefore(env: Env, config: unknown): Promise<{ now: Record<string, any>; before: Record<string, any> }> {
+  const names = ask({ op: "secrets", config: config as any }).filter((name) => !name.startsWith(OURS)), kept = registry(env);
+  // (A registry that still runs in an older appd is not asked for what it does not know. There is none then.)
+  const [now, before] = await Promise.all([several<Registry>()(kept, names.map((name) => ["secret", name] as const)), kept.secretsBefore(names).catch((e: unknown) => { if (!unknown(e)) throw e; return []; })]);
+  const by = (values: readonly unknown[]) => Object.fromEntries(names.map((name, i) => [name, values[i] ?? null]));
+  return { now: by(now), before: by(before) };
 }
 
 /** What an episode runs: the digest of a build of its component, and how many megabytes and million steps it may take. */

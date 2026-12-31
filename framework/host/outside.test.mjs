@@ -285,6 +285,60 @@ test("a question that was sent into a line that is gone was certainly not asked:
   assert.deepEqual(await claims(), []);
 });
 
+/** A library that asks a service for texts, which takes only `takes`. What was asked, with which key and under which name, and what was said to whoever runs this. */
+async function texts({ key, kept, before = {}, takes, says = () => null, older = false }) {
+  const asked = [], lines = [], warn = console.warn;
+  const registry = { ...registryOf([]), secret: async (name) => kept[name] ?? null, several: async (all) => all.map(([, name]) => kept[name] ?? null), ...(!older && { secretsBefore: async (names) => names.map((name) => before[name] ?? null) }) };
+  if (older) registry.secretsBefore = async () => { throw new TypeError('The RPC receiver does not implement the method "secretsBefore".'); };
+  const it = library(sure, 40, { registry, does, config: { outside: { texts: { url: "https://texts.example", key } } }, outside: async (_, { headers, body }) => {
+    const with_ = headers.authorization.slice(7);
+    asked.push([with_, headers["idempotency-key"], body]);
+    return says(with_) ?? (takes.includes(with_) ? Response.json({ sent: true }) : Response.json({ error: { message: `"${with_.length}" is no key here` } }, { status: 401 }));
+  } });
+  console.warn = (line) => lines.push(line);
+  try {
+    const [, status, body] = await became(await it.until(it.asks(direct(it.app, loan(it.desk, [some("texts", 1)])))));
+    assert.ok(!Object.values({ ...kept, ...before }).some((value) => value && lines.join().includes(value)), "no key is in what is said to whoever runs this");
+    assert.ok(asked.every(([, name, what]) => name === asked[0][1] && what === asked[0][2]), "it is the same question, under the same name");
+    return { status, body, keys: asked.map(([with_]) => with_), lines: lines.map((line) => JSON.parse(line).message) };
+  } finally { console.warn = warn; }
+}
+const secret = (name) => ({ $secret: name });
+
+test("a new key that is not taken is noticed by whoever runs this, and by nobody else: the one from before is tried, and then the next of the list", async () => {
+  const kept = { "texts/key": "key-new", "texts/backup-key": "key-backup" }, before = { "texts/key": "key-old" };
+  const one = secret("texts/key"), both = [one, secret("texts/backup-key")];
+  // As ever, where the first is taken: nothing else is asked, nor looked up.
+  assert.deepEqual(await texts({ key: one, kept, takes: ["key-new", "key-old"], older: true }).then(({ status, keys, lines }) => [status, keys, lines]), [201, ["key-new"], []]);
+  const went = await texts({ key: one, kept, before, takes: ["key-old"] });
+  assert.deepEqual([went.status, went.keys], [201, ["key-new", "key-old"]]);
+  assert.deepEqual(went.lines, ['"texts" does not take the key it is asked with, "texts/key": it is asked again with what "texts/key" was before it was changed']);
+  assert.deepEqual((await texts({ key: both, kept, before, takes: ["key-backup"] })).keys, ["key-new", "key-old", "key-backup"]);
+  assert.deepEqual((await texts({ key: [both[1], one], kept, before, takes: ["key-old"] })).keys, ["key-backup", "key-new", "key-old"]);
+  // It takes none: then the loan is refused as it always was, in the words that belong to the first.
+  const none = await texts({ key: both, kept, before, takes: [] });
+  assert.deepEqual([none.status, none.body, none.keys], [401, '"7" is no key here', ["key-new", "key-old", "key-backup"]]);
+});
+
+test("only that a key is not taken has another one tried, and while servers are given a new appd there may be none", async () => {
+  const kept = { "texts/key": "key-new" }, before = { "texts/key": "key-old" }, key = secret("texts/key");
+  for (const status of [400, 403, 404]) {
+    const it = await texts({ key, kept, before, takes: ["key-old"], says: () => Response.json({ error: { message: "no" } }, { status }) });
+    assert.deepEqual([it.status, it.keys, it.lines], [status, ["key-new"], []]);
+  }
+  // It is busy once, and is asked again with the same.
+  let busy = 1;
+  assert.deepEqual((await texts({ key, kept, before, takes: ["key-new"], says: () => (busy-- > 0 ? new Response("", { status: 503 }) : null) })).keys, ["key-new", "key-new"]);
+  const older = await texts({ key, kept, before, takes: ["key-old"], older: true });
+  assert.deepEqual([older.status, older.keys], [401, ["key-new"]]);
+});
+
+test("a key that is changed while somebody asks is the one they go on with", async () => {
+  const kept = { "texts/key": "key-old" }, before = {};
+  const it = await texts({ key: secret("texts/key"), kept, before, takes: ["key-new"], says: () => { if (kept["texts/key"] === "key-old") Object.assign(before, { "texts/key": "key-old" }), kept["texts/key"] = "key-new"; return null; } });
+  assert.deepEqual([it.status, it.keys], [201, ["key-old", "key-new"]]);
+});
+
 test("whatever ends in the middle, nothing is done twice, what was done stays or is undone, and of what is neither somebody hears", async (t) => {
   const seeds = Number(process.env.SEEDS ?? 300), first = Number(process.env.SEED ?? 1), had = { alone: 0, both: 0, passed: 0, undone: 0, again: 0, unknown: 0, off: 0, claims: 0, besides: 0, other: 0, ended: 0, lost: 0, late: 0 };
   for (let seed = first; seed < first + seeds; seed++) {
