@@ -68,6 +68,26 @@ pub struct Enrolled {
     /// which it was given a key of its own. What it says that one of these answered is believed, and of no other.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<String>,
+    /// The scopes it was enrolled for before and no longer is, and until when it may have worked in each, not having heard of that: the
+    /// origin's last word that named the scope was good for as long. It is given nothing of them any more. What it did there until then
+    /// counts as what it does in its own (`worked_in`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left: BTreeMap<String, u64>,
+}
+
+impl Enrolled {
+    /// The scopes that it was enrolled for, as far as it knew, when it did something `at` this time.
+    pub fn worked_in(&self, at: u64) -> Vec<String> {
+        self.scopes.iter().chain(self.left.iter().filter(|(_, until)| at < **until).map(|(scope, _)| scope)).cloned().collect()
+    }
+    /// This node, that was enrolled as `had`, is enrolled anew as this. `life_ms`: for how long the origin's word that a node is enrolled is good,
+    /// where nothing else was said for that one.
+    pub fn after(mut self, had: Option<&Enrolled>, now: u64, life_ms: u64) -> Enrolled {
+        let Some(had) = had else { return self };
+        let until = now + had.alone.unwrap_or(life_ms);
+        self.left = had.left.iter().map(|(scope, until)| (scope.clone(), *until)).chain(had.scopes.iter().map(|scope| (scope.clone(), until))).filter(|(scope, _)| !self.scopes.contains(scope)).collect();
+        self
+    }
 }
 
 /// A node as its operator says it is to be from now on: `{ "key", "scopes", "alone"?, "asks"? }`. What is not said it has not, though it had it before.
@@ -77,7 +97,7 @@ pub fn enrolling(name: &str, said: &Value) -> Result<Enrolled, String> {
     let (Some(key), Some(scopes), true) = (said["key"].as_str(), scopes, alone.is_some() || said["alone"].is_null()) else {
         return Err("a node is { \"key\": \"<its public key>\", \"scopes\": [\"...\"], \"alone\": <how long it goes on without this host, in milliseconds, or left out>, \"asks\": [<the systems outside that it asks by itself, or left out>] }".into());
     };
-    Ok(Enrolled { name: name.into(), key: key.into(), scopes, alone, asks: outside::asks(&said["asks"])? })
+    Ok(Enrolled { name: name.into(), key: key.into(), scopes, alone, asks: outside::asks(&said["asks"])?, left: BTreeMap::new() })
 }
 
 /// A request as a node signed it.
@@ -165,6 +185,8 @@ fn kept(p: &Published, held: &Held) -> Held {
 pub fn peers(scopes: Option<&[String]>, key: &str, all: &[Enrolled]) -> Vec<Enrolled> {
     let Some(mine) = scopes else { return Vec::new() };
     let mut out: Vec<Enrolled> = all.iter().filter(|node| node.key != key && node.scopes.iter().any(|s| mine.contains(s))).cloned().collect();
+    // (Where another one worked before is between that one and the origin.)
+    out.iter_mut().for_each(|node| node.left.clear());
     out.sort_by(|a, b| a.key.cmp(&b.key));
     out
 }
@@ -192,7 +214,7 @@ fn structure(p: &Published, holder: &Holder) -> Snapshot {
         ep.config = if runs { outside::told(ep, holder) } else { Value::Null };
         // (Why it is embedded here is the origin's to know. That it is, is all that a node goes by.)
         ep.embed = allowed(ep, holder).cloned();
-        ep.keyed = None;
+        (ep.keyed, ep.renewed) = (None, None);
         ep.outside.clear();
         ep.view.retain(|_, target| {
             if !known.contains(&target.episode) && p.snapshot.episodes.contains_key(&target.episode) {
@@ -613,7 +635,7 @@ mod tests {
     #[test]
     fn a_node_is_what_its_operator_said_last_and_nothing_it_was_before() {
         let said = |said: Value| enrolling("desk", &said);
-        let desk = |alone: Option<u64>, asks: &[&str]| Enrolled { name: "desk".into(), key: "k".into(), scopes: vec!["main".into()], alone, asks: asks.iter().map(|one| one.to_string()).collect() };
+        let desk = |alone: Option<u64>, asks: &[&str]| Enrolled { name: "desk".into(), key: "k".into(), scopes: vec!["main".into()], alone, asks: asks.iter().map(|one| one.to_string()).collect(), left: Default::default() };
         assert_eq!(said(json!({ "key": "k", "scopes": ["main"], "alone": 60_000, "asks": ["printer", "payments", "printer"] })), Ok(desk(Some(60_000), &["payments", "printer"])));
         for less in [json!({ "key": "k", "scopes": ["main"] }), json!({ "key": "k", "scopes": ["main"], "alone": null, "asks": null }), json!({ "key": "k", "scopes": ["main"], "asks": [] })] {
             assert_eq!(said(less.clone()), Ok(desk(None, &[])), "{less}");
@@ -624,6 +646,26 @@ mod tests {
         // One that asks nothing is kept, and told to others, as an earlier appd has it; and one that such an appd kept asks nothing.
         assert_eq!(json!(desk(None, &[])), json!({ "name": "desk", "key": "k", "scopes": ["main"] }));
         assert_eq!(serde_json::from_value::<Enrolled>(json!({ "name": "desk", "key": "k", "scopes": ["main"] })).unwrap(), desk(None, &[]));
+    }
+
+    #[test]
+    fn what_a_node_did_in_a_scope_before_it_heard_that_it_was_taken_from_it_counts() {
+        let day = 86_400_000;
+        let node = |scopes: &[&str], alone: Option<u64>| Enrolled { name: "desk".into(), key: "k".into(), scopes: scopes.iter().map(|s| s.to_string()).collect(), alone, asks: vec![], left: BTreeMap::new() };
+        assert_eq!(node(&["main"], None).after(None, 5, day), node(&["main"], None));
+        // It goes on for as long as the last word is good that it may have been given: that is a day, or as long as was said for this one.
+        let moved = node(&["annex"], None).after(Some(&node(&["main", "annex"], None)), 100, day);
+        assert_eq!((moved.scopes.as_slice(), &moved.left), (["annex".to_string()].as_slice(), &BTreeMap::from([("main".to_string(), 100 + day)])));
+        assert_eq!(node(&["annex"], None).after(Some(&node(&["main"], Some(8_000))), 100, day).left["main"], 8_100);
+        assert_eq!((moved.worked_in(99 + day), moved.worked_in(100 + day)), (vec!["annex".to_string(), "main".into()], vec!["annex".to_string()]));
+        // Enrolled again as it is, it has as long as it had; and one that it is given back it has not left.
+        assert_eq!(node(&["annex"], None).after(Some(&moved), 700, day).left, moved.left);
+        let back = node(&["main"], None).after(Some(&moved), 700, day);
+        assert_eq!(back.left, BTreeMap::from([("annex".to_string(), 700 + day)]));
+        // An earlier appd writes nothing of this, and reads one that has it.
+        assert_eq!(json!(node(&["main"], None)), json!({ "name": "desk", "key": "k", "scopes": ["main"] }));
+        // It is given nothing of a scope that it left.
+        assert_eq!(place(true, Some(&moved)).unwrap().scopes, Some(vec!["annex".to_string()]));
     }
 
     #[test]
@@ -651,7 +693,7 @@ mod tests {
         assert_eq!(placed(false, None).unwrap(), (None, vec![]));
         // It says it was enrolled, and was not.
         assert_eq!(placed(true, None).unwrap_err().status, 403);
-        let node = Enrolled { name: "box".into(), key: "k".into(), scopes: vec!["store-001".into()], alone: None, asks: vec!["printer".into()] };
+        let node = Enrolled { name: "box".into(), key: "k".into(), scopes: vec!["store-001".into()], alone: None, asks: vec!["printer".into()], left: Default::default() };
         assert_eq!(placed(true, Some(&node)).unwrap(), (Some(vec!["store-001".to_string()]), vec!["printer".to_string()]));
         // What it does not ask for it is not given.
         assert_eq!(placed(false, Some(&node)).unwrap(), (None, vec![]));
@@ -659,7 +701,7 @@ mod tests {
 
     #[test]
     fn an_enrolled_node_deals_with_the_enrolled_nodes_that_share_a_scope_with_it() {
-        let node = |name: &str, scopes: &[&str]| Enrolled { name: name.into(), key: format!("key-{name}"), scopes: scopes.iter().map(|s| s.to_string()).collect(), alone: None, asks: vec![] };
+        let node = |name: &str, scopes: &[&str]| Enrolled { name: name.into(), key: format!("key-{name}"), scopes: scopes.iter().map(|s| s.to_string()).collect(), alone: None, asks: vec![], left: Default::default() };
         let all = vec![node("a", &["store-001"]), node("b", &["store-001", "ecommerce"]), node("c", &["store-002"])];
         let mine = vec!["store-001".to_string()];
         assert_eq!(peers(Some(&mine), "key-a", &all).iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), vec!["b"]);

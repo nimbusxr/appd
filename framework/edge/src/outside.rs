@@ -452,7 +452,7 @@ mod tests {
         let exec = Exec::new("app", holder, &node.key.public(), 1, snapshot, node.db.clone(), None, remembers, node.config.outside.clone()).unwrap();
         *node.exec.write().unwrap() = Some(Arc::new(exec));
         // (The origin's word that it is enrolled.)
-        let (signs, is) = (sign::Key::from_seed([2; 32]), Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![] });
+        let (signs, is) = (sign::Key::from_seed([2; 32]), Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![], left: Default::default() });
         let word = appd_core::present::enrolment("app", &is, now_ms(), 60_000);
         let db = node.db.lock();
         db.set_meta("origin-key", &signs.public());

@@ -15,7 +15,7 @@
 // gone with this object (ADR 95). Before anybody is told of a change, all of it is confirmed.
 import { DurableObject, RpcTarget } from "cloudflare:workers";
 import { Engine, Refusal } from "./engine.ts";
-import type { Activation as ToActivate, Audience, EntrySpec, Follows, JsonValue, Manifest, Outcome, Request, Results, ScopeSpec, VariantSpec } from "./engine.ts";
+import type { Activation as ToActivate, Audience, EntrySpec, EpisodeView, Follows, JsonValue, Manifest, Outcome, Request, Results, ScopeSpec, VariantSpec } from "./engine.ts";
 import { Book } from "./asked.ts";
 import type { Asked, Asking } from "./asked.ts";
 import { ask } from "./core.ts";
@@ -317,6 +317,23 @@ export class Supervisor extends DurableObject<Env> {
   ended(n: number, status: number, code: string | null): void { this.book.end(n, status, code); }
   whoAsked(app: string): Asked[] { this.name(app); return this.book.lines(); }
 
+  /** Secrets were changed that components here are given, each by the change with this number (registry.ts): what is given one of them is published
+   *  anew, with that number. Whoever waits for this knows that nobody goes by the one before any more. */
+  async renews(app: string, turns: Record<string, number>): Promise<void> {
+    this.name(app);
+    const kv = (this.ctx.storage as any).kv, had = this.turns();
+    kv.put("renewed", { ...had, ...Object.fromEntries(Object.entries(turns).map(([name, turn]) => [name, Math.max(turn, had[name] ?? 0)])) });
+    await this.settle();
+  }
+  private turns(): Record<string, number> { return (this.ctx.storage as any).kv.get("renewed") ?? {}; }
+  /** These components as they are published: each says which change of a secret that it is given was the last. */
+  private renewed(episodes: Record<string, EpisodeView>): Record<string, EpisodeView> {
+    const turns = this.turns();
+    if (!Object.keys(turns).length) return episodes;
+    const last = ask({ op: "renewed", configs: Object.fromEntries(Object.entries(episodes).map(([key, { config }]) => [key, config as any])), turns });
+    return Object.fromEntries(Object.entries(episodes).map(([key, ep]) => [key, key in last ? { ...ep, renewed: last[key] } : ep]));
+  }
+
   // ------------------------------------------------------------------ steered by others
 
   /** Whom the operator let in to look at this application's releases and steer them, by name. */
@@ -598,7 +615,7 @@ export class Supervisor extends DurableObject<Env> {
         }
         let data = r.data ?? null;
         if (target.hook) {
-          data = (await componentOf(this.env, this.app, target.provider)
+          data = (await componentOf(this.env, this.app, this.renewed({ it: target.provider }).it)
             .hook(target.entrypoint, r.operation, { id: r.id, data, owner: activating.entry, callable: !!r.handler })) ?? null;
         }
         this.engine({ op: "register", fiber, episode, registration: { capability: r.capability, op: r.operation, id: String(r.id), data, handler: r.handler ?? null } });
@@ -643,7 +660,7 @@ export class Supervisor extends DurableObject<Env> {
    *  one any more: whoever asks after somebody was shown the new is not shown the old. Episodes that just left keep a grace period so work already under way can finish, and with
    *  them what they had registered with others: a request may have found that already. */
   private async publish(): Promise<void> {
-    const snap = this.engine({ op: "snapshot" }), prev = this.published;
+    const said = this.engine({ op: "snapshot" }), snap = { ...said, episodes: this.renewed(said.episodes) }, prev = this.published;
     // Field by field: what is said twice the same way is the same, whatever order the fields are in.
     if ((Object.keys(snap) as (keyof typeof snap)[]).every((part) => JSON.stringify(snap[part]) === JSON.stringify(prev[part]))) return;
     await this.promises.changes(() => this.replacing(snap, prev));

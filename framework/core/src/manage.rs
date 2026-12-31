@@ -1,14 +1,15 @@
 //! Who may manage this host, and what of it (ADR 88).
 //!
 //! Every request of the management API is signed with a key: as HTTP Message Signatures say
-//! (RFC 9421), with Ed25519. The host is started with the public keys of its operators and is
-//! told of no other by asking; started with none, it lets nobody manage it. An operator may do
-//! everything. A team that an application trusts (see `registry`) may release its own
-//! components there with the key it signs them with, and nothing else.
+//! (RFC 9421), with Ed25519. The host is started with the public keys of its operators; started
+//! with none, it lets nobody manage it. From then on an operator says who else is one, and who is no
+//! longer (`change`, ADR 160). An operator may do everything. A team that an application trusts (see
+//! `registry`) may release its own components there with the key it signs them with, and nothing else.
 //!
 //! What cannot sign carries a token instead: a statement signed with such a key, good for an
 //! hour at most, for all that key may do or for less.
 use crate::method::looks;
+use crate::registry::Problem;
 use crate::sign;
 use crate::tools::unb64url;
 use appd_engine::{desired::stable, ArtifactRef, EntrySpec, Json};
@@ -94,35 +95,209 @@ fn refused<T>(code: &str, message: impl Into<String>) -> Result<T, Known> {
 fn operators(said: &str) -> Result<Vec<(String, String)>, Known> {
     let all = said.split(|c: char| c == ',' || c.is_whitespace()).filter(|one| !one.is_empty());
     let read: Option<Vec<_>> = all.map(|one| one.split_once('=').filter(|(name, key)| !name.is_empty() && sign::unb64(key).is_some_and(|k| k.len() == 32)).map(|(name, key)| (name.to_string(), key.to_string()))).collect();
-    match read {
-        None => refused("LOCKED", "nobody can manage this host: APPD_OPERATORS is not a list of <name>=<public key>"),
-        Some(none) if none.is_empty() => refused("LOCKED", "nobody can manage this host: it was started without an operator's key (APPD_OPERATORS)"),
-        Some(all) => Ok(all),
+    read.map_or_else(|| refused("LOCKED", "nobody can manage this host: APPD_OPERATORS is not a list of <name>=<public key>"), Ok)
+}
+
+/// Who asks this. `changed`: what was changed about who the operators are since. `teams`: every team an application here trusts,
+/// once that is known.
+pub fn known(asked: &Managing, started: &str, changed: &Operators, teams: Option<&[TeamKey]>, now_ms: u64) -> Known {
+    read(asked, started, changed, teams, (now_ms / 1000) as i64).unwrap_or_else(|refusal| refusal)
+}
+
+fn read(asked: &Managing, started: &str, changed: &Operators, teams: Option<&[TeamKey]>, now: i64) -> Result<Known, Known> {
+    let operators = changed.with(operators(started)?);
+    if operators.is_empty() {
+        return refused("LOCKED", if changed.removed.is_empty() { "nobody can manage this host: it was started without an operator's key (APPD_OPERATORS)" } else { "nobody can manage this host: every operator's key that it was started with (APPD_OPERATORS) was removed since. Start it with a new one" });
     }
-}
-
-/// Who asks this. `teams`: every team an application here trusts, once that is known.
-pub fn known(asked: &Managing, operating: &str, teams: Option<&[TeamKey]>, now_ms: u64) -> Known {
-    read(asked, operating, teams, (now_ms / 1000) as i64).unwrap_or_else(|refusal| refusal)
-}
-
-fn read(asked: &Managing, operating: &str, teams: Option<&[TeamKey]>, now: i64) -> Result<Known, Known> {
-    let operators = operators(operating)?;
     let mut manager = match (asked.headers.get("signature-input"), asked.headers.get("authorization")) {
         (Some(input), _) => signed(asked, input, now)?,
         (None, Some(authorization)) => token(authorization, now)?,
         (None, None) => return refused("NOT_SIGNED", "a request of the management API is signed with an operator's or a team's key, or carries a token made with one"),
     };
-    if let Some((name, _)) = operators.iter().find(|(_, key)| *key == manager.key) {
-        manager.who = name.clone();
+    if let Some(one) = operators.into_iter().find(|one| one.key == manager.key) {
+        manager.who = one.name;
         return Ok(Known::Manager { manager });
     }
     let Some(teams) = teams else { return Ok(Known::Stranger) };
     let its: Vec<&TeamKey> = teams.iter().filter(|t| t.key == manager.key).collect();
-    let Some(first) = its.first() else { return refused("UNKNOWN_KEY", "this key is no operator's, and no team's that an application here trusts") };
+    let Some(first) = its.first() else {
+        return match changed.removed.get(&manager.key) {
+            Some(gone) => refused("REMOVED_KEY", format!("this key was \"{}\"'s, who is no operator any more: \"{}\" removed it", gone.name, gone.by)),
+            None => refused("UNKNOWN_KEY", "this key is no operator's, and no team's that an application here trusts"),
+        };
+    };
     manager.who = first.team.clone();
     manager.team = Some(its.iter().map(|t| t.app.clone()).collect());
     Ok(Known::Manager { manager })
+}
+
+// ------------------------------------------------------------------ who the operators are
+
+/// What was changed about who the operators are since this host was first started, with signed commands. It is kept once for all of
+/// its servers, and counts before what stands in the environment of any of them: whoever was removed stays removed though they are named there.
+/// A key that is named there and was never removed counts, so somebody who was locked out gets in again with a new one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+pub struct Operators {
+    /// Who was added, by name.
+    #[serde(default)]
+    pub added: BTreeMap<String, Added>,
+    /// Who was removed, by key: a name can be given again.
+    #[serde(default)]
+    pub removed: BTreeMap<String, Removed>,
+    /// How this was before the last change, until the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub before: Option<Before>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Added {
+    pub key: String,
+    pub at: u64,
+    /// Which operator did it: what they are called, and with which key.
+    pub by: String,
+    pub by_key: String,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Removed {
+    pub name: String,
+    pub at: u64,
+    pub by: String,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Before {
+    pub added: BTreeMap<String, Added>,
+    pub removed: BTreeMap<String, Removed>,
+    /// The change since, in words: "add robin".
+    pub did: String,
+}
+
+/// An operator, as somebody who looks is told. `added`: when and by whom, if it was not started with them.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct Operator {
+    pub name: String,
+    pub key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub by: Option<String>,
+}
+/// Who the operators are, who is none any more, and which change can be taken back.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct AllOperators {
+    pub operators: Vec<Operator>,
+    pub removed: Vec<Gone>,
+    pub last: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct Gone {
+    pub name: String,
+    pub key: String,
+    pub at: u64,
+    pub by: String,
+}
+
+impl Operators {
+    /// All of them. `started`: whom the server that is asked was started with.
+    fn with(&self, started: Vec<(String, String)>) -> Vec<Operator> {
+        let mut all: Vec<Operator> = self.added.iter().map(|(name, one)| Operator { name: name.clone(), key: one.key.clone(), at: Some(one.at), by: Some(one.by.clone()) }).collect();
+        for (name, key) in started {
+            if !self.removed.contains_key(&key) && !all.iter().any(|one| one.key == key) {
+                all.push(Operator { name, key, at: None, by: None });
+            }
+        }
+        all
+    }
+}
+
+/// Who they are, for somebody who looks.
+pub fn operators_are(started: &str, changed: &Operators) -> AllOperators {
+    let mut all = changed.with(operators(started).unwrap_or_default());
+    all.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.key.cmp(&b.key)));
+    let removed = changed.removed.iter().map(|(key, one)| Gone { name: one.name.clone(), key: key.clone(), at: one.at, by: one.by.clone() }).collect();
+    AllOperators { operators: all, removed, last: changed.before.as_ref().map(|before| before.did.clone()) }
+}
+
+/// What an operator asks to have changed about it.
+#[derive(Clone, Debug, PartialEq, Deserialize, TS)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Change {
+    Add { name: String, key: String },
+    Remove { name: String },
+    /// Take the last change back.
+    Back,
+}
+/// What came of it.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct Changed {
+    /// This is to be kept. None: it was so already.
+    pub keep: Option<Operators>,
+    /// What was done, in words.
+    pub did: String,
+    /// Who is an operator now because whoever was removed had added them. If the key was in somebody else's hands, one of these may be theirs.
+    pub theirs: Vec<String>,
+}
+
+/// Do it, if whoever asks (`by`, a key) is an operator at this very moment, and still is one afterwards. So there is always one, and that is
+/// one whose key somebody has: they just used it. Of two who remove each other the first one stays.
+pub fn change(started: &str, had: &Operators, by: &str, change: &Change, now: u64) -> Result<Changed, Problem> {
+    let no = |code: &str, message: String| Err(Problem { code: code.into(), message });
+    let started = || operators(started).unwrap_or_default();
+    let all = had.with(started());
+    let Some(me) = all.iter().find(|one| one.key == by) else { return no("FORBIDDEN", "whoever asks this was removed a moment ago, and is no operator any more".into()) };
+    let so = |did: String| Ok(Changed { keep: None, did, theirs: vec![] });
+    let mut next = Operators { before: None, ..had.clone() };
+    let (did, mut theirs) = match change {
+        Change::Add { name, key } => {
+            if name.is_empty() || name.len() > 80 || !name.chars().all(|c| c.is_ascii_graphic() && !matches!(c, ',' | '=' | '/')) {
+                return no("BAD_OPERATOR", "an operator's name has 1 to 80 letters, digits and signs, and no space, comma, slash or \"=\"".into());
+            }
+            if !sign::is_key(key) {
+                return no("BAD_OPERATOR", "an operator's key is the public half of an Ed25519 key, in base64, as `appd keygen` prints it".into());
+            }
+            match all.iter().find(|one| one.name == *name || one.key == *key) {
+                Some(one) if one.name == *name && one.key == *key => return so(format!("\"{name}\" is an operator already")),
+                Some(one) if one.name == *name => return no("EXISTS", format!("\"{name}\" is an operator with another key: add this one under another name, and then remove \"{name}\"")),
+                Some(one) => return no("EXISTS", format!("this key is \"{}\"'s already", one.name)),
+                None => {}
+            }
+            next.removed.remove(key);
+            next.added.insert(name.clone(), Added { key: key.clone(), at: now, by: me.name.clone(), by_key: by.into() });
+            (format!("add {name}"), vec![])
+        }
+        Change::Remove { name } => {
+            let its: Vec<&Operator> = all.iter().filter(|one| one.name == *name).collect();
+            if its.is_empty() {
+                return no("NOT_FOUND", format!("no operator is called \"{name}\""));
+            }
+            if its.len() == all.len() {
+                return no("LAST_OPERATOR", format!("\"{name}\" is the only operator, and without one nobody could manage this host: add another one first"));
+            }
+            if its.iter().any(|one| one.key == by) {
+                return no("OWN_KEY", format!("you ask this with \"{name}\"'s own key: another operator removes it, with theirs, so that whoever is left is known to have one"));
+            }
+            next.added.remove(name);
+            for one in &its {
+                next.removed.insert(one.key.clone(), Removed { name: name.clone(), at: now, by: me.name.clone() });
+            }
+            (format!("remove {name}"), next.added.iter().filter(|(_, one)| its.iter().any(|gone| gone.key == one.by_key)).map(|(name, _)| name.clone()).collect())
+        }
+        Change::Back => {
+            let Some(before) = &had.before else { return no("NOTHING_BEFORE", "there is nothing to take back: only the last change can be, and once".into()) };
+            next = Operators { added: before.added.clone(), removed: before.removed.clone(), before: None };
+            (format!("not {}", before.did), vec![])
+        }
+    };
+    let now_are = next.with(started());
+    if !now_are.iter().any(|one| one.key == by) {
+        return no("OWN_KEY", format!("\"{}\" would be no operator after that, and it is their key that you ask this with", me.name));
+    }
+    theirs.retain(|name| now_are.iter().any(|one| one.name == *name));
+    if *change != Change::Back {
+        next.before = Some(Before { added: had.added.clone(), removed: had.removed.clone(), did: did.clone() });
+    }
+    Ok(Changed { keep: Some(next), did, theirs })
 }
 
 // ------------------------------------------------------------------ a signed request (RFC 9421)
@@ -425,6 +600,10 @@ pub fn may_not(manager: &Manager, method: &str, parts: &[String], query: &str) -
             return Some(format!("this token is only for \"{app}\""));
         }
     }
+    // A token is somebody's who cannot sign, for an hour at most. Whoever got hold of one is not to make a key of it that stays.
+    if parts.first() == Some(&"operators") && !looks && manager.nonce.is_none() {
+        return Some("who the operators are is changed with a signature, and not with a token".into());
+    }
     let trusted = manager.team.as_ref()?;
     let a_teams = match (parts.as_slice(), method) {
         (["key"] | ["artifacts"], _) if looks => true,
@@ -596,18 +775,18 @@ mod tests {
     fn nobody_manages_a_host_that_was_given_no_key() {
         let (key, said) = operator();
         let asked = ask(&key, "GET", "/_admin/artifacts", "", "", |_| {});
-        assert_eq!(code(known(&asked, "", None, NOW)), "LOCKED");
-        assert_eq!(code(known(&asked, " ,", None, NOW)), "LOCKED");
+        assert_eq!(code(known(&asked, "", &Operators::default(), None, NOW)), "LOCKED");
+        assert_eq!(code(known(&asked, " ,", &Operators::default(), None, NOW)), "LOCKED");
         // One that cannot be read locks it, and is not passed over.
-        assert_eq!(code(known(&asked, &format!("{said},day=nonsense"), None, NOW)), "LOCKED");
-        assert_eq!(code(known(&asked, &said, None, NOW)), "ok night");
-        assert_eq!(code(known(&Managing::default(), &said, None, NOW)), "NOT_SIGNED");
+        assert_eq!(code(known(&asked, &format!("{said},day=nonsense"), &Operators::default(), None, NOW)), "LOCKED");
+        assert_eq!(code(known(&asked, &said, &Operators::default(), None, NOW)), "ok night");
+        assert_eq!(code(known(&Managing::default(), &said, &Operators::default(), None, NOW)), "NOT_SIGNED");
     }
 
     #[test]
     fn a_signature_is_for_one_request_and_a_minute() {
         let (key, said) = operator();
-        let judge = |change: &dyn Fn(&mut Managing)| code(known(&ask(&key, "PUT", "/_admin/apps/a/composition", "x=1", "{}", change), &said, None, NOW));
+        let judge = |change: &dyn Fn(&mut Managing)| code(known(&ask(&key, "PUT", "/_admin/apps/a/composition", "x=1", "{}", change), &said, &Operators::default(), None, NOW));
         assert_eq!(judge(&|_| {}), "ok night");
         assert_eq!(judge(&|a| a.method = "POST".into()), "BAD_SIGNATURE");
         assert_eq!(judge(&|a| a.path = "/_admin/apps/b/composition".into()), "BAD_SIGNATURE");
@@ -615,9 +794,9 @@ mod tests {
         assert_eq!(judge(&|a| a.authority = "elsewhere:8786".into()), "BAD_SIGNATURE");
         assert_eq!(judge(&|a| { a.headers.insert("content-digest".into(), "sha-256=:AAAA:".into()); }), "BAD_SIGNATURE");
         let asked = ask(&key, "GET", "/_admin/key", "", "", |_| {});
-        assert_eq!(code(known(&asked, &said, None, NOW + 59_000)), "ok night");
-        assert_eq!(code(known(&asked, &said, None, NOW + 61_000)), "STALE");
-        assert_eq!(code(known(&asked, &said, None, NOW - 61_000)), "STALE");
+        assert_eq!(code(known(&asked, &said, &Operators::default(), None, NOW + 59_000)), "ok night");
+        assert_eq!(code(known(&asked, &said, &Operators::default(), None, NOW + 61_000)), "STALE");
+        assert_eq!(code(known(&asked, &said, &Operators::default(), None, NOW - 61_000)), "STALE");
     }
 
     /// What is asked but not signed could be put there by anybody on the way.
@@ -631,7 +810,7 @@ mod tests {
             let list = List { items: items.iter().map(|i| i.to_string()).collect(), params: all };
             asked.headers.insert("signature-input".into(), format!("a=(\"@method\");created=1, b={}", list.written()));
             asked.headers.insert("signature".into(), format!("b=:{}:", key.sign(&base(&asked, &list).unwrap_or_default())));
-            code(known(&asked, &said, None, NOW))
+            code(known(&asked, &said, &Operators::default(), None, NOW))
         };
         let tag = ("tag", Item::Text(TAG.into()));
         let nonce = ("nonce", Item::Text("0123456789abcdef".into()));
@@ -655,7 +834,7 @@ mod tests {
         let (key, said) = operator();
         for odd in ["", "sig", "sig=", "sig=()", "sig=(@method)", "sig=(\"@method\";sf)", "sig=(\"@method\"", "sig=(\"a\"),", "sig=(\"a\")x", "=(\"a\")", "sig=(\"a\");created=\"1", "sig=(\"a\");created=1;created=2", "\u{1F600}"] {
             let asked = ask(&key, "GET", "/_admin/key", "", "", |a| { a.headers.insert("signature-input".into(), odd.into()); });
-            assert_eq!(code(known(&asked, &said, None, NOW)), "BAD_SIGNATURE", "{odd}");
+            assert_eq!(code(known(&asked, &said, &Operators::default(), None, NOW)), "BAD_SIGNATURE", "{odd}");
         }
     }
 
@@ -671,7 +850,7 @@ mod tests {
         let (key, said) = operator();
         let now = NOW / 1000;
         let head = json!({ "alg": "EdDSA", "typ": TOKEN, "kid": key.public() });
-        let judge = |head: Json, says: Json| code(known(&made(&key, head, says), &said, None, NOW));
+        let judge = |head: Json, says: Json| code(known(&made(&key, head, says), &said, &Operators::default(), None, NOW));
         assert_eq!(judge(head.clone(), json!({ "iat": now - 10, "exp": now + 3590 })), "ok night");
         assert_eq!(judge(head.clone(), json!({ "iat": now - 10, "exp": now + 3591 })), "BAD_TOKEN");
         assert_eq!(judge(head.clone(), json!({ "iat": now + 600, "exp": now + 700 })), "BAD_TOKEN");
@@ -680,7 +859,7 @@ mod tests {
         assert_eq!(judge(json!({ "alg": "none", "typ": TOKEN, "kid": key.public() }), json!({ "iat": now, "exp": now + 60 })), "BAD_TOKEN");
         assert_eq!(judge(json!({ "alg": "EdDSA", "typ": "JWT", "kid": key.public() }), json!({ "iat": now, "exp": now + 60 })), "BAD_TOKEN");
         // Somebody else's, which says it is the operator's.
-        assert_eq!(code(known(&made(&Key::from_seed([2; 32]), head, json!({ "iat": now, "exp": now + 60 })), &said, None, NOW)), "BAD_TOKEN");
+        assert_eq!(code(known(&made(&Key::from_seed([2; 32]), head, json!({ "iat": now, "exp": now + 60 })), &said, &Operators::default(), None, NOW)), "BAD_TOKEN");
     }
 
     #[test]
@@ -693,15 +872,135 @@ mod tests {
         assert!(may_not(&manager, "GET", &path("artifacts"), "").is_some());
     }
 
+    /// Whoever got hold of a token has it for an hour, and makes nobody an operator with it.
+    #[test]
+    fn who_the_operators_are_is_changed_with_a_signature_only() {
+        let manager = |nonce: Option<&str>, team: Option<Vec<String>>| Manager { who: "night".into(), key: "k".into(), team, look: false, app: None, nonce: nonce.map(String::from), digest: None };
+        let may = |manager: Manager, method: &str, path: &str| may_not(&manager, method, &path.split('/').map(String::from).collect::<Vec<_>>(), "").is_none();
+        for (method, path) in [("PUT", "operators/robin"), ("DELETE", "operators/robin"), ("POST", "operators")] {
+            assert!(may(manager(Some("n"), None), method, path) && !may(manager(None, None), method, path) && !may(manager(Some("n"), Some(vec!["shop".into()])), method, path), "{method} {path}");
+        }
+        assert!(may(manager(None, None), "GET", "operators") && !may(manager(None, Some(vec!["shop".into()])), "GET", "operators"));
+        // Anything else a token may do as ever.
+        assert!(may(manager(None, None), "PUT", "secrets/a"));
+    }
+
+    fn named(all: &AllOperators) -> Vec<&str> {
+        all.operators.iter().map(|one| one.name.as_str()).collect()
+    }
+
+    #[test]
+    fn an_operator_says_who_else_is_one_while_the_host_runs() {
+        let (ada, robin, eve) = (Key::from_seed([11; 32]), Key::from_seed([12; 32]), Key::from_seed([13; 32]));
+        let started = format!("ada={},eve={}", ada.public(), eve.public());
+        let add = |name: &str, key: &Key| Change::Add { name: name.into(), key: key.public() };
+        let remove = |name: &str| Change::Remove { name: name.into() };
+        let does = |had: &Operators, by: &Key, what: &Change| change(&started, had, &by.public(), what, NOW).map_err(|no| no.code);
+        let judge = |changed: &Operators, key: &Key| code(known(&ask(key, "GET", "/_admin/key", "", "", |_| {}), &started, changed, Some(&[]), NOW));
+
+        let none = Operators::default();
+        assert_eq!((judge(&none, &ada), judge(&none, &robin)), ("ok ada".into(), "UNKNOWN_KEY".into()));
+        // Nobody adds themselves.
+        assert_eq!(does(&none, &robin, &add("robin", &robin)).unwrap_err(), "FORBIDDEN");
+        let done = does(&none, &eve, &add("robin", &robin)).unwrap();
+        let with = done.keep.unwrap();
+        assert_eq!((done.did.as_str(), judge(&with, &robin)), ("add robin", "ok robin".into()));
+        assert_eq!(does(&with, &ada, &add("robin", &robin)).unwrap().keep, None, "it is so already");
+        assert_eq!(does(&with, &ada, &add("robin", &Key::from_seed([14; 32]))).unwrap_err(), "EXISTS");
+        assert_eq!(does(&with, &ada, &add("day", &robin)).unwrap_err(), "EXISTS");
+        for (name, key) in [("", robin.public()), ("a b", robin.public()), ("a=b", robin.public()), ("a/b", robin.public()), ("day", "day".into()), ("day", sign::b64(&[0; 32]))] {
+            assert_eq!(does(&with, &ada, &Change::Add { name: name.into(), key }).unwrap_err(), "BAD_OPERATOR", "{name}");
+        }
+
+        // The key was in somebody else's hands: whom they had added is said.
+        let done = does(&with, &ada, &remove("eve")).unwrap();
+        assert_eq!((done.did.as_str(), done.theirs.as_slice()), ("remove eve", ["robin".to_string()].as_slice()));
+        let without = done.keep.unwrap();
+        assert_eq!((judge(&without, &eve), judge(&without, &robin), judge(&without, &ada)), ("REMOVED_KEY".into(), "ok robin".into(), "ok ada".into()));
+        let all = operators_are(&started, &without);
+        assert_eq!((named(&all), all.removed[0].name.as_str(), all.last.as_deref()), (vec!["ada", "robin"], "eve", Some("remove eve")));
+        // What she still asks comes to nothing, and what she sent before that and is done after it does too.
+        assert_eq!(does(&without, &eve, &add("eve-2", &Key::from_seed([15; 32]))).unwrap_err(), "FORBIDDEN");
+        assert_eq!(does(&without, &ada, &remove("eve")).unwrap_err(), "NOT_FOUND");
+
+        // Taken back, once.
+        let back = does(&without, &robin, &Change::Back).unwrap();
+        assert_eq!((back.did.as_str(), judge(back.keep.as_ref().unwrap(), &eve)), ("not remove eve", "ok eve".into()));
+        assert_eq!(does(back.keep.as_ref().unwrap(), &robin, &Change::Back).unwrap_err(), "NOTHING_BEFORE");
+        assert_eq!(does(&none, &ada, &Change::Back).unwrap_err(), "NOTHING_BEFORE");
+        // She was added again by whoever knows better.
+        assert_eq!(judge(does(&without, &ada, &add("eve", &eve)).unwrap().keep.as_ref().unwrap(), &eve), "ok eve");
+    }
+
+    #[test]
+    fn there_is_always_an_operator_left_and_whoever_was_locked_out_starts_it_with_a_new_key() {
+        let (ada, robin, new) = (Key::from_seed([11; 32]), Key::from_seed([12; 32]), Key::from_seed([13; 32]));
+        let (one, both) = (format!("ada={}", ada.public()), format!("ada={},robin={}", ada.public(), robin.public()));
+        let remove = |started: &str, had: &Operators, by: &Key, name: &str| change(started, had, &by.public(), &Change::Remove { name: name.into() }, NOW);
+        assert_eq!(remove(&one, &Operators::default(), &ada, "ada").unwrap_err().code, "LAST_OPERATOR");
+        assert_eq!(remove(&both, &Operators::default(), &ada, "ada").unwrap_err().code, "OWN_KEY");
+        // Two remove each other: whoever comes second is none any more.
+        let first = remove(&both, &Operators::default(), &ada, "robin").unwrap().keep.unwrap();
+        assert_eq!(remove(&both, &first, &robin, "ada").unwrap_err().code, "FORBIDDEN");
+        // Nor is a change taken back with which whoever asks would go.
+        let with = change(&one, &Operators::default(), &ada.public(), &Change::Add { name: "robin".into(), key: robin.public() }, NOW).unwrap().keep.unwrap();
+        assert_eq!(change(&one, &with, &robin.public(), &Change::Back, NOW).unwrap_err().code, "OWN_KEY");
+
+        // It is started with others: who was removed is out though they are named, and a key that was not seen before counts.
+        let judge = |started: &str, key: &Key| code(known(&ask(key, "GET", "/_admin/key", "", "", |_| {}), started, &first, Some(&[]), NOW));
+        let named = |key: &Key| format!("somebody={}", key.public());
+        assert_eq!((judge(&named(&robin), &robin), judge(&named(&new), &new), judge(&named(&new), &robin)), ("LOCKED".into(), "ok somebody".into(), "REMOVED_KEY".into()));
+    }
+
+    /// Whatever is asked, by whomever and in whichever order: there is an operator, and it is whoever changed something last. Who was
+    /// removed is out, on every server, until somebody who is one says otherwise.
+    #[test]
+    fn however_they_add_and_remove_each_other_one_who_has_a_key_is_left() {
+        let keys: Vec<Key> = (20..26).map(|n| Key::from_seed([n; 32])).collect();
+        let name = |n: usize| format!("op-{n}");
+        let started = |those: std::ops::Range<usize>| those.map(|n| format!("{}={}", name(n), keys[n].public())).collect::<Vec<_>>().join(",");
+        let mut dice = 7u64;
+        let mut roll = |n: usize| { dice = dice.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (dice >> 33) as usize % n };
+        let (mut done, mut backs) = (0, 0);
+        for _ in 0..400 {
+            let (here, there) = (started(0..1 + roll(4)), started(0..4));
+            let mut had = Operators::default();
+            for _ in 0..30 {
+                let (by, whom) = (&keys[roll(keys.len())], roll(keys.len()));
+                let what = match roll(5) { 0 => Change::Back, 1 | 2 => Change::Remove { name: name(whom) }, _ => Change::Add { name: name(whom), key: keys[whom].public() } };
+                let is = |changed: &Operators, server: &str, key: &str| operators_are(server, changed).operators.iter().any(|one| one.key == key);
+                let was = is(&had, &here, &by.public());
+                match change(&here, &had, &by.public(), &what, NOW) {
+                    Ok(Changed { keep: Some(next), .. }) => {
+                        assert!(was && is(&next, &here, &by.public()), "{what:?}");
+                        if let Change::Remove { .. } = what { assert!(!is(&next, &here, &keys[whom].public()) && !is(&next, &there, &keys[whom].public())); }
+                        if let Change::Add { .. } = what { assert!(is(&next, &here, &keys[whom].public()) && is(&next, &there, &keys[whom].public())); }
+                        if what == Change::Back {
+                            let before = had.before.as_ref().unwrap();
+                            assert_eq!((&next.added, &next.removed), (&before.added, &before.removed));
+                            backs += 1;
+                        }
+                        done += 1;
+                        had = next;
+                    }
+                    Ok(_) => assert!(was),
+                    Err(no) => assert!(was || no.code == "FORBIDDEN"),
+                }
+                assert!(!operators_are(&here, &had).operators.is_empty());
+            }
+        }
+        assert!(done > 1_000 && backs > 100, "{done} {backs}");
+    }
+
     #[test]
     fn a_teams_key_is_for_the_applications_that_trust_it() {
         let (_, said) = operator();
         let team = Key::from_seed([3; 32]);
         let asked = ask(&team, "GET", "/_admin/apps/shop", "", "", |_| {});
         let teams = [TeamKey { app: "shop".into(), team: "cart".into(), key: team.public() }];
-        assert_eq!(code(known(&asked, &said, None, NOW)), "stranger");
-        assert_eq!(code(known(&asked, &said, Some(&[]), NOW)), "UNKNOWN_KEY");
-        let Known::Manager { manager } = known(&asked, &said, Some(&teams), NOW) else { panic!() };
+        assert_eq!(code(known(&asked, &said, &Operators::default(), None, NOW)), "stranger");
+        assert_eq!(code(known(&asked, &said, &Operators::default(), Some(&[]), NOW)), "UNKNOWN_KEY");
+        let Known::Manager { manager } = known(&asked, &said, &Operators::default(), Some(&teams), NOW) else { panic!() };
         assert_eq!((manager.who.as_str(), manager.team.as_deref()), ("cart", Some(&["shop".to_string()][..])));
         let may = |method: &str, path: &str, query: &str| may_not(&manager, method, &path.split('/').map(String::from).collect::<Vec<_>>(), query).is_none();
         for (method, path) in [("GET", "artifacts"), ("PUT", "artifacts/cart/1.0.0"), ("GET", "apps/shop"), ("GET", "apps/shop/wiring"), ("POST", "apps/shop/scopes/main/components"), ("PATCH", "apps/shop/scopes/main/components/cart"), ("PUT", "apps/shop/scopes/main/components/cart/variants/next"), ("POST", "apps/shop/scopes/main/components/cart/variants/next/promote"), ("DELETE", "apps/shop/scopes/main/components/cart"), ("GET", "apps/shop/claims"), ("POST", "apps/shop/claims/c1/again")] {

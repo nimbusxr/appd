@@ -326,6 +326,6 @@ For a system that does not speak HTTP, such as a database or a mail server, see 
 - **A device is told the address of what it may ask itself**, and of everything else the name. It is never told a key.
 - **Only a machine that you enrolled for it is believed** when it says what a printer or a provider answered.
 - **The key goes over HTTPS only**, except to your own machine and to names that end in `.internal`.
-- **A new key needs no restart.** Run `appd secret` again with the same name. The origin's next request uses it.
+- **A new key needs no restart.** Run `appd secret` again with the same name. The origin's next request uses it. If it was the wrong one, `appd secret texts/key --back` brings back the one before.
 
 appd reads the composition, and not your code. A secret key in the source of a component, or in the files of a web app, goes wherever these go: keep it with `appd secret` instead.

@@ -24,6 +24,11 @@ function passes(app, path, body, more = {}, by = building) {
   const signed = { "x-appd-node": by.public, "x-appd-time": `${time}`, "x-appd-asks": by.signs(`appd-node\n${time}\nPOST\n${at}\n${sha(text)}`) };
   return new Request(`http://here${at}`, { method: "POST", body: text, headers: { host: "here", "content-type": "application/json", "idempotency-key": `change-${++count}`, ...signed, "x-appd-copies": "enrolled", ...more } });
 }
+/** What a node tells or asks for itself. */
+function hears(app, path, body) {
+  const at = `/${app}${path}`, time = Date.now(), text = JSON.stringify(body);
+  return new Request(`http://here${at}`, { method: "POST", body: text, headers: { host: "here", "content-type": "application/json", "x-appd-node": building.public, "x-appd-time": `${time}`, "x-appd-signature": building.signs(`appd-node\n${time}\nPOST\n${at}\n${sha(text)}`) } });
+}
 /** The answer, and what came behind it: each record's last name, with what is stored in it. */
 async function parts(answer) {
   const long = answer.headers.get("x-appd-copies"), body = Buffer.from(await answer.arrayBuffer());
@@ -148,4 +153,17 @@ test("whatever ends in the middle, a copy is no older than the answer it came wi
   }
   assert.ok(had.came > seeds && had.pairs > seeds && had.lost > seeds / 4, JSON.stringify(had));
   t.diagnostic(JSON.stringify(had));
+});
+
+test("what a node counted in a scope before that was taken from it is taken, once, and it is given nothing for it", async () => {
+  // It has done something in `main`, which it is not enrolled for any more. Until when that counts is said where it is enrolled (framework/core/src/nodes.rs).
+  const left = (until) => ({ ...registry, fleet: async () => ({ fleet: { turn: 1, nodes: [{ name: "building", key: building.public, scopes: ["annex"], ...(until && { left: { main: until } }) }], gone: [] }, holds: 1e9 }) });
+  for (const until of [null, Date.now() + 86_400_000]) {
+    const it = calm({ registry: left(until), merge: { total: "counter" } }), { desk } = it, name = `${it.app}/main/book/${desk}.count`;
+    const looks = async () => (await parts(await it.until(it.asks(new Request(`http://here/${it.app}/main/desk?of=${desk}`, { headers: { host: "here" } }))))).said[0];
+    const docs = [{ name, schema: 1, doc: { keys: { total: { as: "counter", up: { [building.public]: 3 }, down: {} } } } }];
+    const hands = async () => parts(await it.until(it.asks(hears(it.app, "/_edge/replica", { enrolled: true, sessions: {}, entities: [name], docs, reads: [] }))));
+    const first = await hands(), again = await hands();
+    assert.deepEqual([first.status, first.said.entities, first.said.refused, again.said.refused, await looks()], [200, [], [name], [name], until ? 3 : 0], JSON.stringify(first.said));
+  }
 });

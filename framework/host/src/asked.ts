@@ -3,7 +3,7 @@
 //
 // It is written down before it is done, and in the same write its nonce is taken: a request that
 // somebody overheard and sends again finds that it was asked already. What a line says of a body is
-// the artifact it names, if it names one: never a configuration, nor a secret.
+// the artifact it names, if it names one, or the public key of an operator who is added: never a configuration, nor a secret.
 export interface Asking {
   /** Of this arrival: a line whose answer was lost on the way here is the same line. */
   id: string;

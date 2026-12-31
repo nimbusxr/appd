@@ -76,7 +76,7 @@ that is how it knows who ran there before.
 
 | Setting | |
 |---|---|
-| `APPD_OPERATORS` | The public keys of whoever may manage it: `<name>=<key>`, with commas between them (`appd keygen` makes one). Without it, nobody can |
+| `APPD_OPERATORS` | The public keys of whoever may manage it when it is first started: `<name>=<key>`, with commas between them (`appd keygen` makes one), the same on each server. Without it, nobody can. From then on [`appd operator`](#who-may-manage-it) says who else may, and who no longer |
 | `BUCKET`, `AWS_...`, `WORKERD_CLUSTER_KEY` | As for an edge server, below |
 | `APPD_ADDRESS` | Where the others reach this one, on port 7000: the container's own address, unless it is set. It has to be set where containers on two machines cannot reach each other. The same for an edge server |
 | `LIMIT_MB` | From which size a process is replaced by an empty one. Three quarters of the machine's memory, or of the container's, unless it is set. Where neither the container nor this sets a limit, one that has grown to twice what it began with is also replaced once less than a tenth of the machine's memory is left: one at a time, a minute apart at least, among those that share a bucket (two clouds on one machine know nothing of each other) |
@@ -128,7 +128,19 @@ sessions there.
 **Two ports, for two kinds of people.** 8787 is where the applications are: it goes to the world. 8786 is the
 management API: let only your own network reach it. It wants a signature on every request all the same.
 
-Give each deployment a key of its own. To take a key away, start the servers without it.
+### Who may manage it
+
+Give each deployment a key of its own. Who else has one, and who no longer, is said while it runs
+([ADR 160](adrs/0160-who-manages-what-a-component-is-given-and-what-a-server-holds-change-while-it-runs.md)), and counts on every server from the answer on:
+
+```sh
+appd operator add robin --key <public key>
+appd operator remove robin
+appd operators --back                      # the last change is taken back
+```
+
+A key that was removed stays removed, though `APPD_OPERATORS` still names it. Take it out there as well: a server that has an older version of appd, while they are given a new one, goes by that alone. If
+nobody has a key any more, put a new one there, and start one server after the other: a key that was never there before counts.
 
 `appd asked` says who asked for what. The record is kept with the applications; what a server writes on its
 output (refusals of people without a key, say) is yours to collect. What appd says there is a line of JSON each time, with
@@ -142,7 +154,7 @@ The image says nothing about where it runs. These settings do:
 | Setting | |
 |---|---|
 | `APPD_SERVES` | `edge`. (`cloud` otherwise) |
-| `APPD_ORIGIN`, `APPD_APP`, `APPD_SCOPES` | The cloud, the application, and what of it this place is for |
+| `APPD_ORIGIN`, `APPD_APP`, `APPD_SCOPES` | The cloud, the application, and what of it this place asks for when it is first started. From then on it holds [what it is enrolled for](#an-edge-server) |
 | `BUCKET`, `AWS_ENDPOINT_URL`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The store of this place, which has all that is confirmed there. One server has a store too ([ADR 111](adrs/0111-one-server-in-a-building-has-a-store-too.md)) |
 | `WORKERD_CLUSTER_KEY` | How the servers of one place know each other: 32 random bytes or more, for a single one as well. One with another key than those that run does not start, and its log says so ([ADR 131](adrs/0131-one-with-another-key-does-not-start-beside-the-others.md)). To change it, stop all of them first |
 | `LIMIT_MB` | From which size a process is replaced by an empty one. An edge server has one thread: it is one node |
@@ -163,7 +175,8 @@ docker compose -f compose.yaml -f compose.three.yaml up --wait    # three
 
 1. Start it. The servers of a place make one key for themselves: `GET /_mesh/default` on any of them says it.
 2. Let it in: `appd enrol <app> <name> --key <key> --scopes <scopes>`. It fetches what it may hold. With `--asks printer,payments` it may ask
-   [these systems](#systems-outside-that-it-asks-by-itself) by itself.
+   [these systems](#systems-outside-that-it-asks-by-itself) by itself. Say it again with other `--scopes` when the place gets another part of the application, or loses one: the servers
+   follow within some seconds, with nothing started again, and what was done there before that is sent first.
 3. Tell each device of the place the addresses of all its servers (`first`).
 
 **From one server to three, or back,** take it for a new place: whether a store on one disk can be made one on three was not tried. Set the

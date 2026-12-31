@@ -132,7 +132,7 @@ Whoever has a key the host was told of (ADR 88). There are no accounts and no pa
 
 | Whose key | How the host knows it | What it may do |
 |---|---|---|
-| An operator's | `APPD_OPERATORS="<name>=<public key>,..."` when the host is started | Everything |
+| An operator's | `APPD_OPERATORS="<name>=<public key>,..."` when the host is started, and `appd operator add` from then on (ADR 160) | Everything |
 | A team's | The application trusts it (`appd trust`) | Release the components that team signed, in the applications that trust it, and look at those |
 
 On your own machine there is nothing to do: `appd serve` makes a key the first time (`.appd/operator.json`, where it was started), and `appd` signs with it there and in every folder below.

@@ -3,6 +3,7 @@
 use crate::browsers::WEB;
 use crate::data::Answer;
 use crate::inspect::inspect;
+use crate::outside;
 use crate::sign;
 use appd_engine::semver::parse_version;
 use appd_engine::{valid_name, Limits, Manifest, Share};
@@ -269,6 +270,16 @@ pub fn secrets(config: &Value, out: &mut Vec<String>) {
     }
 }
 
+/// Which of these components are given a secret that was changed, and the number of the last such change. `turns`: of each secret that was, by its name.
+/// One that is only for a system outside is nothing to the component: whoever asks there looks it up each time.
+pub fn renewed(configs: &BTreeMap<String, Value>, turns: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
+    configs.iter().filter_map(|(key, config)| {
+        let mut names = Vec::new();
+        secrets(&outside::given(config), &mut names);
+        names.iter().filter_map(|name| turns.get(name)).max().map(|turn| (key.clone(), *turn))
+    }).collect()
+}
+
 /// A configuration with its secrets filled in; one the origin does not have is null.
 pub fn fill(config: &Value, values: &BTreeMap<String, Value>) -> Value {
     match config {
@@ -335,6 +346,21 @@ mod tests {
         assert_eq!(trust("shop", &doc(&other, 2), "o", Some(&had)).unwrap_err().code, "UNTRUSTED");
         assert_eq!(trust("shop", &doc(&operator, 2), "elsewhere", Some(&had)).unwrap_err().code, "BAD_TRUST");
         assert_eq!(trust("shop", &doc(&operator, 2), "o", Some(&had)).unwrap().version, 2);
+    }
+
+    #[test]
+    fn a_component_is_given_a_changed_secret_anew_where_it_is_given_that_one() {
+        let secret = |name: &str| json!({ "$secret": name });
+        let configs = BTreeMap::from([
+            ("main/mail#1".to_string(), json!({ "from": "desk", "keys": [{ "sign": secret("mail/key") }, secret("mail/other")] })),
+            ("main/loans#2".to_string(), json!({ "salt": secret("loans/salt") })),
+            ("main/pay#3".to_string(), json!({ "outside": { "bank": { "url": "https://bank.example", "headers": { "authorization": secret("mail/key") } } } })),
+            ("main/plain#4".to_string(), json!(null)),
+        ]);
+        let turns = |all: &[(&str, u64)]| all.iter().map(|(name, turn)| (name.to_string(), *turn)).collect::<BTreeMap<_, _>>();
+        assert_eq!(renewed(&configs, &turns(&[])), turns(&[]));
+        assert_eq!(renewed(&configs, &turns(&[("mail/key", 7), ("nobodys", 9)])), turns(&[("main/mail#1", 7)]));
+        assert_eq!(renewed(&configs, &turns(&[("mail/key", 7), ("mail/other", 4), ("loans/salt", 5)])), turns(&[("main/mail#1", 7), ("main/loans#2", 5)]));
     }
 
     #[test]

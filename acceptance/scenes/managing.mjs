@@ -18,6 +18,7 @@
 //   node acceptance/scenes/managing.mjs compose <app> <who>
 //   node acceptance/scenes/managing.mjs again <app> <who> <claim id>    has a claim carried out again
 //   node acceptance/scenes/managing.mjs secret <app> <who> <value>
+//   node acceptance/scenes/managing.mjs operator <app> <who> <name>  asks that whoever has the stranger's key be an operator, under this name
 //   node acceptance/scenes/managing.mjs look <app> <who>
 //   node acceptance/scenes/managing.mjs written <app> <who> <text>   the latest the host wrote down about
 //                                                       the secret above, and whether <text> is anywhere in it
@@ -111,6 +112,7 @@ if (what === "open") {
     compose: () => ask("PUT", `/_admin/apps/${app}/composition`, { scopes: { main: { components: {} } } }),
     again: () => ask("POST", `/_admin/apps/${app}/claims/${component}/again`, {}),
     secret: () => ask("PUT", `/_admin/secrets/${app}/one`, { value: component }),
+    operator: () => ask("PUT", `/_admin/operators/${component}`, { key: JSON.parse(readFileSync(file, "utf8")).stranger.key }),
     look: () => ask("GET", `/_admin/apps/${app}`),
   }[what]();
   tell({ ...told, body: what === "look" ? undefined : told.body });

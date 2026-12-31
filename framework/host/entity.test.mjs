@@ -13,6 +13,7 @@ const SECOND = 1_000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const DOES = {
   look: (ask) => ask({ op: "state.list" }),
   version: async (ask) => (await ask({ op: "info" })).artifact,
+  door: async (ask) => (await ask({ op: "info" })).config.door,
   async add(ask, name) { const had = await ask({ op: "state.get", key: name }); await ask({ op: "state.put", key: name, value: (had ?? 0) + 1 }); return `added ${name}`; },
   /** It has begun, and goes on once `rested` is. */
   async rests(ask, name) { await ask({ op: "state.get", key: name }); begun(); await rested; return DOES.add(ask, name); },
@@ -25,7 +26,9 @@ const { Entity } = await side(class {
   limits = { taken: () => 0 };
   async invoke(request, host) {
     const { method, args } = JSON.parse(request);
-    const ask = async (asks) => { const { ok, error } = JSON.parse(await host(asks, JSON.stringify(asks))); if (error) throw new Error(error.message); return ok; };
+    const asks = async (what) => { const { ok, error } = JSON.parse(await host(what, JSON.stringify(what))); if (error) throw new Error(error.message); return ok; };
+    // (Who it is an SDK asks once, and has it in its memory for as long as this instance lives.)
+    const ask = async (what) => (what.op === "info" ? (this.info ??= await asks(what)) : asks(what));
     try { return { ok: await DOES[method](ask, ...args) }; } catch (e) { return { error: { message: e.message } }; }
   }
 });
@@ -39,9 +42,9 @@ afterEach(() => { time.stop(); console.warn = says; });
 /** A record of a component that says of its kind what `says` does (`keep`, in seconds, or `merge`). */
 function record(says = {}, roll = dice(1)) {
   const app = `library${++applications}`, at = { seq: 0, unreachable: false };
-  const compose = (loan) => {
+  const compose = (loan, config = null) => {
     const key = `main/loans#${++at.seq}`, episode = { key, entry: "main/loans", scope: "main", name: "loans", family: "main/loans", arm: "main/loans", seq: at.seq, state: "active",
-      artifact: { name: "loans", version: `1.${at.seq}.0`, digest: `d${at.seq}` }, config: null, view: {}, provides: {}, entities: loan ? { loan: { schema: 1, reads: [], ...loan } } : {}, limits: { steps: 1, memory: 1 } };
+      artifact: { name: "loans", version: `1.${at.seq}.0`, digest: `d${at.seq}` }, config, view: {}, provides: {}, entities: loan ? { loan: { schema: 1, reads: [], ...loan } } : {}, limits: { steps: 1, memory: 1 } };
     at.published = { episodes: { [key]: episode }, routes: {}, tables: {}, splits: {}, generation: at.seq, grace: {} };
     if (loan) at.by = { app, episode, kind: "loan", live: true, merge: loan.merge ?? null };
   };
@@ -51,6 +54,7 @@ function record(says = {}, roll = dice(1)) {
     LOADER: { get: () => ({ getEntrypoint: () => ({ there: async () => {} }), getDurableObjectClass: (_, { props }) => ({ of: Entity, props }) }) },
     SUPERVISOR: only(() => ({ snapshot: async () => { if (at.unreachable) throw new Error("moving: nobody decides just now"); return { published: at.published, holds: 0, unlike: [] }; } })),
     WATCH: only(() => ({ changed: async () => {} })),
+    REGISTRY: only(() => ({ several: async (all) => all.map(() => `door ${at.secret}`) })),
   };
   const it = machine((ctx) => new EntityHost({ ...ctx, exports: { ComponentContext: () => ({}), Remains: { of: Remains, props: {} } } }, env), roll);
   let runs = 0;
@@ -59,6 +63,8 @@ function record(says = {}, roll = dice(1)) {
     compose, at,
     /** One request asks one thing of it. `change`: the id of one that is run until it is done. */
     asks: (method, args = [], change = null, after = null) => it.answers((host) => asks(host, method, args, change), after),
+    /** The secret that it is given is this from now on, and whoever asks knows so if they were `told`. */
+    secret(n, told = n) { at.secret = n; at.by = { ...at.by, episode: { ...at.by.episode, renewed: told } }; },
     /** Several ask at once, in this order. */
     all: (them, after) => it.answers((host) => Promise.all(them.map((one) => asks(host, ...one).catch((e) => e.message))), after),
     /** Time goes by. `ends`: after how many turns the process ends while it is being woken, each time it is. */
@@ -113,6 +119,49 @@ for (const [when, happens] of [
   goesOn();
   assert.equal(await value(it.asks("rests", ["a"], "one")), "added a");
   assert.deepEqual(await notes(it), { a: 1, b: 1 });
+});
+
+test("a secret that it is given is another from its next request on, and whoever is in the middle of something ends it as they began", async () => {
+  const it = record(), begins = new Promise((on) => { begun = on; }), door = () => value(it.asks("door"));
+  it.compose({}, { door: { $secret: "door" } });
+  it.secret(1);
+  assert.equal(await door(), "door 1");
+  let goesOn;
+  rested = new Promise((on) => { goesOn = on; });
+  const slow = value(it.asks("rests", ["a"], "one"));
+  await begins;
+  it.secret(2);
+  let there = false;
+  const next = door().then((is) => { there = true; return is; });
+  for (let n = 0; n < 50; n++) await new Promise((on) => setImmediate(on));
+  assert.equal(there, false, "it waits for whoever is in the middle of something");
+  goesOn();
+  assert.deepEqual([await slow, await next, await notes(it)], ["added a", "door 2", { a: 1 }]);
+});
+
+test("whoever knows of a changed secret is answered by a component that has it, however many do not know yet", async () => {
+  let old = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const roll = dice(seed), it = record({}, roll), added = {};
+    it.compose({}, { door: { $secret: "door" } });
+    for (let n = 1, step = 0; step < 40; step++) {
+      const way = roll();
+      if (way < 0.2) n++;
+      else if (way < 0.25) it.sleeps();
+      else if (way < 0.3) it.ends();
+      // Whoever asks was told of the last change, or of an earlier one.
+      const told = roll() < 0.6 ? n : 1 + Math.floor(roll() * n), one = `n${step % 5}`;
+      it.secret(n, told);
+      const [door, said] = await value(it.all([["door", [], null], ["add", [one], `${seed}.${step}`]]));
+      const is = Number(door.split(" ")[1]);
+      assert.ok(is >= told && is <= n, `seed ${seed}: ${door} for whoever was told of ${told} of ${n}`);
+      if (is < n) old++;
+      assert.equal(said, `added ${one}`);
+      added[one] = (added[one] ?? 0) + 1;
+    }
+    assert.deepEqual(await notes(it), added, `seed ${seed}`);
+  }
+  assert.ok(old > 0);
 });
 
 test("a record is in the form it was stored in until a version stores something, however many look at it", async () => {

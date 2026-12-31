@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The commands that ask a host to do or to say something, each as somebody types it. `{key}` is a key file, `{file}` one that is not there yet.
-const ASKS: [&str; 30] = [
-    "publish shell", "trust library --key {key} --team books={key}", "asked", "asked library", "enrol library desk --key K --scopes main", "unenrol library desk", "secret library/door 1234", "secret --from secrets.json", "counts library", "times library",
+const ASKS: [&str; 34] = [
+    "publish shell", "trust library --key {key} --team books={key}", "asked", "asked library", "enrol library desk --key K --scopes main", "unenrol library desk", "secret library/door 1234", "secret library/door --back", "secret --from secrets.json", "operator add robin --key {key}", "operator remove robin", "operators --back", "counts library", "times library",
     "let-in library reading --component reading/main/watched", "shut-out library reading", "steerers library", "claims library", "claims library --again c1", "settle library c1", "withdraw library --subject ada", "apply library.yaml", "install library main loans@1.0.0",
     "replace library main loans 1.0.1", "remove library main loans", "variant library main loans next loans@1.0.1 --percent 5", "promote library main loans next", "unvariant library main loans next", "assignment library", "status library", "structure library",
     "embeds library", "wiring library", "carry library {file}",
 ];
 /// Those that only look.
-const LOOKS: [&str; 12] = ["artifacts", "asked", "asked library", "counts library", "times library", "steerers library", "claims library", "assignment library", "status library", "structure library", "embeds library --json", "wiring library --json"];
+const LOOKS: [&str; 13] = ["artifacts", "operators", "asked", "asked library", "counts library", "times library", "steerers library", "claims library", "assignment library", "status library", "structure library", "embeds library --json", "wiring library --json"];
 /// Those that ask no host, or run one.
 const ALONE: [&str; 6] = ["dev", "serve", "build", "keygen", "token", "composition"];
 
@@ -118,7 +118,8 @@ fn whoever_looks_or_applies_a_composition_waits_where_the_host_is_away_for_a_mom
 fn any_other_change_is_asked_for_once_and_so_is_what_goes_wrong_in_another_way() {
     let host = Host::new(|_, _| AWAY);
     for (line, asks) in [("install library main loans@1.0.0", "POST /_admin/apps/library/scopes/main/components"), ("promote library main loans next", "POST /_admin/apps/library/scopes/main/components/loans/variants/next/promote"), ("remove library main loans", "DELETE /_admin/apps/library/scopes/main/components/loans"),
-        ("settle library c1", "POST /_admin/apps/library/claims/c1/settle"), ("withdraw library --subject ada", "POST /_admin/apps/library/passes/withdraw"), ("secret library/door 1234", "PUT /_admin/secrets/library/door")] {
+        ("settle library c1", "POST /_admin/apps/library/claims/c1/settle"), ("withdraw library --subject ada", "POST /_admin/apps/library/passes/withdraw"), ("secret library/door 1234", "PUT /_admin/secrets/library/door"), ("secret library/door --back", "POST /_admin/secrets/library/door"),
+        ("operator add robin --key K", "PUT /_admin/operators/robin"), ("operator remove robin", "DELETE /_admin/operators/robin"), ("operators --back", "POST /_admin/operators")] {
         let (ok, printed, said) = host.run(line);
         assert!(!ok && printed.is_empty() && said == "appd: what this needs cannot be reached right now: ask again in a moment\n", "{line}: {ok}, {printed}{said}");
         assert_eq!(host.heard(), HashMap::from([(asks.to_string(), 1)]), "{line}");
@@ -132,6 +133,22 @@ fn any_other_change_is_asked_for_once_and_so_is_what_goes_wrong_in_another_way()
             assert!(!ok && host.heard().values().all(|times| *times == 1), "{line}, {}: {ok}, {said}", answer.0);
         }
     }
+}
+#[test]
+fn an_operator_is_added_with_a_key_or_a_file_that_has_one_and_a_secret_says_who_was_not_told_of_it() {
+    let host = Host::new(|_, _| (200, &[], r#"{"secret":"library/door","set":true,"later":["library","archive"]}"#));
+    let sent = || host.sent.lock().unwrap().clone();
+    let file = fs::read_to_string(host.at.join("key.json")).unwrap();
+    assert!(host.run("operator add robin --key key.json").0 && file.contains(&format!("{},", sent().trim_start_matches("{\"key\":").trim_end_matches('}'))), "{}", sent());
+    assert!(host.run("operator add robin --key K").0 && sent() == r#"{"key":"K"}"#);
+    for (line, why) in [("operator add robin", "--key"), ("operator robin add", "neither"), ("operator remove", "something is missing"), ("secret library/door 1234 --back", "either a value")] {
+        let (ok, printed, said) = host.run(line);
+        assert!(!ok && printed.is_empty() && said.contains(why) && !said.contains("1234"), "{line}: {printed}{said}");
+    }
+    assert_eq!(host.heard(), HashMap::from([("PUT /_admin/operators/robin".to_string(), 2)]));
+    let (ok, printed, said) = host.run("secret library/door 5678");
+    assert!(ok && printed.contains("later") && said == "[appd] not reached yet, and told as soon as it can be: library, archive\n", "{said}");
+    assert!(host.run("secret library/door --back").0 && sent() == r#"{"back":true}"#);
 }
 #[test]
 fn a_device_is_enrolled_to_ask_systems_outside_and_an_earlier_host_that_knows_of_none_is_not_believed() {
