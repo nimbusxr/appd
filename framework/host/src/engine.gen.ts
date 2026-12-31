@@ -343,7 +343,12 @@ counts?: { [key in string]: string },
 /**
  * What is run of it with nobody asking. See [`Manifest::every`].
  */
-every?: { [key in string]: Wake }, };
+every?: { [key in string]: Wake }, 
+/**
+ * A secret that its own configuration names was changed since it was installed: the number of that change. Whoever keeps the
+ * configuration with its secrets in makes it anew when this is higher. The host puts it here, the engine knows of none (ADR 160).
+ */
+renewed?: number, };
 
 /**
  * What happened, for the journal.

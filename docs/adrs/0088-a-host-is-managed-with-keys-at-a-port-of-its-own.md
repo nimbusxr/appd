@@ -1,6 +1,6 @@
 # ADR 88: A host is managed with keys, at a port of its own
 
-Status: accepted
+Status: accepted; an operator's key is added and taken away while the host runs: [ADR 160](0160-who-manages-what-a-component-is-given-and-what-a-server-holds-change-while-it-runs.md)
 
 **In the context of** the management API, which releases components, gives them secrets, enrols devices
 and lets one application steer another,
@@ -56,4 +56,4 @@ application trusts.
 - **A key for each deployment.** A signature names the address that was asked, but a host does not know
   under which names it is reached. Two hosts that were told of the same key would each take a request
   meant for the other.
-- **Taking a key away.** An operator's: start the host without it. A team's: a new trust document.
+- **Taking a key away.** An operator's: `appd operator remove` (ADR 160). A team's: a new trust document.

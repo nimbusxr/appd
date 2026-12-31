@@ -140,12 +140,14 @@ mod tests {
     #[test]
     fn each_command_takes_what_its_line_says() {
         let words = |command: &str| Takes::of(&form(command)).words;
-        for (command, most) in [("dev", Some(1)), ("serve", None), ("publish", None), ("trust", Some(1)), ("artifacts", Some(0)), ("asked", Some(1)), ("enrol", Some(2)), ("secret", Some(2)), ("let-in", Some(2)), ("claims", Some(1)), ("settle", Some(2)), ("withdraw", Some(1)), ("install", Some(3)), ("variant", Some(5)), ("embeds", Some(2)), ("carry", Some(2)), ("wiring", Some(3))] { assert_eq!(words(command), most, "{command}"); }
+        for (command, most) in [("dev", Some(1)), ("serve", None), ("publish", None), ("trust", Some(1)), ("artifacts", Some(0)), ("asked", Some(1)), ("enrol", Some(2)), ("secret", Some(2)), ("operator", Some(2)), ("operators", Some(0)), ("let-in", Some(2)), ("claims", Some(1)), ("settle", Some(2)), ("withdraw", Some(1)), ("install", Some(3)), ("variant", Some(5)), ("embeds", Some(2)), ("carry", Some(2)), ("wiring", Some(3))] { assert_eq!(words(command), most, "{command}"); }
         let behind = |command: &str, name: &str| Takes::of(&form(command)).options.iter().find(|it| it.0 == name).map(|it| (it.1.to_string(), it.2));
         assert_eq!(behind("trust", "team"), Some(("--team <name>=<key file or public key>".into(), Behind::Value)));
         assert_eq!(behind("claims", "again"), Some(("--again".into(), Behind::Perhaps)));
         assert_eq!(behind("claims", "component"), Some(("--component <[scope/]name>".into(), Behind::Value)));
         assert_eq!(behind("withdraw", "node"), Some(("--node <device's key>".into(), Behind::Value)));
+        assert_eq!((behind("secret", "back"), behind("secret", "from")), (Some(("--back".into(), Behind::Nothing)), Some(("--from <file>".into(), Behind::Value))));
+        assert_eq!(behind("operator", "key"), Some(("--key <public key or key file>".into(), Behind::Value)));
         assert_eq!(behind("wiring", "waiting"), Some(("--waiting".into(), Behind::Nothing)));
         assert_eq!(commands().len(), USAGE.lines().filter(|line| line.starts_with("  ") && !line.starts_with("   ")).count());
     }

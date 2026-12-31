@@ -144,8 +144,28 @@ fn run(args: &Args) -> Done<ExitCode> {
         "unenrol" => return answered("DELETE", &of(&format!("/nodes/{}{}", word(1)?, args.flag("by").map_or(String::new(), |by| format!("?by={}", part(by)))))?, None),
         "secret" => match args.flag("from") {
             Some(file) => ask::provide(file)?,
-            None => return answered("PUT", &format!("/_admin/secrets/{}", word(0)?), Some(&map([("value", say(word(1)?))]))),
+            None => {
+                let (name, back) = (word(0)?, args.is("back"));
+                if back && args.rest.len() > 1 { return Err(format!("either a value for \"{name}\", or --back for the one it had before").into()); }
+                let body = if back { map([("back", say(true))]) } else { map([("value", say(word(1)?))]) };
+                let it = asked(if back { "POST" } else { "PUT" }, &format!("/_admin/secrets/{name}"), Some(&body))?.ok()?;
+                let later: Vec<&str> = it.at("later").list().iter().map(Json::str).collect();
+                if !later.is_empty() { eprintln!("[appd] not reached yet, and told as soon as it can be: {}", later.join(", ")); }
+                return print(&it);
+            }
         },
+        // Who may manage the host. A key is given as it is, or by a file with one.
+        "operator" => return match (word(0)?, word(1)?) {
+            ("add", name) => {
+                let said = args.flag("key").ok_or("the public half of their key: --key <public key or key file>")?;
+                let file = ask::path(said);
+                let key = if file.is_file() { ask::public_in(&file)? } else { said.into() };
+                answered("PUT", &format!("/_admin/operators/{}", part(name)), Some(&map([("key", say(key))])))
+            }
+            ("remove", name) => answered("DELETE", &format!("/_admin/operators/{}", part(name)), None),
+            (other, _) => Err(format!("an operator is added or removed, and \"{other}\" is neither").into()),
+        },
+        "operators" => return if args.is("back") { answered("POST", "/_admin/operators", Some(&map([("back", say(true))]))) } else { answered("GET", "/_admin/operators", None) },
         "times" => return answered("GET", &of(&format!("/times{}", query([("from", Some(since()?.to_string())), ("step", Some(args.flag("step").unwrap_or("0").into())), ("within", args.flag("within").map(String::from))])))?, None),
         "counts" => return answered("GET", &of(&format!("/counts?from={}&step={}", since()?, args.number("step")?.unwrap_or(0.0)))?, None),
         "steerers" => return answered("GET", &of("/steerers")?, None),

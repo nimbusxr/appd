@@ -11,9 +11,10 @@ import type { Asked, Asking } from "./asked.ts";
 import { ask } from "./core.ts";
 import { Promises } from "./promised.ts";
 import { everywhere } from "./regions.ts";
-import type { Artifact, ArtifactRef, KnownFile, Enrolled, Problem, Signed as Envelope, TeamKey, Trust } from "./core.gen.ts";
+import type { Artifact, ArtifactRef, Change, KnownFile, Enrolled, Operators, Problem, Signed as Envelope, TeamKey, Trust } from "./core.gen.ts";
 import type { Manifest } from "./engine.gen.ts";
-import { b64 } from "./runtime.ts";
+import { atMost } from "./again.ts";
+import { b64, OURS, supervisor } from "./runtime.ts";
 import { answers } from "./several.ts";
 import type { Env } from "./runtime.ts";
 
@@ -31,8 +32,17 @@ export type Published = { ok: { artifact: ArtifactRef; created: boolean; bytes: 
 /** Where something is kept, or is to be, before it is on the list: in every region's bucket, or in this one's only, since the other
  *  region is gone. */
 export type Keep = "everywhere" | "here";
-/** After how long a region that was gone is tried again. */
+/** After how long a region that was gone is tried again, and an application that could not be told of something. */
 const AGAIN_MS = 15_000;
+/** Whoever changes a secret waits so long at most for the applications that are given it. One that could not be told by then is told once it can be. */
+const TOLD_MS = 20_000;
+/** Who the operators are is kept as a secret is, under this name: a question that an object in an older appd answers as well (`operators` in
+ *  manage.ts). No secret can be called so, and nobody who names one is given it (`withSecrets` in runtime.ts). */
+export const OPERATORS = `${OURS}operators`;
+/** What came of changing a secret. `later`: the applications that are given it and go by the value from before still. */
+export type SecretSet = { ok: { secret: string; set: true; later: string[] } } | { error: Problem };
+/** How long this host's word that a node is enrolled is good for, unless the operator said. */
+export const ENROLMENT_MS = 7 * 24 * 3_600_000;
 
 export class Registry extends DurableObject<Env> {
   private book: Book;
@@ -86,11 +96,16 @@ export class Registry extends DurableObject<Env> {
   private isEverywhere(digest: string): boolean { return !this.ctx.storage.sql.exec("SELECT 1 FROM waiting WHERE digest = ?", digest).toArray().length; }
   /** What waits longest for a region that was gone. */
   private waits(): string | null { return (this.ctx.storage.sql.exec("SELECT digest FROM waiting ORDER BY rowid LIMIT 1").toArray()[0]?.digest as string | undefined) ?? null; }
-  /** Bring it there, one after the other, once it is back. */
+  /** Bring it there, one after the other, once it is back. And tell whoever could not be told that a secret was changed. */
   async alarm(): Promise<void> {
+    const [there] = await Promise.all([this.brings(), ...this.owed().map((app) => this.tells(app))]);
+    if (!there || this.owed().length) await this.ctx.storage.setAlarm(Date.now() + AGAIN_MS);
+  }
+  private async brings(): Promise<boolean> {
     for (let digest; (digest = this.waits()); this.ctx.storage.sql.exec("DELETE FROM waiting WHERE digest = ?", digest)) {
-      if (!await everywhere(this.env, digest)) return this.ctx.storage.setAlarm(Date.now() + AGAIN_MS);
+      if (!await everywhere(this.env, digest)) return false;
     }
+    return true;
   }
 
   /** Several of these questions at once (several.ts). */
@@ -215,10 +230,12 @@ export class Registry extends DurableObject<Env> {
   }
   private turn(app: string): number { return ((this.ctx.storage as any).kv.get(`fleet:${app}`) as number | undefined) ?? 0; }
 
+  /** Enroll a node, or say anew what it is enrolled for. One that has other scopes from now on may have worked in those it had, and not
+   *  have heard yet: for how long what it did there still counts is noted with it. */
   async enrol(app: string, node: Node): Promise<void> {
     await this.promised(app).changes(() => {
-      const kv = (this.ctx.storage as any).kv;
-      kv.put(`node:${app}:${node.key}`, node);
+      const kv = (this.ctx.storage as any).kv, had = (kv.get(`node:${app}:${node.key}`) as Node | undefined) ?? null;
+      kv.put(`node:${app}:${node.key}`, ask({ op: "enrolledAfter", had, node, now: Date.now(), lifeMs: ENROLMENT_MS }));
       kv.delete(`gone:${app}:${node.key}`);
       kv.put(`fleet:${app}`, this.turn(app) + 1);
     });
@@ -241,8 +258,72 @@ export class Registry extends DurableObject<Env> {
     return { fleet: { turn: now, nodes: this.nodes(app), gone: [...(this.ctx.storage as any).kv.list({ prefix })].map(([key]) => (key as string).slice(prefix.length)) }, holds };
   }
 
-  setSecret(name: string, value: unknown): void { (this.ctx.storage as any).kv.put(`secret:${name}`, value); }
-  secret(name: string): unknown { return (this.ctx.storage as any).kv.get(`secret:${name}`) ?? null; }
+  // A secret that a component is given in its configuration is with that, in each thread that runs it. So it is noted which applications were given
+  // which, and where one is changed they are told: their supervisors publish what they run anew, with the number of this change at whatever is given it
+  // (`renewed` in framework/engine/src/views.rs), and that is how each thread hears of it (ADR 160). Nobody asks for it otherwise.
+
+  /** A secret's value. `app`: it is for a component of this application, which is told from now on when it is changed. */
+  secret(name: string, app?: string): unknown {
+    const kv = (this.ctx.storage as any).kv;
+    if (app !== undefined) {
+      const uses = (kv.get(`uses:${name}`) as string[] | undefined) ?? [];
+      if (!uses.includes(app)) kv.put(`uses:${name}`, [...uses, app]);
+    }
+    return kv.get(`secret:${name}`) ?? null;
+  }
+  /** It is this from now on, for each application that is given it. What it was before is kept, until it is changed once more. */
+  async setSecret(name: string, value: unknown): Promise<SecretSet> {
+    const kv = (this.ctx.storage as any).kv, had = kv.get(`secret:${name}`) as unknown;
+    if (name.startsWith(OURS)) return { error: { code: "BAD_SECRET", message: `a secret's name does not begin with "${OURS}"` } };
+    if (value === null || value === undefined) return { error: { code: "BAD_SECRET", message: 'a secret has a value: { "value": "..." }' } };
+    // (Said twice, as by whoever did not hear the first answer, it is changed once.)
+    if (JSON.stringify(value) !== JSON.stringify(had)) {
+      if (had === undefined) kv.delete(`was:${name}`); else kv.put(`was:${name}`, { value: had });
+      this.changed(name, value);
+    }
+    return this.told(name);
+  }
+  /** The value from before the last change is the one again. It can be brought back once: what it was changed to is kept nowhere. */
+  async secretBack(name: string): Promise<SecretSet> {
+    const kv = (this.ctx.storage as any).kv, was = kv.get(`was:${name}`) as { value: unknown } | undefined;
+    if (!was) return { error: { code: "NOTHING_BEFORE", message: `there is no value from before for the secret "${name}": only the last change can be taken back, and once` } };
+    kv.delete(`was:${name}`);
+    this.changed(name, was.value);
+    return this.told(name);
+  }
+  /** In one write: that it is this, and whom it has to be told to. */
+  private changed(name: string, value: unknown): void {
+    const { kv } = this.ctx.storage as any, turn = ((kv.get("secrets-turn") as number | undefined) ?? 0) + 1, uses = (kv.get(`uses:${name}`) as string[] | undefined) ?? [];
+    kv.put(`secret:${name}`, value);
+    kv.put("secrets-turn", turn);
+    for (const app of uses) kv.put(`owed:${app}`, { ...(kv.get(`owed:${app}`) as Record<string, number> | undefined), [name]: turn });
+    if (uses.length) void this.ctx.storage.setAlarm(Date.now() + AGAIN_MS);
+  }
+  /** Tells those that are to be told of it, for as long as whoever changed it waits. */
+  private async told(name: string): Promise<SecretSet> {
+    const owed = () => this.owed().filter((app) => name in ((this.ctx.storage as any).kv.get(`owed:${app}`) as Record<string, number>));
+    await atMost(TOLD_MS, Promise.all(owed().map((app) => this.tells(app))));
+    return { ok: { secret: name, set: true, later: owed() } };
+  }
+  /** The applications that have to be told yet that a secret was changed. */
+  private owed(): string[] { return [...(this.ctx.storage as any).kv.list({ prefix: "owed:" })].map(([key]) => (key as string).slice("owed:".length)); }
+  private async tells(app: string): Promise<void> {
+    const kv = (this.ctx.storage as any).kv, turns = kv.get(`owed:${app}`) as Record<string, number>;
+    // (It cannot be reached now, or runs in an older appd still, while servers are given this one: it is told later.)
+    try { await supervisor(this.env, app).renews(app, turns); } catch { return; }
+    const left = Object.entries((kv.get(`owed:${app}`) as Record<string, number> | undefined) ?? {}).filter(([name, turn]) => turn > (turns[name] ?? 0));
+    if (left.length) kv.put(`owed:${app}`, Object.fromEntries(left)); else kv.delete(`owed:${app}`);
+  }
+
+  /** Change who the operators are. `started`: whom the server that was asked was started with, `by`: the key of the operator who asks. Whether they still are
+   *  one is seen here, where one change comes after the other (framework/core/src/manage.rs). It is
+   *  kept before anybody is told that it was done, and every server asks for it each time, so from the answer on everybody is judged by it. */
+  operators(started: string, by: string, change: Change): { ok: { did: string; changed: boolean; theirs: string[] } } | { error: Problem } {
+    const kv = (this.ctx.storage as any).kv, { ok, error } = ask({ op: "changeOperators", operators: started, changed: (kv.get(`secret:${OPERATORS}`) as Operators | undefined) ?? null, by, change, now: Date.now() });
+    if (!ok) return { error: error! };
+    if (ok.keep) kv.put(`secret:${OPERATORS}`, ok.keep);
+    return { ok: { did: ok.did, changed: ok.keep !== null, theirs: ok.theirs } };
+  }
 
   list() {
     return this.ctx.storage.sql.exec("SELECT name, version, digest, bytes, manifest, signer FROM released ORDER BY name, version").toArray()
