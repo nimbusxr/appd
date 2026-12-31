@@ -53,6 +53,7 @@ import { became, json, moving, written } from "./answers.ts";
 import { released } from "./builds.ts";
 import { b64, changesOf, COLLECTING, ledgerOf, newWatch, published, questionsOf, registry, timesOf, watchOf, within } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
+import { ENROLMENT_MS } from "./registry.ts";
 import type { Node, Registry } from "./registry.ts";
 import { several } from "./several.ts";
 import type { Contacts } from "./ledger.ts";
@@ -64,8 +65,6 @@ import type { Device } from "./conditions.ts";
 /** How long a person may go on working at a node that cannot reach this host, once it has
  *  said who they are: the life of an offline grant. */
 const GRANT_MS = 12 * 3_600_000;
-/** How long this host's word that a node is enrolled is good for, unless the operator said. */
-const ENROLMENT_MS = 7 * 24 * 3_600_000;
 /** For how long a machine is kept that asks what there is to ask outside, at most. */
 const WAITS_MS = 10_000;
 const isHeard = (it: unknown): it is HeardOutside => { const { is, message } = (it ?? {}) as { is?: unknown; message?: unknown }; return (is === "answer" && "value" in (it as object)) || is === "nothing" || (is === "refusal" && typeof message === "string"); };
@@ -229,6 +228,24 @@ async function holderOf(node: Heard, expects: boolean, sessions: Sessions, env: 
   return placing.refused ? deps.send(placing.refused) : { scopes: placing.scopes, asks: placing.asks, held: await heldFor(env, ctx, url, app, node.device, sessions, deps) };
 }
 
+/** The scopes that this node was enrolled for once and is not any more. What it did there before it heard of that is still taken. */
+const leftBy = (node: Node | null): string[] => Object.keys(node?.left ?? {});
+/** What a node wrote in a scope before that was taken from it: its copies of the records settled by merge there are merged into this host's,
+ *  for nobody else has what it counted, and it is given nothing for them. `into`: the records that have it now. `not`: those that could not
+ *  take it, which the node is not to let go of. */
+async function handedIn(docs: Map<string, Theirs>, holder: Holder, left: string[], env: Env, app: string): Promise<{ into: string[]; not: Set<string> }> {
+  const names = left.length ? [...docs.keys()].filter((name) => left.includes(name.split("/")[1] ?? "")) : [], not = new Set<string>();
+  if (!names.length) return { into: [], not };
+  const { allowed } = ask({ op: "copies", app, holder: { ...holder, scopes: left }, subjects: [], names }), into = allowed.filter((copy) => copy.merge).map((copy) => ({ copy, brought: docs.get(copy.name)! }));
+  await sideBySide(into, 16, async ({ copy, brought }) => {
+    try { await env.ENTITY.get(env.ENTITY.idFromName(copy.name)).copy({ app, episode: episodeOf(app, copy.episode), kind: copy.kind, live: true, merge: copy.merge }, copy.id, brought); } catch (e) {
+      if (away(e)) throw e;
+      not.add(copy.name);
+    }
+  });
+  return { into: into.map(({ copy }) => copy.name).filter((name) => !not.has(name)), not };
+}
+
 /** Who is using a node, with these sessions. Someone a scope only takes at their word (it has no identity
  *  component) is nobody to a scope that has one: what is kept there is given to the
  *  people that component knows (`known`). */
@@ -347,7 +364,7 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
   // what it has: `have`, a generation, and `listed`, what else it was told with that; the
   // digests it knows; what it calls itself; and the sessions of whoever is using it.
   if (p[0] === "bundle") {
-    const said = node.body as { enrolled?: boolean; have?: number | null; listed?: string | null; known?: string[]; says?: string | null; problem?: string | null; pages?: boolean; sessions?: Sessions };
+    const said = node.body as { enrolled?: boolean; have?: number | null; listed?: string | null; scopes?: string[]; known?: string[]; says?: string | null; problem?: string | null; pages?: boolean; sessions?: Sessions };
     const holder = await holderOf(node, said.enrolled === true, said.sessions ?? {}, env, ctx, app, url, deps);
     if (holder instanceof Response) return holder;
     const wanted = ask({ op: "wanted", app, holder, key: node.key, nodes: [...(await fleetOf(env, app)).nodes.values()], pages: said.pages !== false });
@@ -355,7 +372,9 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     // `appd embeds` shows. Not being able to note it is no reason to refuse a node what it runs.
     const has = Number.isInteger(said.have) ? said.have! : null;
     const noted = ledgerOf(env, app).contact(node.key, holder.scopes !== null, saysOf(said.says), has, Date.now(), holder.scopes === null ? null : saysOf(said.problem, 500)).catch(() => undefined);
-    if (has === wanted.generation && said.listed === wanted.listed) { await noted; return json({ current: true }); }
+    // (That it is enrolled for other scopes is news too where nothing runs there. An older appd does not say which it has.)
+    const scoped = !Array.isArray(said.scopes) || JSON.stringify(said.scopes) === JSON.stringify(holder.scopes);
+    if (has === wanted.generation && said.listed === wanted.listed && scoped) { await noted; return json({ current: true }); }
     const known = new Set(Array.isArray(said.known) ? said.known : []);
     const [shipped, trust, seal] = await several<Registry>()(registry(env), [["shipped", wanted.digests], ["trustOf", app], ["sealKey"]]);
     const artifacts = await sideBySide(shipped, 8, async (one) => ({ ...one, wasm: known.has(one.digest) ? null : b64((await released(env, one.digest)).bytes) }));
@@ -384,7 +403,7 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
   // number of answers. The core says what of it is believed.
   if (p[0] === "times") {
     if (!node.enrolled) return json({ error: { code: "NOT_ENROLLED", message: "only what a node measured is taken that the operator enrolled" } }, 403);
-    const handed = ask({ op: "timesHanded", said: node.body, node: node.key, scopes: node.enrolled.scopes, now: Date.now() });
+    const handed = ask({ op: "timesHanded", said: node.body, node: node.key, scopes: [...node.enrolled.scopes, ...leftBy(node.enrolled)], now: Date.now() });
     if (!handed) return json({ error: { code: "BAD_TIMES", message: "what a node measured is { as, n, rows }" } }, 400);
     await timesOf(env, app).take(handed.who, handed.n, handed.rows);
     return json({});
@@ -425,14 +444,16 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
       await deps.serve(new Request(target, { headers }), env, ctx, target, app, read.scope, within(target)).catch(() => null);
     });
     const names = [...new Set<string>([...(await watchOf(env, app, collector).collected(collector)), ...(body.entities ?? []).slice(0, 2000)])];
-    const { entities, refused } = await copiesFor(names, node.key, holder, people, env, app, new Map((body.docs ?? []).map((one) => [one.name, one])));
+    const docs = new Map((body.docs ?? []).map((one) => [one.name, one])), left = holder.scopes === null ? [] : leftBy(node.enrolled);
+    const { into, not: keeps } = await handedIn(docs, holder, left, env, app);
+    const { entities, refused } = await copiesFor(names, node.key, holder, people, env, app, docs);
     if (holder.scopes !== null && body.holds?.length) refused.push(...ask({ op: "copies", app, holder, subjects: [], names: body.holds }).refused);
     // What it brought has changes in it that another node did, and it does not know whether that one ever said so here: it may have broken
     // for good. Where somebody asked here for the same one meanwhile, the count of the node that did it stands, and this host's
     // own goes. Of one that nobody has asked for here yet the node says so again the next time.
     const unheard: string[] = [];
     if (holder.scopes !== null && body.unsent) {
-      const { scopes } = holder, came = new Set(entities.filter((one) => "doc" in one).map(({ name }) => name)), said = new Map(Object.entries(body.unsent).slice(0, 2000));
+      const scopes = [...holder.scopes, ...left], came = new Set([...into, ...entities.filter((one) => "doc" in one).map(({ name }) => name)]), said = new Map(Object.entries(body.unsent).slice(0, 2000));
       await sideBySide([...Map.groupBy(said.keys(), (id) => `${changesOf(env, app, id).id}`).values()], 8, async (ids: string[]) => {
         // (An older appd, while servers are given a new one, does not know the question: the node says it again.)
         const { here, not } = (await changesOf(env, app, ids[0]).askedHere(ids).catch((e: unknown) => { if (unknown(e)) return { here: [], not: ids }; throw e; })) as { here: string[]; not: string[] };
@@ -453,7 +474,7 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
     }
     // The composition as it is now, not as it was when the node asked: a version that came meanwhile may have stored something of
     // this in its own form, and the node gets that version before it takes the copies.
-    return json({ generation: (await published(env, app)).generation, entities, refused, withdrawn, ...(unheard.length && { unheard }) });
+    return json({ generation: (await published(env, app)).generation, entities, refused: refused.filter((name) => !keeps.has(name)), withdrawn, ...(unheard.length && { unheard }) });
   }
 
   // Numbers for an enrolled node to hand out while it cannot ask for the next one: blocks of

@@ -28,7 +28,7 @@ Feature: What is set on a server in a building may change while people work ther
 
   Scenario: The next slip comes out at the new printer, the one that is being printed where it began, and a payment goes by the new key
     Given the building service with the following properties:
-      | url | http://127.0.0.1:8769 |
+      | url | http://127.0.0.1:8771 |
     And a POST request to /_admin/apps/calls-moved/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
@@ -39,7 +39,7 @@ Feature: What is set on a server in a building may change while people work ther
       | config.outside.payments.key.$secret | made-up/set-at-the-cloud-payments |
       | config.outside.payments.idempotent  | true                              |
     And the request is executed
-    And the appd command is run with 'enrol calls-moved default --node http://127.0.0.1:8769 --scopes main --asks printer,labels,payments'
+    And the appd command is run with 'enrol calls-moved default --node http://127.0.0.1:8771 --scopes main --asks printer,labels,payments'
     And a POST request to /_edge/nodes/default/sync on building
     And the request is executed on building
     And a 2nd ordered POST request to /_edge/nodes/default/link on building
@@ -71,11 +71,11 @@ Feature: What is set on a server in a building may change while people work ther
       | body.metadata.reference | calls-moved      |
     And a GET request to /books/set-on-the-server-moved on provider
     When the install command is run with 'keys/building-moved.json .axx/buildings/calls-moved.json'
-    And the helper command is run with 'until http://127.0.0.1:8769/_edge/nodes/default asks.labels=true --within 30'
+    And the helper command is run with 'until http://127.0.0.1:8771/_edge/nodes/default asks.labels=true --within 30'
     And the 4th ordered request is executed on building
     And the 5th ordered request is executed on building
     And the request is executed on provider
-    And the helper command is run with 'until http://127.0.0.1:8769/calls-moved/main/notes/first "heard.printed=where it began" --within 30'
+    And the helper command is run with 'until http://127.0.0.1:8771/calls-moved/main/notes/first "heard.printed=where it began" --within 30'
     Then the install command's exit code is 0
     And the 4th ordered response status code is 201 on building
     And the response payload property printed is "Persuasion, upstairs" for 4th ordered response on building
@@ -92,14 +92,14 @@ Feature: What is set on a server in a building may change while people work ther
 
   Scenario: A file that would send a key in the clear changes nothing, and appd says what is wrong with it
     Given the building service with the following properties:
-      | url | http://127.0.0.1:8770 |
+      | url | http://127.0.0.1:8772 |
     And a POST request to /_admin/apps/calls-garbled/scopes/main/components
     And a request payload using an application/json empty content template
     And the request payload properties are:
       | artifact               | roaming-lookout@1.0.0 |
       | config.outside.printer | {}                    |
     And the request is executed
-    And the appd command is run with 'enrol calls-garbled default --node http://127.0.0.1:8770 --scopes main --asks printer'
+    And the appd command is run with 'enrol calls-garbled default --node http://127.0.0.1:8772 --scopes main --asks printer'
     And a POST request to /_edge/nodes/default/sync on building
     And the request is executed on building
     And a 2nd ordered POST request to /calls-garbled/main/ask on building

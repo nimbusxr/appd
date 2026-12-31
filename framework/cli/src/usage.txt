@@ -23,18 +23,28 @@ usage: appd <command>
   token [--minutes <n>] [--look-only] [--app <app>]
                                                   a token for what cannot sign, good for a quarter of an hour, or as long as given and an hour at
                                                   most; --look-only: it changes nothing; --app: only for this application
+  operator (add <name> --key <public key or key file> | remove <name>)
+                                                  say who else may manage this host, or who may no longer, while it runs: it counts from the
+                                                  answer on, on all of its servers. A key that was removed stays so though a server is started
+                                                  with it (APPD_OPERATORS). Only an operator can do this, and one cannot remove themselves
+  operators [--back]                              who may manage it, since when and by whose word, and who was removed; --back: take the
+                                                  last change back
   asked [<app>]                                   what was asked of the management API: of an application, or of the host
   enrol <app> <node> (--key <public key> | --node <edge host url>) --scopes <a,b> [--asks <a,b>] [--offline-for <8s|30m|12h|7d>]
                                                   register a device: let it hold those scopes' components and data. It goes on by itself for
                                                   seven days, or as long as given, after it last reached the origin; then it locks until it
-                                                  reaches it again. Enrolling it again replaces all that was said before.
+                                                  reaches it again. Enrolling it again replaces all that was said before, while it runs:
+                                                  within some seconds it has what it holds from then on, and lets go of the rest once what
+                                                  was done there has been sent.
                                                   --asks: the systems outside that it asks by itself, by the names they have in the composition:
                                                   while it is cut off, and for everybody where the origin has no address for one. A server of
                                                   yours has their addresses and keys in a file of its own. Left out: none
   unenrol <app> <node> [--by <who>]               remove a device (lost, or sold): it is given nothing any more, and when it next connects it
                                                   deletes what it had. What was done on it and not sent yet is kept for a person to look at
-  secret (<name> <value> | --from <file>)         keep a secret at the origin, for configurations that name it; --from: each in a
-                                                  JSON file of them, { "<name>": "<value>" }
+  secret (<name> (<value> | --back) | --from <file>)
+                                                  keep a secret at the origin, for configurations that name it. Whatever runs with it has the
+                                                  new value from its next request on; --back: the value it had before the last change is the one
+                                                  again; --from: each in a JSON file of them, { "<name>": "<value>" }
   counts <app> [--minutes <n>] [--step <minutes>]
                                                   what its components counted (an hour, unless said), by version and by what is split
   times <app> [--within <ms>] [--minutes <n>] [--step <minutes>]

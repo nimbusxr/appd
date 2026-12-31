@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn nodes_are_seen_in_the_scopes_that_were_named_and_say_nothing_of_others() {
-        let node = |name: &str, scopes: &[&str]| Enrolled { name: name.into(), key: format!("key-{name}"), scopes: scopes.iter().map(|s| s.to_string()).collect(), alone: None, asks: vec![] };
+        let node = |name: &str, scopes: &[&str]| Enrolled { name: name.into(), key: format!("key-{name}"), scopes: scopes.iter().map(|s| s.to_string()).collect(), alone: None, asks: vec![], left: Default::default() };
         let all = || vec![node("west-2", &["west"]), node("both", &["west", "east"]), node("east-1", &["east"]), node("new", &["west"])];
         let contacts = BTreeMap::from([("key-west-2".to_string(), Contact { has: Some(6), asked: 100 }), ("key-both".to_string(), Contact { has: Some(7), asked: 200 }), ("key-east-1".to_string(), Contact { has: Some(7), asked: 300 })]);
         let seen = |may: &[&str]| nodes_seen(&may.iter().map(|m| m.to_string()).collect::<Vec<_>>(), all(), &contacts, 7);

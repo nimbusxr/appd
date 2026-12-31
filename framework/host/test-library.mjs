@@ -71,16 +71,16 @@ let count = 0;
 export const forgets = (named) => { timers = []; count = named ?? count; };
 /** A library's desk, in three processes that share what is stored. `slow`: how much time goes by at each turn, at most. `registry`: what
  *  the registry says, where somebody goes by that. A desk may have
- *  others beside it, `${desk}-2`. `copy`: whether a node may have its records. `older`: what a process answers by itself that has run since the beginning, which one
+ *  others beside it, `${desk}-2`. `copy`: whether a node may have its records, and `merge` how they are settled where one does. `older`: what a process answers by itself that has run since the beginning, which one
  *  that is started later does not. `does`: what the component of the desk does in the place of `lends`, `config` what the composition says of it, and `outside` what
  *  answers there where this host asks a system. */
-export function library(roll, slow, { registry, copy, older = () => undefined, does, config = null, outside = async () => { throw new Error("nobody answers"); } } = {}) {
+export function library(roll, slow, { registry, copy, merge, older = () => undefined, does, config = null, outside = async () => { throw new Error("nobody answers"); } } = {}) {
   const app = `library${++count}`, desk = `desk${count}`, key = "main/loans#1", never = new Promise(() => {});
   const episode = { key, entry: "main/loans", scope: "main", name: "loans", family: "main/loans", arm: "main/loans", seq: 1, state: "active", artifact: { name: "loans", version: "1.0.0", digest: "d1" }, config,
-    view: {}, provides: {}, entities: { book: { schema: 1, reads: [], copy } }, limits: { steps: 1, memory: 1 } };
+    view: {}, provides: {}, entities: { book: { schema: 1, reads: [], copy, merge } }, limits: { steps: 1, memory: 1 } };
   const served = (method, path) => ({ method, path, episode: key, entrypoint: "Loans", phase: "service", open: true });
   const published = { episodes: { [key]: episode }, routes: { main: [served("POST", "/loans"), served("GET", "/desk")] }, tables: {}, splits: {}, generation: 1, grace: {} };
-  const objects = new Map(), quiet = new Proxy({}, { get: (_, asked) => (asked === "then" ? undefined : async () => undefined) });
+  const objects = new Map(), quiet = new Proxy({}, { get: (_, asked) => (asked === "then" ? undefined : async () => ({ collected: [], lately: { subjects: {}, nodes: {} } })[asked]) });
   desks.set(desk, { roll, does }); rolls = roll;
   let started = false;
   /** A process with a front. `over`: it has ended, and nothing that it asked is ever answered. */

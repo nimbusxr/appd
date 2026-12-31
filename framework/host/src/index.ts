@@ -31,6 +31,7 @@ import type { Along } from "./edge.ts";
 import { added, halfKnown, stays, TIMED, TRIED_MS, UNNAMED } from "./changes.ts";
 import type { Brought, Replayed, Said, Sent, Tally } from "./changes.ts";
 import type { Contacts } from "./ledger.ts";
+import type { Node } from "./registry.ts";
 import { doneBesides, leftOver, owed, undo } from "./outside.ts";
 import type { Undo } from "./outside.ts";
 import { begins, ends } from "./ahead.ts";
@@ -340,7 +341,7 @@ async function once(request: Request, env: Env, ctx: ExecutionContext, url: URL,
   // An enrolled node says beforehand what the change is given, and gives it the same if it has
   // to carry it out itself.
   const promise = request.headers.get("x-appd-promise"), node = request.headers.get("x-appd-node");
-  const promised = promise && node && key !== null ? ask({ op: "promisedHere", promise, node, scope, key, signature: request.headers.get("x-appd-signature") ?? "", enrolled: (await fleetOf(env, app)).nodes.get(node)?.scopes ?? null, now: Date.now() }) : null;
+  const promised = promise && node && key !== null ? ask({ op: "promisedHere", promise, node, scope, key, signature: request.headers.get("x-appd-signature") ?? "", enrolled: workedIn((await fleetOf(env, app)).nodes.get(node), Date.now()), now: Date.now() }) : null;
   const came = Date.now(), changes = changesOf(env, app, named.id), begin = () => changes.begin(named.id, named.print, sent, null, promised && { ...promised, app });
   let [known] = await Promise.all([begin(), promised && Object.keys(promised.numbers).length && ledgerOf(env, app).expects(named.id, { promised: { node: node!, numbers: promised.numbers } })]);
   // Another run of it may still be going on: most are over in a moment. And where what ran it died, this one may begin in as long.
@@ -533,6 +534,9 @@ async function presentedOf(request: Request, env: Env, app: string, at: number, 
 }
 const notPresented = (reason: string) => JSON.stringify({ error: { code: "NOT_PRESENTED", message: reason } }) + "\n";
 
+/** The scopes that a node was enrolled for when it did something, as far as it can have heard. Null: nobody enrolled it. */
+const workedIn = (node: Node | null | undefined, at: number): string[] | null => (node ? (node.left ? ask({ op: "workedIn", node, at }) : node.scopes) : null);
+
 /** A request someone made at a node while it was cut off. Its id makes it happen once however
  *  often it is sent: it is remembered what became of it (changes.ts). Whether it may be applied, and as
  *  whom, is the core's to say (framework/core/src/replay.rs). `again`: it is a claim, which somebody has carried out again. */
@@ -564,12 +568,12 @@ async function replayed(request: Request, env: Env, ctx: ExecutionContext, url: 
   if (before?.running && !again) return notRun("running");
   if (before && (before.settledAt || (before.state !== "held" && !again))) {
     if (before.node !== node) await beside(before.status, before.answer, await doneBesides(env, app, id, node, there, before.status));
-    return out(before.status, before.answer, before.state === "held" ? "settled" : before.state, enrolled?.scopes.includes(scope) ? before.counted : null);
+    return out(before.status, before.answer, before.state === "held" ? "settled" : before.state, workedIn(enrolled, madeAt)?.includes(scope) ? before.counted : null);
   }
   // The node signed it: on whatever condition it depends is asked of that device, as it is now.
   // Or of the one that had asked it, if that one signed what it asked, and is enrolled as well.
   const asked = request.headers.get("x-appd-asked"), by = asked && opened.inputs ? ask({ op: "askedBy", asked, replay: made }) : null;
-  const asker = by ? nodes.get(by) ?? null : null, on = asker?.scopes.includes(scope) ? { key: by!, node: asker } : { key: node!, node: enrolled };
+  const asker = by ? nodes.get(by) ?? null : null, on = workedIn(asker, madeAt)?.includes(scope) ? { key: by!, node: asker } : { key: node!, node: enrolled };
   request = new Request(request.url, { method: request.method, headers: onDevice(request.headers, deviceOf(on.key, on.node)), body: body || undefined });
   const removed = gone.has(node!), thatWas: Made = { node: node ?? "", by: on.key, at: madeAt, opened, headers: request.headers };
   if (opened.after) {

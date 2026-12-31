@@ -66,5 +66,5 @@ says:
 - **No component sees the password or these messages.** They are in no answer and in no log.
 - **The password is only told over an encrypted connection.** `says` without `tls` is refused when you apply the composition.
 - **Mistakes are found when you apply the composition**, such as a `{word}` that stands for nothing, or a list without `{password}`.
-- **A new password needs no restart.** Change it in the system, and with `appd secret`. The next request uses it. A secret that a component is given itself, in its `config`, is another matter: it has the new one when it is next started.
+- **A new password needs no restart.** Change it in the system, and with `appd secret`. The next request uses it, on every server. So does the next request of a component that is given a secret itself, in its `config`. `appd secret mail/library --back` brings the password from before back.
 - **A team that releases its own component cannot change any of this.** Only an operator can.

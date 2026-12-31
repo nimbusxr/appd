@@ -49,7 +49,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 19 | [Place is part of what a request is, not of what is installed](0019-place-is-part-of-the-request.md) | accepted |
 | 20 | [The edge has a host of its own, in Rust, and it is one host for a store and a phone](0020-a-second-host-for-the-edge-in-rust.md) | accepted; its interpreter superseded by 55, and a browser is a device too since 83 |
 | 21 | [Where a component runs besides the origin needs both its team and the operator to say so](0021-placement-needs-the-team-and-the-operator.md) | superseded by 74 |
-| 22 | [A secret is named in configuration and resolved only at the origin](0022-secrets-are-named-and-stay-at-the-origin.md) | accepted; a server with a key of its own: 157 |
+| 22 | [A secret is named in configuration and resolved only at the origin](0022-secrets-are-named-and-stay-at-the-origin.md) | accepted; a server with a key of its own: 157; one that is changed: 160 |
 | 23 | [A node never activates anything: it is sent the published composition and runs it](0023-a-node-never-activates.md) | accepted |
 | 24 | [What a node sends back is the requests people made, not state and not capability calls](0024-the-unit-of-sync-is-the-request.md) | accepted; in which order: 51 |
 | 25 | [A node holds a copy of what its own reads touch, where the data's team allows](0025-a-node-copies-what-its-reads-touch.md) | accepted; what is asked for each time: 52; conditions on `copy`: 75; what a change wrote: 155 |
@@ -115,7 +115,7 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 85 | [Components are written in Rust, Go or Kotlin, with an SDK that says the same in each](0085-an-sdk-in-rust-go-and-kotlin-that-says-the-same.md) | accepted |
 | 86 | [An application may let another see whether its machines are heard, scope by scope](0086-an-application-may-let-another-see-whether-its-machines-are-heard.md) | accepted |
 | 87 | [An edge server runs the device's own host inside workerd, and three of them are one node](0087-an-edge-server-runs-the-device-host-inside-workerd.md) | accepted; a server with its own disk is superseded by 111 |
-| 88 | [A host is managed with keys, at a port of its own](0088-a-host-is-managed-with-keys-at-a-port-of-its-own.md) | accepted |
+| 88 | [A host is managed with keys, at a port of its own](0088-a-host-is-managed-with-keys-at-a-port-of-its-own.md) | accepted; an operator's key is added and taken away while the host runs: 160 |
 | 89 | [A component's own code counts what it takes, and it is ended where that is too much](0089-a-component-counts-what-it-takes.md) | accepted; that everybody waits for one that was given more is superseded by 148 |
 | 90 | [A server's process has only what it needs of its system, and may be put in gVisor](0090-a-servers-process-has-only-what-it-needs.md) | accepted |
 | 91 | [Your own device is back when the origin knows what you did on it](0091-your-own-device-tells-the-origin-first.md) | accepted |
@@ -185,4 +185,6 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 155 | [A device has what a change wrote with the answer](0155-a-device-has-what-a-change-wrote-with-the-answer.md) | accepted, adds to 25 and 141 |
 | 156 | [No key is in a composition, and none reaches a device](0156-no-key-is-in-a-composition-and-none-reaches-a-device.md) | accepted, adds to 22 and 53, changes 121; what a node is told besides the names: 157 |
 | 157 | [A server in a building asks with a key of its own, a device asks what needs none, and the origin's keys stay there](0157-whoever-has-the-address-and-the-key-asks.md) | accepted, adds to 22 and 53, changes 156 |
+| 158 | [A setting lives with whom it belongs to, and changes while appd runs](0158-a-setting-lives-with-whom-it-belongs-to-and-changes-while-appd-runs.md) | accepted |
 | 159 | [What one place is told is in files that are read again when they change](0159-what-one-place-is-told-is-in-files-that-are-read-again.md) | accepted, changes 131 and 157 |
+| 160 | [Who manages a host, which secret a component is given and what a building's server is for change while it runs](0160-who-manages-what-a-component-is-given-and-what-a-server-holds-change-while-it-runs.md) | accepted, changes 22 and 88, adds to 98 |

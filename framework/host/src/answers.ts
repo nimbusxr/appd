@@ -27,7 +27,7 @@ export function misdirected(request: Request, is: (said: string) => boolean): Re
 /** The one that was asked for last: most are asked for the same. */
 let known = "";
 
-const STATUS: Record<string, number> = { CONFLICT: 409, EXISTS: 409, IMMUTABLE: 409, OWNED: 409, UNSPLITTABLE: 409, UNREADABLE: 409, WOULD_STOP: 409, NOT_FOUND: 404, NO_SCOPE: 404, NO_ARTIFACT: 404, FORBIDDEN: 403, STALE: 412 };
+const STATUS: Record<string, number> = { CONFLICT: 409, EXISTS: 409, IMMUTABLE: 409, LAST_OPERATOR: 409, NOTHING_BEFORE: 409, OWNED: 409, OWN_KEY: 409, UNSPLITTABLE: 409, UNREADABLE: 409, WOULD_STOP: 409, NOT_FOUND: 404, NO_SCOPE: 404, NO_ARTIFACT: 404, FORBIDDEN: 403, STALE: 412 };
 export const answer = (r: any, created = false) => ("error" in r ? json(r, STATUS[r.error.code] ?? 400) : json(r.ok, created ? 201 : 200));
 
 /** What a component answered to somebody, in two: what the core is to see of it, and what goes out as it is. JSON the core would only

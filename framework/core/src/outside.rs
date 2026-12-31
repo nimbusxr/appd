@@ -845,7 +845,7 @@ mod tests {
 
     #[test]
     fn the_origin_passes_a_question_on_to_whoever_was_enrolled_for_it_and_to_the_same_one_again() {
-        let node = |key: &str, scope: &str, asks: &[&str]| Enrolled { name: key.into(), key: key.into(), scopes: vec![scope.into()], alone: None, asks: asks.iter().map(|one| one.to_string()).collect() };
+        let node = |key: &str, scope: &str, asks: &[&str]| Enrolled { name: key.into(), key: key.into(), scopes: vec![scope.into()], alone: None, asks: asks.iter().map(|one| one.to_string()).collect(), left: Default::default() };
         let nodes = [node("b", "main", &["printer"]), node("a", "main", &["printer", "pay"]), node("c", "main", &[]), node("d", "annex", &["printer"])];
         let whom = |through: Option<&str>, had: Option<&str>, idempotent: bool| whom(&nodes, "main", "printer", through, had, idempotent);
         assert_eq!(whom(None, None, false), ["a", "b"]);

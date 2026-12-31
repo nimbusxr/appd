@@ -364,6 +364,7 @@ Which server asks what is in the answer of `appd embeds library enrolled`.
 
 - **The origin believes nobody else** who says that something was printed or paid.
 - **Is it enrolled already?** Say all of it again, with `--asks`. What you leave out, it no longer has.
+- **Does the building get another part of the application**, or lose one? Enroll the server again with other `--scopes`, while people work there. It follows within a few seconds, and sends what was done there before that first.
 - **No key comes from the origin.** You put each one where it is used. With many buildings, whatever brings files to your servers does it, such as Kubernetes or Ansible.
 - **Give each building a key of its own**, if your provider lets you. Is a server lost, you cancel that one, and the others go on.
 - **Keep the file out of Git.** There is a key in it.
@@ -416,6 +417,38 @@ If a new server does not become ready, `--wait` ends with an error. Stop there: 
 
 With a single server the command is the same, and nobody is answered until it is back, which usually takes about a second.
 
+## Let somebody else manage it
+
+Whoever manages the servers has a key of their own, so that you can see who did what, and take away one alone. Robin makes one on their own machine, keeps the file, and gives you the `key` that the command prints. Here you do both:
+
+```sh
+appd keygen robin.json
+appd operator add robin --key robin.json
+appd operators
+```
+
+```console
+…
+  "operators": [
+…
+      "by": "me",
+…
+      "name": "robin"
+…
+```
+
+`--key` takes the key itself as well. From now on Robin can do everything that you can, on each of the servers, and none was started again. `appd asked` says who did what.
+
+When Robin leaves, or somebody else got hold of the key:
+
+```sh
+appd operator remove robin
+```
+
+The key is worth nothing from this answer on, not even if it is in `OPERATORS` when a server is next started. Under `theirs` the answer names whoever Robin had added: remove them too, if you do not know them. You cannot remove yourself, so somebody is always left. `appd operators --back` takes the last change back.
+
+**Is every key lost?** Make a new one, add it to `OPERATORS`, and start the servers again one after the other, as for a new version. A key that was never there before counts.
+
 ## When something is wrong
 
 Three commands say most of it. `docker compose ps` shows which server is not healthy, `docker compose logs appd-1` why, and `appd status library` whether the application itself is all there.
@@ -423,7 +456,7 @@ Three commands say most of it. `docker compose ps` shows which server is not hea
 - **A server never becomes healthy**, and its log says `could not load deployments from s3://…` with `SignatureDoesNotMatch`: the password of the bucket is wrong.
 - **All servers become unhealthy at once**, and their logs say the same with `client error (Connect)`: the bucket cannot be reached. Changes get a `503` first, and half a minute later everything does. appd tries again by itself, and needs nothing from you once the bucket is back.
 - **All servers are healthy, and still about every second request gets a `503`.** If one of them logs `cluster CONNECT refused`, the servers do not have the same `SERVERS_KEY`.
-- **`appd` says "this key is no operator's".** `APPD_KEY` names another key than the one in `OPERATORS`.
+- **`appd` says "this key is no operator's".** `APPD_KEY` names a key that is not in `OPERATORS`, and that nobody added since. If it says that somebody removed it, it was an operator's once.
 
 Two more commands tell you about the application: `appd times library` how long its answers take, and `appd asked library` who changed what about it, and when.
 

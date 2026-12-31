@@ -1,6 +1,12 @@
 // Generated from the core's Rust types (framework/core/src/bindings.rs). Do not edit:
 // change the Rust type and run `mise run bindings`.
 
+export type Added = { key: string, at: number, 
+/**
+ * Which operator did it: what they are called, and with which key.
+ */
+by: string, by_key: string, };
+
 /**
  * What was asked, where nothing but which component serves it is to be known.
  */
@@ -55,6 +61,11 @@ export type Afterwards = { run: string, offline?: string, };
  * A change whose day is over, as a host has it written down.
  */
 export type Aged = { id: string, print: string, end: End, };
+
+/**
+ * Who the operators are, who is none any more, and which change can be taken back.
+ */
+export type AllOperators = { operators: Array<Operator>, removed: Array<Gone>, last: string | null, };
 
 /**
  * Whether something may be: `true`, or `{ "when": [...] }`, and then only while every
@@ -297,6 +308,12 @@ counted: string | null,
  */
 again: boolean, };
 
+export type Before = { added: { [key in string]: Added }, removed: { [key in string]: Removed }, 
+/**
+ * The change since, in words: "add robin".
+ */
+did: string, };
+
 /**
  * What the ledger has written down about a request.
  */
@@ -361,6 +378,28 @@ export type Carries = { most: number, passes: number, refusal: Answer, };
  * What is kept for one key of a record's state.
  */
 export type Cell = { "as": "counter", up: { [key in string]: number }, down: { [key in string]: number }, } | { "as": "fields", fields: { [key in string]: Written }, } | { "as": "last", last: Written, } | { "as": "least", value: number, } | { "as": "most", value: number, } | { "as": "union", items: { [key in string]: JsonValue }, };
+
+/**
+ * What an operator asks to have changed about it.
+ */
+export type Change = { "do": "add", name: string, key: string, } | { "do": "remove", name: string, } | { "do": "back" };
+
+/**
+ * What came of it.
+ */
+export type Changed = { 
+/**
+ * This is to be kept. None: it was so already.
+ */
+keep: Operators | null, 
+/**
+ * What was done, in words.
+ */
+did: string, 
+/**
+ * Who is an operator now because whoever was removed had added them. If the key was in somebody else's hands, one of these may be theirs.
+ */
+theirs: Array<string>, };
 
 /**
  * Something that was checked: it is fine, or this is what is wrong with it.
@@ -497,7 +536,13 @@ alone?: number,
  * The systems outside that it asks by itself, by the names compositions have for them: a printer beside it, a provider for
  * which it was given a key of its own. What it says that one of these answered is believed, and of no other.
  */
-asks?: Array<string>, };
+asks?: Array<string>, 
+/**
+ * The scopes it was enrolled for before and no longer is, and until when it may have worked in each, not having heard of that: the
+ * origin's last word that named the scope was good for as long. It is given nothing of them any more. What it did there until then
+ * counts as what it does in its own (`worked_in`).
+ */
+left?: { [key in string]: number }, };
 
 /**
  * How a request entered, beside who made it.
@@ -745,7 +790,12 @@ counts?: { [key in string]: string },
 /**
  * What is run of it with nobody asking. See [`Manifest::every`].
  */
-every?: { [key in string]: Wake }, };
+every?: { [key in string]: Wake }, 
+/**
+ * A secret that its own configuration names was changed since it was installed: the number of that change. Whoever keeps the
+ * configuration with its secrets in makes it anew when this is higher. The host puts it here, the engine knows of none (ADR 160).
+ */
+renewed?: number, };
 
 /**
  * What a component says happened, as others are told: `by` whom, by the name another application knows it by,
@@ -810,6 +860,8 @@ changed: number | null,
  * When an operation last said something that was kept.
  */
 said: number | null, };
+
+export type Gone = { name: string, key: string, at: number, by: string, };
 
 export type Graced = { expiresAt: number, 
 /**
@@ -887,7 +939,12 @@ counts?: { [key in string]: string },
 /**
  * What is run of it with nobody asking. See [`Manifest::every`].
  */
-every?: { [key in string]: Wake }, };
+every?: { [key in string]: Wake }, 
+/**
+ * A secret that its own configuration names was changed since it was installed: the number of that change. Whoever keeps the
+ * configuration with its secrets in makes it anew when this is higher. The host puts it here, the engine knows of none (ADR 160).
+ */
+renewed?: number, };
 
 /**
  * What a token is given for.
@@ -1447,6 +1504,30 @@ exclusive?: boolean,
 refers?: { [key in string]: string }, };
 
 /**
+ * An operator, as somebody who looks is told. `added`: when and by whom, if it was not started with them.
+ */
+export type Operator = { name: string, key: string, at?: number, by?: string, };
+
+/**
+ * What was changed about who the operators are since this host was first started, with signed commands. It is kept once for all of
+ * its servers, and counts before what stands in the environment of any of them: whoever was removed stays removed though they are named there.
+ * A key that is named there and was never removed counts, so somebody who was locked out gets in again with a new one.
+ */
+export type Operators = { 
+/**
+ * Who was added, by name.
+ */
+added: { [key in string]: Added }, 
+/**
+ * Who was removed, by key: a name can be given again.
+ */
+removed: { [key in string]: Removed }, 
+/**
+ * How this was before the last change, until the next one.
+ */
+before?: Before, };
+
+/**
  * Those of this length that begin before this minute.
  */
 export type Over = { span: number, before: number, };
@@ -1779,6 +1860,8 @@ export type Reference = {
  */
 field: string, op: string, id: string, };
 
+export type Removed = { name: string, at: number, by: string, };
+
 /**
  * What arrived, beside the request itself.
  */
@@ -1820,7 +1903,7 @@ followed: string, };
 /**
  * Everything the origin's host can ask of the core.
  */
-export type Request = { "op": "publish", app: string, published: Published, } | { "op": "still", old: Published, now: Published, } | { "op": "carries", path: string, } | { "op": "means", method: string, } | { "op": "browsers" } | { "op": "isHost", said: string, } | { "op": "together", body: string, } | { "op": "togetherCame", status: number, headers: { [key in string]: string }, answer: string, took: number, } | { "op": "told", app: string, body: string, } | { "op": "toldCame", status: number, is: string | null, headers: { [key in string]: string }, answer: string, } | { "op": "token", authorization: string | null, } | { "op": "identity", app: string, scope: string, now: number, } | { "op": "asking", said: JsonValue, } | { "op": "askingFailed", error: string, } | { "op": "askAgain" } | { "op": "stated", subject: string | null, } | { "op": "assigned", app: string, who: Who | null, } | { "op": "follower", app: string, subject: string | null, from: string, } | { "op": "oneMore", room: Room, mine: number, all: number, } | { "op": "asks", app: string, scope: string, node: boolean, answered: { [key in string]: boolean }, now: number, within?: number, } | { "op": "conditional", app: string, now: number, } | { "op": "due", published: Published, } | { "op": "turns", app: string, due: Array<Due>, now: number, } | { "op": "route", app: string, asked: Asked, asking: Asking, from: Entered, now: number, within?: number, } | { "op": "answer", out: JsonValue, served: { [key in string]: string }, changes: boolean, } | { "op": "refusal", message: string, served: { [key in string]: string }, } | { "op": "context", app: string, episode: string, request: JsonValue, who: Who | null, now: number, within?: number, } | { "op": "own", owner: Owner | null, by: Claimant, } | { "op": "crossing", me: InLine, seen: { [key in string]: Array<InLine> }, } | { "op": "changed", owed: Owed | null, begun: boolean, run: string | null, followed: Array<string>, record: string, now: number, } | { "op": "brings", owed: Owed | null, by: string, begun: boolean, now: number, } | { "op": "after", app: string, scope: string, kind: string, id: string, n: number, } | { "op": "ran", owed: Owed, how: Ran, followed: boolean, now: number, } | { "op": "canRead", schema: number, reads: Array<number>, form: number, } | { "op": "fate", app: string, scope: string, kind: string, found: Found, now: number, } | { "op": "replayOpen", replay: Replayed, app: string, scope: string, origin: string, enrolled: Enrolled | null, } | { "op": "replayHeld", opened: Opened, asking: Asking, } | { "op": "askedBy", asked: string, replay: Replayed, } | { "op": "once", scope: string, token: string, key: string, method: string, path: string, body: string, } | { "op": "oncePrint", id: string, method: string, path: string, body: string, } | { "op": "onceStanding", known: Begun | null, print: string, now: number, } | { "op": "onceMore", before: number, } | { "op": "onceShort", id: string, } | { "op": "oncePast", aged: Array<Aged>, } | { "op": "onceRecalled", past: Past, print: string | null, } | { "op": "promisedHere", promise: string, node: string, scope: string, key: string, signature: string, enrolled: Array<string> | null, now: number, } | { "op": "promisedId", seed: string, at: number, by: string, n: number, } | { "op": "outsideQuestion", run: string | null, by: string, n: number, way: Way, system: string, to: JsonValue, path: string, body: JsonValue, } | { "op": "undoneAs", run: string, promises: Array<Promise>, } | { "op": "outsidePrint", system: string, way: Way, path: string, body: JsonValue, } | { "op": "outsideBefore", all: Array<AskedOutside>, used: Array<number>, by: string, system: string, print: string, way: Way, idempotent: boolean, } | { "op": "outsideLeft", all: Array<AskedOutside>, used: Array<number>, } | { "op": "outsideUnknown", system: string, } | { "op": "outsidePassed", run: string | null, by: string, n: number, scope: string, way: Way, system: string, to: JsonValue, path: string, body: JsonValue, elseAs: string, } | { "op": "outsideWhom", nodes: Array<Enrolled>, scope: string, system: string, through: string | null, had: string | null, idempotent: boolean, } | { "op": "outsideOwn", file: JsonValue, } | { "op": "outsideHeard", way: Way, status: number, body: string | null, } | { "op": "outsideLine", system: string, to: JsonValue, at: string, } | { "op": "passwordProof", system: string, to: JsonValue, by: string, nonce: string, said: string, } | { "op": "passwordPlain", system: string, to: JsonValue, encrypted: boolean, nth: number, } | { "op": "miswritten", config: JsonValue, manifest: JsonValue, embed: JsonValue, } | { "op": "questionMessage", asked: SteerAsked, } | { "op": "steerer", said: JsonValue, } | { "op": "steering", steerers: Array<Steerer>, asked: SteerAsked, entries: Array<string>, now: number, } | { "op": "steer", body: string, } | { "op": "steerShown", look: Array<string>, counts: JsonValue, } | { "op": "nodesSeen", may: Array<string>, enrolled: Array<Enrolled>, contacts: { [key in string]: Contact }, generation: number, } | { "op": "timesGathered", rows: Array<Row>, measured: Array<Measured>, } | { "op": "timesSpread", rows: Array<Row>, now: number, } | { "op": "timesCover", from: number, until: number, most: number | null, within: number | null, now: number, } | { "op": "timesSummed", rows: Array<Row>, step: number | null, look: Array<string> | null, } | { "op": "timesShown", rows: Array<Row>, steps: Array<Row> | null, within: number | null, } | { "op": "timesHanded", said: JsonValue, node: string, scopes: Array<string>, now: number, } | { "op": "replayClose", status: number, answer: string, by: string | null, failed: number | null, } | { "op": "replaySecret", app: string, scope: string, method: string, path: string, now: number, } | { "op": "replayAs", opened: Opened, told: string | null, } | { "op": "serving", app: string, asked: Array<Addressed>, now: number, } | { "op": "nodeSigned", asked: NodeAsked, now: number, } | { "op": "enrolling", name: string, said: JsonValue, } | { "op": "place", expects: boolean, enrolled: Enrolled | null, } | { "op": "wanted", app: string, holder: Holder, key: string, nodes: Array<Enrolled>, pages: boolean, } | { "op": "gone", app: string, node: string, now: number, } | { "op": "bundle", app: string, holder: Holder, trust: JsonValue, artifacts: Array<JsonValue>, nodes: Array<Enrolled>, seal: string, } | { "op": "holding", app: string, holder: Holder, } | { "op": "sequences", app: string, holder: Holder, } | { "op": "lease", app: string, node: string, blocks: Array<Block>, } | { "op": "grant", app: string, scope: string, asking: Asking, node: string, now: number, lifeMs: number, token: string, } | { "op": "copies", app: string, holder: Holder, subjects: Array<string>, names: Array<string>, } | { "op": "carrying", app: string, scopes: Array<string>, names: Array<string>, } | { "op": "pass", app: string, scope: string, subject: string, node: string, now: number, lifeMs: number, } | { "op": "record", app: string, name: string, schema: number | null, state: Array<Stored>, node: string, subject: string, now: number, } | { "op": "enrolment", app: string, node: Enrolled, now: number, lifeMs: number, } | { "op": "withdrawn", app: string, node: string, withdrawn: Withdrawn, now: number, } | { "op": "ownerOf", state: Array<Stored>, path: string, } | { "op": "presented", app: string, origin: string, presentation: string, at: number, } | { "op": "standing", shown: Shown, revoked: number | null, usedBy: string | null, request: string, } | { "op": "absorb", doc: Doc, policies: { [key in string]: string }, state: Array<Stored>, me: string, now: number, } | { "op": "join", mine: Doc | null, theirs: Doc | null, me: string, } | { "op": "wrote", before: Doc, after: Doc, me: string, } | { "op": "takeBack", doc: Doc, wrote: { [key in string]: number }, me: string, } | { "op": "sealKey", secret: string, } | { "op": "unseal", secret: string, sealed: string, } | { "op": "sealAnswer", under: string, id: string, text: string, salt: string, } | { "op": "outcome", id: string, status: number, state: string | null, answer: string, counted: string | null, } | { "op": "artifact", name: string, version: string, body: JsonValue, } | { "op": "listed", artifact: Artifact, existing: Existing | null, development: boolean, } | { "op": "webFile", manifest: JsonValue, name: string, page: boolean, } | { "op": "based", page: string, base: string, head: JsonValue, at: string, } | { "op": "wellKnown", path: string, } | { "op": "knownFiles", files: JsonValue, } | { "op": "trust", app: string, envelope: JsonValue, origin: string, had: Signed | null, } | { "op": "manages", asked: Managing, operators: string, teams: Array<TeamKey> | null, now: number, } | { "op": "mayNotManage", manager: Manager, method: string, parts: Array<string>, query: string, } | { "op": "mayNotPublish", key: string, name: string, signer: string | null, known: boolean, latest: string | null, } | { "op": "notTheirs", key: string, was: EntrySpec | null, will: EntrySpec | null, signers: { [key in string]: string | null }, } | { "op": "beyond", own: JsonValue, given: JsonValue, } | { "op": "notTheirClaim", key: string, state: string, signer: string | null, } | { "op": "share", } | { "op": "counted", may: Share, } | { "op": "keypair", seed: string, } | { "op": "sign", secret: string, message: string, } | { "op": "secrets", config: JsonValue, } | { "op": "fill", config: JsonValue, values: { [key in string]: JsonValue }, } | { "op": "given", config: JsonValue, } | { "op": "toolsAccess", authorization: string | null, key: string, issuer: string, resource: string, metadata: string, now: number, } | { "op": "toolsMessage", text: string, version: string | null, tools: Array<Tool> | null, scopes: Array<string>, challenge: string, } | { "op": "toolsResult", id: JsonValue, status: number, body: string, } | { "op": "toolsWays", tools: Array<Tool>, scopes: Array<string>, method: string, path: string, } | { "op": "toolsUse", tools: Array<Tool>, name: string, input: JsonValue, } | { "op": "toolsTold", tell: string, tool: string, input: JsonValue, status: number, answer: string, } | { "op": "toolsSign", key: string, issuer: string, grant: Grant, jti: string, seconds: number, now: number, } | { "op": "toolsClientUrl", id: string, dev: boolean, } | { "op": "toolsClient", id: string, document: JsonValue, } | { "op": "toolsAuthorize", query: string, client: Client, issuer: string, resources: Array<string>, } | { "op": "toolsWaiting", key: string, waiting: Waiting, } | { "op": "toolsWaited", key: string, app: string, token: string, now: number, } | { "op": "toolsResourceMetadata", resource: string, issuer: string, name: string, } | { "op": "toolsServerMetadata", issuer: string, } | { "op": "toolsConsent", pending: Pending, stays: Stays, request: string, brand: string, app: string, scope: string, acting: Array<string>, } | { "op": "toolsRefusalPage", why: string, } | { "op": "toolsRedirect", redirect: string, params: Array<[string, string]>, } | { "op": "toolsQuery", query: string, } | { "op": "assistantStays", said: JsonValue, } | { "op": "assistantsPlace", key: string, app: string, scope: string, subject: string, } | { "op": "assistantPass", key: string, app: string, pass: Pass, } | { "op": "assistantPassed", key: string, app: string, text: string, } | { "op": "assistantLetIn", asked: Waiting, subject: string, now: number, } | { "op": "assistantCame", kept: LetIn | null, number: number, form: string, now: number, } | { "op": "assistantStands", kept: LetIn, now: number, } | { "op": "assistantGoes", kept: LetIn, } | { "op": "assistantsShown", kept: Array<LetIn>, now: number, };
+export type Request = { "op": "publish", app: string, published: Published, } | { "op": "still", old: Published, now: Published, } | { "op": "carries", path: string, } | { "op": "means", method: string, } | { "op": "browsers" } | { "op": "isHost", said: string, } | { "op": "together", body: string, } | { "op": "togetherCame", status: number, headers: { [key in string]: string }, answer: string, took: number, } | { "op": "told", app: string, body: string, } | { "op": "toldCame", status: number, is: string | null, headers: { [key in string]: string }, answer: string, } | { "op": "token", authorization: string | null, } | { "op": "identity", app: string, scope: string, now: number, } | { "op": "asking", said: JsonValue, } | { "op": "askingFailed", error: string, } | { "op": "askAgain" } | { "op": "stated", subject: string | null, } | { "op": "assigned", app: string, who: Who | null, } | { "op": "follower", app: string, subject: string | null, from: string, } | { "op": "oneMore", room: Room, mine: number, all: number, } | { "op": "asks", app: string, scope: string, node: boolean, answered: { [key in string]: boolean }, now: number, within?: number, } | { "op": "conditional", app: string, now: number, } | { "op": "due", published: Published, } | { "op": "turns", app: string, due: Array<Due>, now: number, } | { "op": "route", app: string, asked: Asked, asking: Asking, from: Entered, now: number, within?: number, } | { "op": "answer", out: JsonValue, served: { [key in string]: string }, changes: boolean, } | { "op": "refusal", message: string, served: { [key in string]: string }, } | { "op": "context", app: string, episode: string, request: JsonValue, who: Who | null, now: number, within?: number, } | { "op": "own", owner: Owner | null, by: Claimant, } | { "op": "crossing", me: InLine, seen: { [key in string]: Array<InLine> }, } | { "op": "changed", owed: Owed | null, begun: boolean, run: string | null, followed: Array<string>, record: string, now: number, } | { "op": "brings", owed: Owed | null, by: string, begun: boolean, now: number, } | { "op": "after", app: string, scope: string, kind: string, id: string, n: number, } | { "op": "ran", owed: Owed, how: Ran, followed: boolean, now: number, } | { "op": "canRead", schema: number, reads: Array<number>, form: number, } | { "op": "fate", app: string, scope: string, kind: string, found: Found, now: number, } | { "op": "replayOpen", replay: Replayed, app: string, scope: string, origin: string, enrolled: Enrolled | null, } | { "op": "replayHeld", opened: Opened, asking: Asking, } | { "op": "askedBy", asked: string, replay: Replayed, } | { "op": "once", scope: string, token: string, key: string, method: string, path: string, body: string, } | { "op": "oncePrint", id: string, method: string, path: string, body: string, } | { "op": "onceStanding", known: Begun | null, print: string, now: number, } | { "op": "onceMore", before: number, } | { "op": "onceShort", id: string, } | { "op": "oncePast", aged: Array<Aged>, } | { "op": "onceRecalled", past: Past, print: string | null, } | { "op": "promisedHere", promise: string, node: string, scope: string, key: string, signature: string, enrolled: Array<string> | null, now: number, } | { "op": "promisedId", seed: string, at: number, by: string, n: number, } | { "op": "outsideQuestion", run: string | null, by: string, n: number, way: Way, system: string, to: JsonValue, path: string, body: JsonValue, } | { "op": "undoneAs", run: string, promises: Array<Promise>, } | { "op": "outsidePrint", system: string, way: Way, path: string, body: JsonValue, } | { "op": "outsideBefore", all: Array<AskedOutside>, used: Array<number>, by: string, system: string, print: string, way: Way, idempotent: boolean, } | { "op": "outsideLeft", all: Array<AskedOutside>, used: Array<number>, } | { "op": "outsideUnknown", system: string, } | { "op": "outsidePassed", run: string | null, by: string, n: number, scope: string, way: Way, system: string, to: JsonValue, path: string, body: JsonValue, elseAs: string, } | { "op": "outsideWhom", nodes: Array<Enrolled>, scope: string, system: string, through: string | null, had: string | null, idempotent: boolean, } | { "op": "outsideOwn", file: JsonValue, } | { "op": "outsideHeard", way: Way, status: number, body: string | null, } | { "op": "outsideLine", system: string, to: JsonValue, at: string, } | { "op": "passwordProof", system: string, to: JsonValue, by: string, nonce: string, said: string, } | { "op": "passwordPlain", system: string, to: JsonValue, encrypted: boolean, nth: number, } | { "op": "miswritten", config: JsonValue, manifest: JsonValue, embed: JsonValue, } | { "op": "questionMessage", asked: SteerAsked, } | { "op": "steerer", said: JsonValue, } | { "op": "steering", steerers: Array<Steerer>, asked: SteerAsked, entries: Array<string>, now: number, } | { "op": "steer", body: string, } | { "op": "steerShown", look: Array<string>, counts: JsonValue, } | { "op": "nodesSeen", may: Array<string>, enrolled: Array<Enrolled>, contacts: { [key in string]: Contact }, generation: number, } | { "op": "timesGathered", rows: Array<Row>, measured: Array<Measured>, } | { "op": "timesSpread", rows: Array<Row>, now: number, } | { "op": "timesCover", from: number, until: number, most: number | null, within: number | null, now: number, } | { "op": "timesSummed", rows: Array<Row>, step: number | null, look: Array<string> | null, } | { "op": "timesShown", rows: Array<Row>, steps: Array<Row> | null, within: number | null, } | { "op": "timesHanded", said: JsonValue, node: string, scopes: Array<string>, now: number, } | { "op": "replayClose", status: number, answer: string, by: string | null, failed: number | null, } | { "op": "replaySecret", app: string, scope: string, method: string, path: string, now: number, } | { "op": "replayAs", opened: Opened, told: string | null, } | { "op": "serving", app: string, asked: Array<Addressed>, now: number, } | { "op": "nodeSigned", asked: NodeAsked, now: number, } | { "op": "enrolling", name: string, said: JsonValue, } | { "op": "enrolledAfter", had: Enrolled | null, node: Enrolled, now: number, lifeMs: number, } | { "op": "workedIn", node: Enrolled, at: number, } | { "op": "place", expects: boolean, enrolled: Enrolled | null, } | { "op": "wanted", app: string, holder: Holder, key: string, nodes: Array<Enrolled>, pages: boolean, } | { "op": "gone", app: string, node: string, now: number, } | { "op": "bundle", app: string, holder: Holder, trust: JsonValue, artifacts: Array<JsonValue>, nodes: Array<Enrolled>, seal: string, } | { "op": "holding", app: string, holder: Holder, } | { "op": "sequences", app: string, holder: Holder, } | { "op": "lease", app: string, node: string, blocks: Array<Block>, } | { "op": "grant", app: string, scope: string, asking: Asking, node: string, now: number, lifeMs: number, token: string, } | { "op": "copies", app: string, holder: Holder, subjects: Array<string>, names: Array<string>, } | { "op": "carrying", app: string, scopes: Array<string>, names: Array<string>, } | { "op": "pass", app: string, scope: string, subject: string, node: string, now: number, lifeMs: number, } | { "op": "record", app: string, name: string, schema: number | null, state: Array<Stored>, node: string, subject: string, now: number, } | { "op": "enrolment", app: string, node: Enrolled, now: number, lifeMs: number, } | { "op": "withdrawn", app: string, node: string, withdrawn: Withdrawn, now: number, } | { "op": "ownerOf", state: Array<Stored>, path: string, } | { "op": "presented", app: string, origin: string, presentation: string, at: number, } | { "op": "standing", shown: Shown, revoked: number | null, usedBy: string | null, request: string, } | { "op": "absorb", doc: Doc, policies: { [key in string]: string }, state: Array<Stored>, me: string, now: number, } | { "op": "join", mine: Doc | null, theirs: Doc | null, me: string, } | { "op": "wrote", before: Doc, after: Doc, me: string, } | { "op": "takeBack", doc: Doc, wrote: { [key in string]: number }, me: string, } | { "op": "sealKey", secret: string, } | { "op": "unseal", secret: string, sealed: string, } | { "op": "sealAnswer", under: string, id: string, text: string, salt: string, } | { "op": "outcome", id: string, status: number, state: string | null, answer: string, counted: string | null, } | { "op": "artifact", name: string, version: string, body: JsonValue, } | { "op": "listed", artifact: Artifact, existing: Existing | null, development: boolean, } | { "op": "webFile", manifest: JsonValue, name: string, page: boolean, } | { "op": "based", page: string, base: string, head: JsonValue, at: string, } | { "op": "wellKnown", path: string, } | { "op": "knownFiles", files: JsonValue, } | { "op": "trust", app: string, envelope: JsonValue, origin: string, had: Signed | null, } | { "op": "manages", asked: Managing, operators: string, changed: Operators | null, teams: Array<TeamKey> | null, now: number, } | { "op": "operatorsAre", operators: string, changed: Operators | null, } | { "op": "changeOperators", operators: string, changed: Operators | null, by: string, change: Change, now: number, } | { "op": "mayNotManage", manager: Manager, method: string, parts: Array<string>, query: string, } | { "op": "mayNotPublish", key: string, name: string, signer: string | null, known: boolean, latest: string | null, } | { "op": "notTheirs", key: string, was: EntrySpec | null, will: EntrySpec | null, signers: { [key in string]: string | null }, } | { "op": "beyond", own: JsonValue, given: JsonValue, } | { "op": "notTheirClaim", key: string, state: string, signer: string | null, } | { "op": "share", } | { "op": "counted", may: Share, } | { "op": "keypair", seed: string, } | { "op": "sign", secret: string, message: string, } | { "op": "secrets", config: JsonValue, } | { "op": "fill", config: JsonValue, values: { [key in string]: JsonValue }, } | { "op": "renewed", configs: { [key in string]: JsonValue }, turns: { [key in string]: number }, } | { "op": "given", config: JsonValue, } | { "op": "toolsAccess", authorization: string | null, key: string, issuer: string, resource: string, metadata: string, now: number, } | { "op": "toolsMessage", text: string, version: string | null, tools: Array<Tool> | null, scopes: Array<string>, challenge: string, } | { "op": "toolsResult", id: JsonValue, status: number, body: string, } | { "op": "toolsWays", tools: Array<Tool>, scopes: Array<string>, method: string, path: string, } | { "op": "toolsUse", tools: Array<Tool>, name: string, input: JsonValue, } | { "op": "toolsTold", tell: string, tool: string, input: JsonValue, status: number, answer: string, } | { "op": "toolsSign", key: string, issuer: string, grant: Grant, jti: string, seconds: number, now: number, } | { "op": "toolsClientUrl", id: string, dev: boolean, } | { "op": "toolsClient", id: string, document: JsonValue, } | { "op": "toolsAuthorize", query: string, client: Client, issuer: string, resources: Array<string>, } | { "op": "toolsWaiting", key: string, waiting: Waiting, } | { "op": "toolsWaited", key: string, app: string, token: string, now: number, } | { "op": "toolsResourceMetadata", resource: string, issuer: string, name: string, } | { "op": "toolsServerMetadata", issuer: string, } | { "op": "toolsConsent", pending: Pending, stays: Stays, request: string, brand: string, app: string, scope: string, acting: Array<string>, } | { "op": "toolsRefusalPage", why: string, } | { "op": "toolsRedirect", redirect: string, params: Array<[string, string]>, } | { "op": "toolsQuery", query: string, } | { "op": "assistantStays", said: JsonValue, } | { "op": "assistantsPlace", key: string, app: string, scope: string, subject: string, } | { "op": "assistantPass", key: string, app: string, pass: Pass, } | { "op": "assistantPassed", key: string, app: string, text: string, } | { "op": "assistantLetIn", asked: Waiting, subject: string, now: number, } | { "op": "assistantCame", kept: LetIn | null, number: number, form: string, now: number, } | { "op": "assistantStands", kept: LetIn, now: number, } | { "op": "assistantGoes", kept: LetIn, } | { "op": "assistantsShown", kept: Array<LetIn>, now: number, };
 
 /**
  * What each operation answers with, by operation name. It is never built: it is the table
@@ -1830,7 +1913,7 @@ export type Results = { publish: null, still: Published | null, carries: Carries
 /**
  * In base64.
  */
-passwordPlain: Telling, miswritten: Miswritten | null, questionMessage: string, steerer: Steerer, steering: Steering, steer: Steer, steerShown: JsonValue, nodesSeen: Array<NodeSeen>, timesGathered: Array<Row>, timesSpread: Spread, timesCover: Array<Piece>, timesSummed: Array<Row>, timesShown: { [key in string]: Times }, timesHanded: Handed | null, replayClose: Closed, replaySecret: boolean, replayAs: string | null, serving: Array<Serving | null>, nodeSigned: boolean, enrolling: Enrolled, place: Placing, wanted: Wanted, gone: ToSign, holding: Holding, bundle: ToSign, sequences: { [key in string]: number }, lease: ToSign, absorb: Doc, join: Joined, wrote: { [key in string]: number }, takeBack: Joined, sealKey: string, unseal: string | null, sealAnswer: string | null, outcome: ToSign, grant: ToSign, copies: Copies, carrying: Array<Copy>, pass: ToSign, record: ToSign, enrolment: ToSign, withdrawn: ToSign, ownerOf: string | null, presented: Showing, standing: string | null, artifact: Checked<Artifact>, listed: Checked<Listed>, webFile: WebFile | null, based: string, wellKnown: WellKnown, knownFiles: Checked<{ [key in string]: KnownFile }>, trust: Checked<Trust>, manages: Known, mayNotManage: string | null, mayNotPublish: string | null, notTheirs: string | null, beyond: string | null, notTheirClaim: string | null, share: Share, counted: string, keypair: Keypair, sign: string, secrets: Array<string>, fill: JsonValue, given: JsonValue, toolsAccess: Admitted, toolsMessage: McpStep, toolsResult: Answer, toolsWays: Led, toolsUse: Use, toolsTold: ToolCall | null, toolsSign: string | null, toolsClientUrl: string | null, toolsClient: ClientChecked, toolsAuthorize: Authorizing, toolsResourceMetadata: JsonValue, toolsServerMetadata: JsonValue, toolsConsent: Answer, toolsRefusalPage: Answer, toolsRedirect: string, toolsWaiting: string | null, toolsWaited: Waiting | null, toolsQuery: { [key in string]: string }, assistantStays: StaysSaid, assistantsPlace: string | null, assistantPass: string | null, assistantPassed: Pass | null, assistantLetIn: LetIn, assistantCame: Came, assistantStands: boolean, assistantGoes: number, assistantsShown: Array<Assistant>, };
+passwordPlain: Telling, miswritten: Miswritten | null, questionMessage: string, steerer: Steerer, steering: Steering, steer: Steer, steerShown: JsonValue, nodesSeen: Array<NodeSeen>, timesGathered: Array<Row>, timesSpread: Spread, timesCover: Array<Piece>, timesSummed: Array<Row>, timesShown: { [key in string]: Times }, timesHanded: Handed | null, replayClose: Closed, replaySecret: boolean, replayAs: string | null, serving: Array<Serving | null>, nodeSigned: boolean, enrolling: Enrolled, enrolledAfter: Enrolled, workedIn: Array<string>, place: Placing, wanted: Wanted, gone: ToSign, holding: Holding, bundle: ToSign, sequences: { [key in string]: number }, lease: ToSign, absorb: Doc, join: Joined, wrote: { [key in string]: number }, takeBack: Joined, sealKey: string, unseal: string | null, sealAnswer: string | null, outcome: ToSign, grant: ToSign, copies: Copies, carrying: Array<Copy>, pass: ToSign, record: ToSign, enrolment: ToSign, withdrawn: ToSign, ownerOf: string | null, presented: Showing, standing: string | null, artifact: Checked<Artifact>, listed: Checked<Listed>, webFile: WebFile | null, based: string, wellKnown: WellKnown, knownFiles: Checked<{ [key in string]: KnownFile }>, trust: Checked<Trust>, manages: Known, operatorsAre: AllOperators, changeOperators: Checked<Changed>, mayNotManage: string | null, mayNotPublish: string | null, notTheirs: string | null, beyond: string | null, notTheirClaim: string | null, share: Share, counted: string, keypair: Keypair, sign: string, secrets: Array<string>, fill: JsonValue, renewed: { [key in string]: number }, given: JsonValue, toolsAccess: Admitted, toolsMessage: McpStep, toolsResult: Answer, toolsWays: Led, toolsUse: Use, toolsTold: ToolCall | null, toolsSign: string | null, toolsClientUrl: string | null, toolsClient: ClientChecked, toolsAuthorize: Authorizing, toolsResourceMetadata: JsonValue, toolsServerMetadata: JsonValue, toolsConsent: Answer, toolsRefusalPage: Answer, toolsRedirect: string, toolsWaiting: string | null, toolsWaited: Waiting | null, toolsQuery: { [key in string]: string }, assistantStays: StaysSaid, assistantsPlace: string | null, assistantPass: string | null, assistantPassed: Pass | null, assistantLetIn: LetIn, assistantCame: Came, assistantStands: boolean, assistantGoes: number, assistantsShown: Array<Assistant>, };
 
 /**
  * How many answers that go on may be open: what the composition says, or else what a host does.

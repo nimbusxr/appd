@@ -13,7 +13,7 @@
 use crate::after::{self, Brings, Owed, Ran, Run};
 use crate::context::{self, Step};
 use crate::data::{self, Answer, Asked, Asking, Entered, Identity, Published, Routed, Who};
-use crate::manage::{self, Known, Manager, Managing, TeamKey};
+use crate::manage::{self, AllOperators, Change, Changed, Known, Manager, Managing, Operators, TeamKey};
 use crate::merge::{self, Doc};
 use crate::method::{self, Means};
 use crate::outside::{self, AskedOutside, Heard, Line, Question, Way};
@@ -228,6 +228,10 @@ pub enum Request {
     NodeSigned { asked: nodes::NodeAsked, now: u64 },
     /// A node as its operator says it is to be from now on.
     Enrolling { name: String, said: Json },
+    /// The same node, that was enrolled as `had` until now.
+    EnrolledAfter { had: Option<Enrolled>, node: Enrolled, now: u64, life_ms: u64 },
+    /// The scopes that what it says it did at this time is believed of.
+    WorkedIn { node: Enrolled, at: u64 },
     Place { expects: bool, enrolled: Option<Enrolled> },
     /// `key`: the node asking; `nodes`: every node enrolled for the application.
     Wanted { app: String, holder: Holder, key: String, nodes: Vec<Enrolled>, pages: bool },
@@ -296,7 +300,11 @@ pub enum Request {
     // ---- who manages this host (manage.rs)
     /// Whose this request is. `operators`: as the host was started with them; `teams`: every
     /// team an application here trusts, once somebody asks who is no operator.
-    Manages { asked: Managing, operators: String, teams: Option<Vec<TeamKey>>, now: u64 },
+    /// `operators`: whom this host was started with; `changed`: what was changed about that since, if anything was.
+    Manages { asked: Managing, operators: String, changed: Option<Operators>, teams: Option<Vec<TeamKey>>, now: u64 },
+    OperatorsAre { operators: String, changed: Option<Operators> },
+    /// `by`: the key of the operator who asks.
+    ChangeOperators { operators: String, changed: Option<Operators>, by: String, change: Change, now: u64 },
     /// Why they may not ask this. None: they may.
     MayNotManage { manager: Manager, method: String, parts: Vec<String>, query: String },
     /// Why the team with this key may not publish this. None: it may.
@@ -316,6 +324,8 @@ pub enum Request {
     Sign { secret: String, message: String },
     Secrets { config: Json },
     Fill { config: Json, values: BTreeMap<String, Json> },
+    /// `configs`: of the episodes, by their keys. `turns`: the number of the last change of each secret that was changed.
+    Renewed { configs: BTreeMap<String, Json>, turns: BTreeMap<String, u64> },
     /// A configuration as its component is given it.
     Given { config: Json },
 
@@ -447,6 +457,8 @@ pub struct Results {
     serving: Vec<Option<data::Serving>>,
     node_signed: bool,
     enrolling: Enrolled,
+    enrolled_after: Enrolled,
+    worked_in: Vec<String>,
     place: Placing,
     wanted: Wanted,
     gone: ToSign,
@@ -480,6 +492,8 @@ pub struct Results {
     known_files: Checked<BTreeMap<String, KnownFile>>,
     trust: Checked<Trust>,
     manages: Known,
+    operators_are: AllOperators,
+    change_operators: Checked<Changed>,
     may_not_manage: Option<String>,
     may_not_publish: Option<String>,
     not_theirs: Option<String>,
@@ -491,6 +505,7 @@ pub struct Results {
     sign: String,
     secrets: Vec<String>,
     fill: Json,
+    renewed: BTreeMap<String, u64>,
     given: Json,
     tools_access: Admitted,
     tools_message: tools::McpStep,
@@ -764,6 +779,8 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::Serving { app, asked, now } => answer(|r| &r.serving, with(&app, |p| asked.iter().map(|one| data::serving(p, one, now)).collect())?),
 
         Request::NodeSigned { asked, now } => answer(|r| &r.node_signed, nodes::signed(&asked, now)),
+        Request::EnrolledAfter { had, node, now, life_ms } => answer(|r| &r.enrolled_after, node.after(had.as_ref(), now, life_ms)),
+        Request::WorkedIn { node, at } => answer(|r| &r.worked_in, node.worked_in(at)),
         Request::Enrolling { name, said } => answer(|r| &r.enrolling, nodes::enrolling(&name, &said).map_err(|message| CoreError { code: "BAD_NODE".into(), message })?),
         Request::Place { expects, enrolled } => answer(|r| &r.place, match nodes::place(expects, enrolled.as_ref()) {
             Ok(holder) => Placing { scopes: holder.scopes, asks: holder.asks, refused: None },
@@ -829,7 +846,9 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::WellKnown { path } => answer(|r| &r.well_known, wellknown::asked(&path)),
         Request::KnownFiles { files } => answer(|r| &r.known_files, wellknown::files(&files).into()),
         Request::Trust { app, envelope, origin, had } => answer(|r| &r.trust, registry::trust(&app, &envelope, &origin, had.as_ref()).into()),
-        Request::Manages { asked, operators, teams, now } => answer(|r| &r.manages, manage::known(&asked, &operators, teams.as_deref(), now)),
+        Request::Manages { asked, operators, changed, teams, now } => answer(|r| &r.manages, manage::known(&asked, &operators, &changed.unwrap_or_default(), teams.as_deref(), now)),
+        Request::OperatorsAre { operators, changed } => answer(|r| &r.operators_are, manage::operators_are(&operators, &changed.unwrap_or_default())),
+        Request::ChangeOperators { operators, changed, by, change, now } => answer(|r| &r.change_operators, manage::change(&operators, &changed.unwrap_or_default(), &by, &change, now).into()),
         Request::MayNotManage { manager, method, parts, query } => answer(|r| &r.may_not_manage, manage::may_not(&manager, &method, &parts, &query)),
         Request::MayNotPublish { key, name, signer, known, latest } => answer(|r| &r.may_not_publish, manage::may_not_publish(&key, &name, signer.as_deref(), known.then_some(latest.as_deref()))),
         Request::NotTheirs { key, was, will, signers } => answer(|r| &r.not_theirs, manage::not_theirs(&key, was.as_ref(), will.as_ref(), &signers)),
@@ -851,6 +870,7 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
             answer(|r| &r.secrets, names)
         }
         Request::Given { config } => answer(|r| &r.given, outside::given(&config)),
+        Request::Renewed { configs, turns } => answer(|r| &r.renewed, registry::renewed(&configs, &turns)),
         Request::Fill { config, values } => answer(|r| &r.fill, registry::fill(&config, &values)),
 
         Request::ToolsAccess { authorization, key, issuer, resource, metadata, now } => answer(|r| &r.tools_access, tools::access(authorization.as_deref(), &key, &issuer, &resource, &metadata, now)),

@@ -187,7 +187,9 @@ impl Node {
             let v: Value = serde_json::from_str(&said.payload).unwrap_or(Value::Null);
             (v["issued"].as_u64().unwrap_or(0), v["expires"].as_u64().unwrap_or(0))
         };
-        if self.enrolment().map(|(word, _)| said(&word)).is_some_and(|(issued, expires)| self.time() < issued + (expires.saturating_sub(issued) / 20).min(ANEW_MS)) {
+        // (Nor is one of any use that says other scopes than it holds since.)
+        let holds = self.exec.read().unwrap().as_ref().and_then(|exec| exec.holder.scopes.clone());
+        if self.enrolment().filter(|(_, me)| holds.as_ref().is_none_or(|holds| *holds == me.scopes)).map(|(word, _)| said(&word)).is_some_and(|(issued, expires)| self.time() < issued + (expires.saturating_sub(issued) / 20).min(ANEW_MS)) {
             return Ok(());
         }
         let answer = self.asks(&format!("/{}/_edge/enrolment", self.config.app), "{}", DEVICE_WAITS)?;
