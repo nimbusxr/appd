@@ -14,7 +14,7 @@ import { everywhere } from "./regions.ts";
 import type { Artifact, ArtifactRef, Change, KnownFile, Enrolled, Operators, Problem, Signed as Envelope, TeamKey, Trust } from "./core.gen.ts";
 import type { Manifest } from "./engine.gen.ts";
 import { atMost } from "./again.ts";
-import { b64, supervisor } from "./runtime.ts";
+import { b64, OURS, supervisor } from "./runtime.ts";
 import { answers } from "./several.ts";
 import type { Env } from "./runtime.ts";
 
@@ -37,9 +37,8 @@ const AGAIN_MS = 15_000;
 /** Whoever changes a secret waits so long at most for the applications that are given it. One that could not be told by then is told once it can be. */
 const TOLD_MS = 20_000;
 /** Who the operators are is kept as a secret is, under this name: a question that an object in an older appd answers as well (`operators` in
- *  manage.ts). No secret can be called so, and no component is given it. */
-export const OPERATORS = "appd:operators";
-const OURS = "appd:";
+ *  manage.ts). No secret can be called so, and nobody who names one is given it (`withSecrets` in runtime.ts). */
+export const OPERATORS = `${OURS}operators`;
 /** What came of changing a secret. `later`: the applications that are given it and go by the value from before still. */
 export type SecretSet = { ok: { secret: string; set: true; later: string[] } } | { error: Problem };
 /** How long this host's word that a node is enrolled is good for, unless the operator said. */
@@ -267,7 +266,6 @@ export class Registry extends DurableObject<Env> {
   secret(name: string, app?: string): unknown {
     const kv = (this.ctx.storage as any).kv;
     if (app !== undefined) {
-      if (name.startsWith(OURS)) return null;
       const uses = (kv.get(`uses:${name}`) as string[] | undefined) ?? [];
       if (!uses.includes(app)) kv.put(`uses:${name}`, [...uses, app]);
     }

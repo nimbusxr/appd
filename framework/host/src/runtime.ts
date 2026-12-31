@@ -160,14 +160,16 @@ export function sweeps(ctx: Pick<ExecutionContext, "waitUntil">): void {
 export const b64 = (bytes: Uint8Array): string => bytes.toBase64();
 export const unb64 = (text: string): Uint8Array => Uint8Array.fromBase64(text);
 
+/** What appd keeps for itself where secrets are has a name that begins so. */
+export const OURS = "appd:";
 /** A configuration with its secrets filled in: the core says which it names, the registry
  *  keeps their values, and they are given only to a component running here. `app`: it is kept with a component of this application, which is to
- *  hear when one of them is changed. */
+ *  hear when one of them is changed. Whoever names something of appd's own is given nothing, a system outside no more than a component. */
 export async function withSecrets(env: Env, config: unknown, app?: string): Promise<unknown> {
   const names = ask({ op: "secrets", config: config as any });
   if (!names.length) return config;
   const values = await several<Registry>()(registry(env), names.map((name) => ["secret", name, app] as const));
-  return ask({ op: "fill", config: config as any, values: Object.fromEntries(names.map((name, i) => [name, values[i] as any])) });
+  return ask({ op: "fill", config: config as any, values: Object.fromEntries(names.map((name, i) => [name, name.startsWith(OURS) ? null : values[i] as any])) });
 }
 
 /** What an episode runs: the digest of a build of its component, and how many megabytes and million steps it may take. */

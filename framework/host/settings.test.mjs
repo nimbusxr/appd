@@ -140,9 +140,9 @@ test("a secret keeps its value from before until the next change, says so once, 
   assert.deepEqual([await set("door", "1"), await back("door"), await set("door", "1"), await back("door")], [[], "NOTHING_BEFORE", [], "NOTHING_BEFORE"]);
   assert.deepEqual([await set("door", "2"), await set("door", "2"), await back("door"), registry.secret("door"), await back("door")], [[], [], [], "1", "NOTHING_BEFORE"]);
   assert.deepEqual([await set("appd:operators", { added: {} }), await set("door", null), await set("door", undefined)], ["BAD_SECRET", "BAD_SECRET", "BAD_SECRET"]);
-  // Nor is a component given what appd keeps under one.
+  // Nor is anybody given what appd keeps under one: a component in its configuration (it is one of the library's), or a system outside as its key.
   registry.ctx.storage.kv.put("secret:appd:operators", { added: {}, removed: {} });
-  assert.deepEqual([registry.secret("appd:operators", "library"), registry.secret("door", "library")], [null, "1"]);
+  for (const app of ["library", undefined]) assert.deepEqual(await until(threads[0].withSecrets(it.env, { theirs: secret("appd:operators"), door: secret("door") }, app)), { theirs: null, door: "1" });
 });
 
 test("an application whose supervisor runs in an older appd is told of a changed secret once it runs in this one", async () => {
