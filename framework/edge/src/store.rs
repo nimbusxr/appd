@@ -33,9 +33,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
-#[cfg(test)]
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The database, and what is being stored as one, if something is (`Db::whole`).
 pub struct Db(pub Connection, RefCell<Together>);
@@ -229,15 +227,18 @@ pub fn private(path: &std::path::Path) -> std::io::Result<()> {
     open.open(path).map(|_| ())
 }
 
-/// What puts records back to what the origin last gave of them. `which`: their names, in SQL.
-fn back(which: &str) -> String {
-    format!("DELETE FROM entities WHERE name IN ({which});
-        DELETE FROM state WHERE entity IN ({which});
-        DELETE FROM unsent WHERE name IN ({which}) AND name NOT IN (SELECT entity FROM docs);
-        INSERT INTO entities (name, schema) SELECT name, schema FROM base_entities WHERE name IN ({which});
-        INSERT INTO state (entity, key, value) SELECT entity, key, value FROM base_state WHERE entity IN ({which});
-        INSERT OR IGNORE INTO unsent (name, id, by, at) SELECT name, id, by, at FROM base_unsent WHERE name IN ({which});
-        DELETE FROM lent WHERE name IN ({which}); DELETE FROM guessed WHERE name IN ({which});")
+/// What puts records back to what the origin last gave of them. `which`: their names, in SQL, with a list of names (JSON) as `?1`.
+fn back(which: &str) -> [String; 8] {
+    [
+        format!("DELETE FROM entities WHERE name IN ({which})"),
+        format!("DELETE FROM state WHERE entity IN ({which})"),
+        format!("DELETE FROM unsent WHERE name IN ({which}) AND name NOT IN (SELECT entity FROM docs)"),
+        format!("INSERT INTO entities (name, schema) SELECT name, schema FROM base_entities WHERE name IN ({which})"),
+        format!("INSERT INTO state (entity, key, value) SELECT entity, key, value FROM base_state WHERE entity IN ({which})"),
+        format!("INSERT OR IGNORE INTO unsent (name, id, by, at) SELECT name, id, by, at FROM base_unsent WHERE name IN ({which})"),
+        format!("DELETE FROM lent WHERE name IN ({which})"),
+        format!("DELETE FROM guessed WHERE name IN ({which})"),
+    ]
 }
 
 impl Db {
@@ -483,7 +484,8 @@ impl Db {
     /// guessed is dropped. Entities the origin did not mention stay as they were last given.
     /// Says whether one of them had something in it and has nothing now: it went at the origin.
     /// `all`: whatever else was written here goes back to what the origin gave as well. Otherwise only these do: the origin said nothing of the others.
-    pub fn take_copy(&self, entities: &[(String, Option<u32>, Vec<(String, Value)>)], at: u64, all: bool) -> bool {
+    /// `all`: it was asked for all of them, and only these stay as they are here, whatever was guessed in them. None: it is about these entities alone.
+    pub fn take_copy(&self, entities: &[(String, Option<u32>, Vec<(String, Value)>)], at: u64, all: Option<&BTreeSet<String>>) -> bool {
         let mut went = false;
         for (name, schema, state) in entities {
             self.guess(name);
@@ -495,10 +497,9 @@ impl Db {
                 let _ = self.write("INSERT INTO base_state (entity, key, value) VALUES (?, ?, ?)", params![name, key, value.to_string()]);
             }
         }
-        if all {
-            self.drop_guesses();
-        } else {
-            self.goes_back(&entities.iter().map(|(name, ..)| name.as_str()).collect::<Vec<_>>());
+        match all {
+            Some(stay) => self.drop_guesses(stay),
+            None => self.goes_back("SELECT value FROM json_each(?1)", &serde_json::json!(entities.iter().map(|(name, ..)| name).collect::<Vec<_>>())),
         }
         went
     }
@@ -515,17 +516,18 @@ impl Db {
     /// Put what was written here back to what the origin last gave: it was a guess. What is
     /// still waiting to be sent is then run again on top (the node does that).
     /// A record that is settled by merge is no guess: it reads as its record says.
-    pub fn drop_guesses(&self) {
-        let _ = self.write_all(&format!("INSERT OR IGNORE INTO guessed (name) SELECT name FROM lent; {}", back("SELECT name FROM guessed")));
+    /// Those in `stay` are left alone. The origin was told of some of what was written in them, and that waits no more: nobody would do it again.
+    pub fn drop_guesses(&self, stay: &BTreeSet<String>) {
+        let stay = serde_json::json!(stay);
+        let _ = self.write("INSERT OR IGNORE INTO guessed (name) SELECT name FROM lent WHERE name NOT IN (SELECT value FROM json_each(?1))", [stay.to_string()]);
+        self.goes_back("SELECT name FROM guessed WHERE name NOT IN (SELECT value FROM json_each(?1))", &stay);
         for (entity, schema, doc) in self.docs() {
             self.show(&entity, schema, &doc);
         }
     }
-    /// The same of these records alone.
-    fn goes_back(&self, names: &[&str]) {
-        // (A name may have any letter in it, and stands here as its bytes.)
-        let bytes = |name: &str| name.bytes().map(|byte| format!("{byte:02x}")).collect::<String>();
-        let _ = self.write_all(&back(&names.iter().map(|name| format!("CAST(x'{}' AS TEXT)", bytes(name))).collect::<Vec<_>>().join(", ")));
+    fn goes_back(&self, which: &str, names: &Value) {
+        let names = names.to_string();
+        let _ = back(which).iter().try_for_each(|sql| self.write(sql, [&names]).map(drop));
     }
 
     // ------------------------------------------------------------------ what is in a copy already
@@ -1041,6 +1043,7 @@ impl Db {
 mod tests {
     use super::*;
     use serde_json::json;
+    static NONE: BTreeSet<String> = BTreeSet::new();
 
     /// A copy that another node gave says which changes are in it that the origin has not heard of. They are known here for as long as
     /// that copy is what this node has. Those in a record that is settled by merge are, until the origin has heard of them.
@@ -1052,7 +1055,7 @@ mod tests {
         let ids = |name: &str| db.unsent(name).into_values().flat_map(BTreeMap::into_keys).collect::<BTreeSet<_>>();
         let set = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<BTreeSet<_>>();
         let by = |node: &str, ids: &[&str]| Unsent::from([(node.to_string(), ids.iter().map(|id| (id.to_string(), 5)).collect())]);
-        db.take_copy(&copy(2), 1, true);
+        db.take_copy(&copy(2), 1, Some(&NONE));
         db.has_now(line, &by("box", &["one", "two"]), true);
         // The third was done here, on top.
         db.state_put(line, "taken", &json!(3)).unwrap();
@@ -1065,10 +1068,10 @@ mod tests {
         // (Its turn comes with the next that are asked for, however many were longer ago.)
         assert_eq!(db.kept(Some(0)), [line]);
         // What was done here is done again on the copy that is there.
-        db.drop_guesses();
+        db.drop_guesses(&NONE);
         assert_eq!((ids(line), ids(bell)), (set(&["one", "two"]), set(&["one", "three"])));
         // The origin gives its own: nothing is in that one that it does not know.
-        db.take_copy(&copy(2), 2, true);
+        db.take_copy(&copy(2), 2, Some(&NONE));
         assert_eq!((ids(line), ids(bell)), (set(&[]), set(&["one", "three"])));
         // Of the other it is told, but for what still waits here: that is sent to it whole.
         let waits = Queued { seq: 0, id: "three".into(), key: None, made_at: 2, subject: None, scope: "main".into(), method: "POST".into(), path: "/turns".into(), headers: json!({}), body: "{}".into(), mode: "run".into(), state: String::new(), status: None, answer: None,
@@ -1089,12 +1092,12 @@ mod tests {
     #[test]
     fn a_guess_is_dropped_when_the_origins_copy_is_taken() {
         let db = Db::open(None).unwrap();
-        db.take_copy(&[("app/shop/cart/ada".to_string(), Some(1), vec![("lines".to_string(), json!([{ "sku": "tee" }]))])], 1, true);
+        db.take_copy(&[("app/shop/cart/ada".to_string(), Some(1), vec![("lines".to_string(), json!([{ "sku": "tee" }]))])], 1, Some(&NONE));
         assert_eq!(db.holds("app/shop/cart/ada"), Some(Some(1)));
         assert_eq!(db.holds("app/shop/cart/bob"), None);
         assert_eq!(db.state_put("app/shop/cart/ada", "lines", &json!([{ "sku": "tee" }, { "sku": "cap" }])), Ok(true));
         assert_eq!(db.state_put("app/shop/cart/ada", "lines", &json!([{ "sku": "tee" }, { "sku": "cap" }])), Ok(false));
-        db.drop_guesses();
+        db.drop_guesses(&NONE);
         assert_eq!(db.state_get("app/shop/cart/ada", "lines").unwrap(), Some(json!([{ "sku": "tee" }])));
     }
 
@@ -1104,17 +1107,17 @@ mod tests {
     fn a_copy_of_some_records_leaves_the_others_as_they_were_changed_here() {
         let (db, names) = (Db::open(None).unwrap(), ["app/main/loans/emma", "app/main/loans/o'hara\u{e9}\"", "app/main/loans/jane"]);
         let copy = |name: &str, books: Value| (name.to_string(), Some(1), vec![("books".to_string(), books)]);
-        db.take_copy(&names.map(|name| copy(name, json!([]))), 1, true);
+        db.take_copy(&names.map(|name| copy(name, json!([]))), 1, Some(&NONE));
         for name in names {
             db.state_put(name, "books", &json!(["guessed"])).unwrap();
         }
-        assert!(!db.take_copy(&[copy(names[0], json!(["emma"])), copy(names[1], json!(["persuasion"]))], 2, false));
+        assert!(!db.take_copy(&[copy(names[0], json!(["emma"])), copy(names[1], json!(["persuasion"]))], 2, None));
         assert_eq!(names.map(|name| db.state_get(name, "books").unwrap().unwrap()), [json!(["emma"]), json!(["persuasion"]), json!(["guessed"])]);
         // That one still goes back to what the origin gave, once the origin has said something of all of them.
-        db.take_copy(&[], 3, true);
+        db.take_copy(&[], 3, Some(&NONE));
         assert_eq!(names.map(|name| db.state_get(name, "books").unwrap().unwrap()), [json!(["emma"]), json!(["persuasion"]), json!([])]);
         // One that is empty now is held, and has nothing in it.
-        assert!(db.take_copy(&[(names[0].to_string(), None, vec![])], 4, false));
+        assert!(db.take_copy(&[(names[0].to_string(), None, vec![])], 4, None));
         assert_eq!((db.holds(names[0]), db.state_get(names[0], "books").unwrap()), (Some(None), None));
     }
 
@@ -1135,7 +1138,7 @@ mod tests {
         let signed = |word: &str| Vouched { payload: json!({ "state": word }).to_string(), signature: "s".into() };
         // Each of them was here in several versions, of a few words and of many pages.
         for (at, n) in [400, 3, 90, 1].into_iter().enumerate() {
-            db.take_copy(&[(gone.to_string(), Some(1), state("petrichor", n)), (refused.to_string(), Some(1), state("petrichor", n)), (stays.to_string(), Some(1), state("sonder", n))], at as u64, true);
+            db.take_copy(&[(gone.to_string(), Some(1), state("petrichor", n)), (refused.to_string(), Some(1), state("petrichor", n)), (stays.to_string(), Some(1), state("sonder", n))], at as u64, Some(&NONE));
             for name in [gone, refused] {
                 db.put_vouched(name, Some(("ada", &signed("petrichor"))));
             }
@@ -1144,7 +1147,7 @@ mod tests {
         assert!(left("petrichor") > 0 && left("sonder") > 0);
         // One is empty at the origin now, and of the other there is no copy for this device.
         let whole = db.whole().unwrap();
-        let went = [db.forget(&[refused.to_string()]), db.take_copy(&[(gone.to_string(), None, Vec::new())], 9, true)];
+        let went = [db.forget(&[refused.to_string()]), db.take_copy(&[(gone.to_string(), None, Vec::new())], 9, Some(&NONE))];
         db.put_vouched(gone, None);
         whole.commit().unwrap();
         db.leave_nothing_beside();
@@ -1152,7 +1155,7 @@ mod tests {
         assert_eq!((db.holds(gone), db.holds(refused), db.vouched(gone, "ada").is_none()), (Some(None), None, true));
         assert_eq!(db.state_list(stays, ""), Ok(state("sonder", 1)));
         // It is no news the second time.
-        assert_eq!([db.forget(&[refused.to_string()]), db.take_copy(&[(gone.to_string(), None, Vec::new())], 10, true)], [false, false]);
+        assert_eq!([db.forget(&[refused.to_string()]), db.take_copy(&[(gone.to_string(), None, Vec::new())], 10, Some(&NONE))], [false, false]);
         drop(db);
         std::fs::remove_dir_all(&folder).unwrap();
     }
@@ -1163,7 +1166,7 @@ mod tests {
     fn what_cannot_be_written_leaves_nothing_of_what_it_belongs_to() {
         let (db, one) = (Db::open(None).unwrap(), "app/main/list/one");
         let state = |said: &str| vec![("all".to_string(), json!(said)), ("note".to_string(), json!(said))];
-        db.take_copy(&[(one.to_string(), Some(1), state("as it was"))], 1, true);
+        db.take_copy(&[(one.to_string(), Some(1), state("as it was"))], 1, Some(&NONE));
         let request = |id: &str| Queued { seq: 0, id: id.into(), key: None, made_at: 5, subject: None, scope: "main".into(), method: "POST".into(), path: "/x".into(), headers: json!({}), body: "{}".into(), mode: "run".into(), state: String::new(), status: None, answer: None, attempts: 0, inputs: String::new(), presented: String::new(), touched: None, via: None, counted: Counts::new() };
         // It has room for a little more, and not for much.
         let pages: i64 = db.0.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap();
@@ -1180,9 +1183,9 @@ mod tests {
 
         // The origin's copy of something larger is not taken in part.
         let whole = db.whole().unwrap();
-        db.take_copy(&[(one.to_string(), Some(2), vec![("note".to_string(), json!("newer")), ("all".to_string(), json!(large))])], 2, true);
+        db.take_copy(&[(one.to_string(), Some(2), vec![("note".to_string(), json!("newer")), ("all".to_string(), json!(large))])], 2, Some(&NONE));
         assert_eq!(whole.commit(), full);
-        db.drop_guesses();
+        db.drop_guesses(&NONE);
         assert_eq!((db.state_list(one, ""), db.holds(one)), (Ok(state("as it was")), Some(Some(1))));
 
         // And what fits is stored, before and after.
@@ -1201,13 +1204,13 @@ mod tests {
     fn a_store_asks_for_what_it_wrote_and_a_few_of_the_others_in_turn() {
         let db = Db::open(None).unwrap();
         let (receipt, state) = (|n: usize| format!("app/shop/receipt/{n}"), |said: &str| vec![("receipt".to_string(), json!(said))]);
-        db.take_copy(&(0..100).map(|n| (receipt(n), Some(1), state("sold"))).collect::<Vec<_>>(), 1, true);
+        db.take_copy(&(0..100).map(|n| (receipt(n), Some(1), state("sold"))).collect::<Vec<_>>(), 1, Some(&NONE));
         assert_eq!(db.kept(None).len(), 100);
         let mut seen = std::collections::BTreeSet::new();
         for turn in 0..10 {
             let asked = db.kept(Some(10));
             assert_eq!(asked.len(), 10);
-            db.take_copy(&asked.iter().map(|name| (name.clone(), Some(1), state("sold"))).collect::<Vec<_>>(), 2 + turn, true);
+            db.take_copy(&asked.iter().map(|name| (name.clone(), Some(1), state("sold"))).collect::<Vec<_>>(), 2 + turn, Some(&NONE));
             seen.extend(asked);
         }
         assert_eq!(seen.len(), 100, "each of them had its turn");
@@ -1218,7 +1221,7 @@ mod tests {
         let asked = db.kept(Some(0));
         assert_eq!(asked, vec![receipt(100), receipt(99)]);
         // The origin knows of the return and has not heard of the other. Nobody asked for the rest.
-        db.take_copy(&[(receipt(99), Some(1), state("returned"))], 20, true);
+        db.take_copy(&[(receipt(99), Some(1), state("returned"))], 20, Some(&NONE));
         assert_eq!(db.state_get(&receipt(99), "receipt").unwrap(), Some(json!("returned")));
         assert!(db.holds(&receipt(100)).is_none());
         assert_eq!(db.state_get(&receipt(5), "receipt").unwrap(), Some(json!("sold")));
@@ -1242,7 +1245,7 @@ mod tests {
     #[test]
     fn a_removed_device_lets_go_of_everything_but_that_and_what_waits() {
         let db = Db::open(None).unwrap();
-        db.take_copy(&[("app/main/tally/x".to_string(), Some(1), vec![("count".to_string(), json!(3))])], 1, true);
+        db.take_copy(&[("app/main/tally/x".to_string(), Some(1), vec![("count".to_string(), json!(3))])], 1, Some(&NONE));
         db.put_artifact("d", "{}", b"code");
         db.note_session("main", &json!({ "authorization": "Bearer secret" }), 1);
         db.put_grant(&Grant { scope: "main".into(), token: "t".into(), subject: None, closed: false, expires: 9, envelope: "{}".into(), headers: json!({}), pass: None });
@@ -1269,7 +1272,7 @@ mod tests {
         let file = at.to_str().unwrap();
         let db = Db::open(Some(file)).unwrap();
         db.put_artifact("d", "{}", b"code");
-        db.take_copy(&[("app/main/loans/emma-7".to_string(), Some(1), vec![("reader".to_string(), json!("emma-7"))])], 1, true);
+        db.take_copy(&[("app/main/loans/emma-7".to_string(), Some(1), vec![("reader".to_string(), json!("emma-7"))])], 1, Some(&NONE));
         db.note_session("main", &json!({ "authorization": "Bearer emma-7" }), 1);
         db.put_grant(&Grant { scope: "main".into(), token: "emma-7".into(), subject: Some("emma-7".into()), closed: false, expires: 9, envelope: "{}".into(), headers: json!({}), pass: None });
         let holds = || std::fs::read(&at).unwrap().windows(6).any(|some| some == b"emma-7");
@@ -1303,7 +1306,7 @@ mod tests {
         let doc = merge::absorb(&Doc::default(), &policies, &[("onHand".to_string(), json!(7))].into_iter().collect(), "node", 1);
         db.put_doc("app/shop/stock/tee", Some(1), &doc);
         db.show("app/shop/stock/tee", Some(1), &doc);
-        db.take_copy(&[("app/shop/cart/ada".to_string(), Some(1), vec![])], 1, true);
+        db.take_copy(&[("app/shop/cart/ada".to_string(), Some(1), vec![])], 1, Some(&NONE));
         assert_eq!(db.state_get("app/shop/stock/tee", "onHand").unwrap(), Some(json!(7)));
         assert_eq!(db.holds("app/shop/stock/tee"), Some(Some(1)));
     }
@@ -1421,18 +1424,18 @@ mod tests {
         assert_eq!(db.state_get(name, "order").unwrap(), Some(json!({ "status": "returned" })));
         // It was lent: the origin is not asked for it, and it is gone once the origin is asked.
         assert!(db.kept(None).is_empty());
-        db.take_copy(&[], 5, true);
+        db.take_copy(&[], 5, Some(&NONE));
         assert!(db.holds(name).is_none());
         db.take_shown(name, Some(1), &state("shown"), 10, 0);
         // The origin's own copy replaces it, and only a newer one that was shown replaces that.
-        db.take_copy(&[(name.to_string(), Some(1), state("origin"))], 30, true);
+        db.take_copy(&[(name.to_string(), Some(1), state("origin"))], 30, Some(&NONE));
         db.take_shown(name, Some(1), &state("older"), 25, 30);
         assert_eq!(db.state_get(name, "order").unwrap(), Some(json!({ "status": "origin" })));
         db.take_shown(name, Some(1), &state("newer"), 35, 30);
         assert_eq!(db.state_get(name, "order").unwrap(), Some(json!({ "status": "newer" })));
         // What the origin gave this node itself is its own to ask for again.
         assert_eq!(db.kept(None), vec![name.to_string()]);
-        db.drop_guesses();
+        db.drop_guesses(&NONE);
         assert_eq!(db.state_get(name, "order").unwrap(), Some(json!({ "status": "origin" })));
     }
 

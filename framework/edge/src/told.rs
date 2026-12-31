@@ -216,7 +216,7 @@ mod tests {
         });
         let node = node(&at);
         let reader = |name: &str| node.db.lock().state_get(name, "reader").unwrap().unwrap_or(Value::Null);
-        node.db.lock().take_copy(&[(loan.into(), Some(1), vec![("reader".into(), json!("ada, here"))])], 1, true);
+        node.db.lock().take_copy(&[(loan.into(), Some(1), vec![("reader".into(), json!("ada, here"))])], 1, Some(&Default::default()));
         done(&node, "lends", loan, "{}");
         node.sync().unwrap();
         assert_eq!((reader(loan), reader(book), is(&node, "lends").0.as_str()), (json!("ada, here"), json!("ada, there"), "pending"));
