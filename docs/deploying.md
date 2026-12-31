@@ -91,7 +91,7 @@ user 10001 can read it. What is changed there counts a few seconds later. A file
 say what is wrong with it. A server in a building has only those in its own folder.
 
 **Systems that want to see a certificate** are asked with the one that `appd secret <name> --file <file>` keeps, and the composition names it: `certificate: { $secret: <name> }`. The same
-command changes it while people work, and `appd secret <name> --back` brings back the one before. The connections to both kinds of system are made by a helper that runs beside workerd in the container.
+command changes it while people work. If a system does not take the new one, it is shown the one before ([ADR 162](adrs/0162-a-key-that-is-not-taken-is-followed-by-the-one-before.md)), as it is with a key, and the log says so. The connections to both kinds of system are made by a helper that runs beside workerd in the container.
 
 **The bucket** has all there is: what the applications keep, and what was released (under `v1/services/r2/`, as workerd calls it,
 [ADR 112](adrs/0112-what-was-released-is-a-file-in-the-bucket.md)). It is a bucket of your own: appd uses no service of Cloudflare's. Give it a rule that aborts incomplete multipart uploads after a day: what is

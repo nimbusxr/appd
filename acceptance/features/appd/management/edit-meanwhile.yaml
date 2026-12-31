@@ -1,0 +1,6 @@
+# What somebody else applies while an editor is open (edit.feature).
+application: edit-meanwhile
+components:
+  tickets:
+    artifact: tickets@1.0.0
+    config: { says: meanwhile }

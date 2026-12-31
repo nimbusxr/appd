@@ -26,6 +26,7 @@ use crate::conditions::hold_in;
 use crate::nodes::{Enrolled, Holder};
 use crate::passwords;
 use crate::refusals::plain;
+use crate::registry;
 use crate::sign;
 use crate::tools::encode;
 use serde::{Deserialize, Serialize};
@@ -178,6 +179,60 @@ pub struct Question {
     /// What it takes to be let in there, or to believe that it is who it says, beyond what everybody trusts. Whoever asks it goes through
     /// the helper then (framework/tls).
     pub tls: Option<Tls>,
+    /// The key it is asked with, for whoever has to say that it was not taken ([`Untaken`]).
+    pub key: Option<String>,
+    /// An answer with this status says that. None: it is asked with no key.
+    pub untaken_at: Option<u16>,
+}
+
+/// What a system did not take of its keys and certificates, of those that it was asked with for one question.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+pub struct Untaken {
+    pub keys: Vec<String>,
+    pub certificates: Vec<String>,
+}
+/// The system as it is asked now, and a line for whoever runs this that says so. No key is in that, only what each is called.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct Next {
+    pub to: Json,
+    pub says: String,
+}
+/// What there may be a list of, and what one is called.
+const SEVERAL: [&str; 2] = ["key", "certificate"];
+/// How many one list has at most: each that is not taken is one more question to the system.
+const EACH: usize = 4;
+/// What is said as one, or as a list.
+fn each(said: &Value) -> &[Value] {
+    match said { Value::Null => &[], Value::Array(all) => all, one => std::slice::from_ref(one) }
+}
+
+/// A system did not take what it was asked with: with which of its keys and certificates is it asked now? None: there is none left, and what it said is said
+/// to the component. Whoever does not take a key has done nothing of what it was asked, so it is the same question, under the same name.
+///
+/// They are tried in the order they are listed in, and right after each the one that the same secret was before it was changed (`before`): somebody
+/// who gives out a wrong key finds that out in a log, and nobody else does. Every question begins with the first again. Which one was good is noted
+/// nowhere, or a key that was withdrawn for an hour would stay away for longer.
+///
+/// `to`: as it is configured: with the names of secrets at the origin, whose values are `now` and `before`, and written out in the file of a machine. They are
+/// looked up anew each time, so whoever is asking while a key is changed goes on with the new one.
+pub fn next(system: &str, to: &Value, now: &BTreeMap<String, Value>, before: &BTreeMap<String, Value>, untaken: &Untaken) -> Option<Next> {
+    let (mut next, mut says) = (registry::fill(to, now), String::new());
+    for (what, not) in SEVERAL.into_iter().zip([&untaken.keys, &untaken.certificates]).filter(|(_, not)| !not.is_empty()) {
+        let several = to[what].is_array();
+        let mut all = Vec::new();
+        for (i, one) in each(&to[what]).iter().enumerate() {
+            match one["$secret"].as_str() {
+                Some(name) => all.extend([(now.get(name), format!("\"{name}\"")), (before.get(name), format!("what \"{name}\" was before it was changed"))]),
+                None => all.push((Some(one), if several { format!("number {} of its list", i + 1) } else { "the one it has".into() })),
+            }
+        }
+        let is = |value: &Option<&Value>, other: &str| value.and_then(Value::as_str) == Some(other);
+        let was = not.last().and_then(|last| all.iter().find(|(value, _)| is(value, last))).map_or("the one it was asked with", |(_, called)| called);
+        let (value, called) = all.iter().find(|(value, _)| value.is_some_and(Value::is_string) && !not.iter().any(|no| is(value, no)))?;
+        next[what] = value.cloned()?;
+        says = format!("\"{system}\" does not take the {what} it is asked with, {was}: it is asked again with {called}");
+    }
+    Some(Next { to: next, says })
 }
 
 /// How an encrypted connection is made that is not like everybody's.
@@ -188,12 +243,15 @@ pub struct Tls {
     /// Whose it is, an authority of the operator's own says, and none of those that everybody trusts.
     pub own: bool,
 }
+/// The one that a system is asked with first. (A secret that nobody has set yet is passed over.)
+fn first(said: &Value) -> Option<&str> { each(said).iter().find_map(Value::as_str) }
+
 /// `to`: the system as configured, with its secrets filled in. None: it is like everybody's.
 fn tls(system: &str, to: &Value) -> Result<Option<Tls>, String> {
-    let certificate = match to.get("certificate") {
-        None => None,
-        Some(Value::String(text)) => Some(text.clone()),
-        Some(_) => return Err(format!("[503] the certificate that \"{system}\" is to be shown is not kept here")),
+    let certificate = match (to.get("certificate"), first(&to["certificate"])) {
+        (None, _) => None,
+        (_, Some(text)) => Some(text.to_string()),
+        _ => return Err(format!("[503] the certificate that \"{system}\" is to be shown is not kept here")),
     };
     let own = to["tls"] == "own";
     if !own && !matches!(to["tls"], Value::Null | Value::Bool(_)) {
@@ -206,7 +264,7 @@ fn tls(system: &str, to: &Value) -> Result<Option<Tls>, String> {
 /// nobody but this machine and the network it is in. `run`: none for a GET.
 pub fn question(run: Option<&str>, by: &str, n: usize, way: Way, system: &str, to: &Value, path: &str, body: &Value) -> Result<Question, String> {
     let url = to["url"].as_str().unwrap_or("").trim_end_matches('/');
-    let key = to["key"].as_str().map(String::from);
+    let key = first(&to["key"]).map(String::from);
     // (One that anybody may see is sent as a key is, and is none.)
     let public = to["publicKey"].as_str().map(String::from);
     let (scheme, rest) = url.split_once("://").unwrap_or(("", ""));
@@ -214,7 +272,7 @@ pub fn question(run: Option<&str>, by: &str, n: usize, way: Way, system: &str, t
     if !matches!(scheme, "http" | "https") || host.is_empty() || host.contains('@') || url.contains(['?', '#']) {
         return Err(format!("[503] \"{system}\" has no address to be asked at"));
     }
-    if to.get("key").is_some_and(|key| !key.is_string()) {
+    if to.get("key").is_some() && key.is_none() {
         return Err(format!("[503] the key \"{system}\" is asked with is not kept here"));
     }
     let name_of = host.rsplit_once(':').map_or(host, |(name, port)| if port.bytes().all(|b| b.is_ascii_digit()) { name } else { host });
@@ -249,14 +307,14 @@ pub fn question(run: Option<&str>, by: &str, n: usize, way: Way, system: &str, t
         }
         headers.insert(header, value.to_string());
     }
-    if let Some(key) = key.or(public) {
+    if let Some(key) = key.clone().or(public) {
         match to["auth"].as_str().unwrap_or("bearer") {
             "bearer" => headers.insert("authorization".into(), format!("Bearer {key}")),
             header if !header.is_empty() && header.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => headers.insert(header.to_ascii_lowercase(), key),
             other => return Err(format!("[503] \"{system}\" takes its key in \"{other}\", which is not a header")),
         };
     }
-    Ok(Question { name: run.map(|run| name(run, by, n)).unwrap_or_default(), method: way.method().into(), url: format!("{url}{path}"), headers, body, content_type, signed, looks: way.looks(), same: way.same(), tls })
+    Ok(Question { name: run.map(|run| name(run, by, n)).unwrap_or_default(), method: way.method().into(), url: format!("{url}{path}"), headers, body, content_type, signed, looks: way.looks(), same: way.same(), tls, untaken_at: key.as_ref().map(|_| 401), key })
 }
 
 /// A body as a form, the way a system that takes forms reads nested values (Stripe's API, say):
@@ -581,6 +639,11 @@ impl Set {
 
 /// Why a machine could not ask a system that is said so.
 fn unasked(system: &str, to: &Value) -> Option<String> {
+    for what in SEVERAL {
+        let Some(all) = to[what].as_array() else { continue };
+        if all.is_empty() || all.len() > EACH || all.iter().any(Value::is_array) { return Some(format!("\"{system}\" has a list of \"{what}\" that is none: it has from one to {EACH} in it, which are tried in this order")); }
+        return all.iter().find_map(|one| { let mut to = to.clone(); to[what] = one.clone(); unasked(system, &to) });
+    }
     const KNOWN: [&str; 7] = ["url", "key", "certificate", "tls", "auth", "headers", "encoding"];
     let no = |why: &str| Some(format!("\"{system}\" {why}"));
     let Some(said) = to.as_object() else { return no("is said as an object: { \"url\": \"...\", \"key\": \"...\" }") };
@@ -624,7 +687,8 @@ pub fn typed(config: &Value) -> Option<String> {
         Some(format!("{what} is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> {value}`, and say {say}: {{ $secret: <name> }}"))
     };
     config["outside"].as_object()?.iter().find_map(|(system, to)| {
-        if let Some(what) = ["key", "password", "certificate"].into_iter().find(|what| to[what].is_string()) {
+        let written = |said: &Value| said.is_string() || said.as_array().is_some_and(|all| all.iter().any(Value::is_string));
+        if let Some(what) = ["key", "password", "certificate"].into_iter().find(|what| written(&to[what])) {
             return instead(format!("the {what} of \"{system}\""), what.into());
         }
         let tells = |header: &str| ["key", "token", "secret", "auth", "password"].iter().any(|word| header.to_ascii_lowercase().contains(word));
@@ -674,6 +738,7 @@ fn odd(to: &Value) -> Option<(&'static str, String)> {
     if !matches!(to["idempotent"], Value::Null | Value::Bool(_)) {
         return Some(("BAD_OUTSIDE", "\"idempotent\" is true where it does a question once that is asked twice under one name (Idempotency-Key)".into()));
     }
+    if let Some(why) = SEVERAL.into_iter().find_map(|what| listed(what, to)) { return Some(("BAD_OUTSIDE", why)); }
     if let Some(why) = untold(to) { return Some(("BAD_OUTSIDE", why.into())); }
     // An enrolled machine has the address of one that the composition has none for, and the key as well.
     if to.is_object() && !at_origin(to) && keyed {
@@ -682,10 +747,20 @@ fn odd(to: &Value) -> Option<(&'static str, String)> {
     None
 }
 
+/// What is wrong with a list of keys, or of certificates.
+fn listed(what: &str, to: &Value) -> Option<String> {
+    let all = to[what].as_array()?;
+    if !to["tcp"].is_null() {
+        return Some(format!("\"{what}\" is a list, and only a system that speaks HTTP is asked again with the next one: say one"));
+    }
+    (all.is_empty() || all.len() > EACH || !all.iter().all(|one| one["$secret"].is_string()))
+        .then(|| format!("\"{what}\" names a secret, or a list of up to {EACH}, which are tried in this order: [{{ $secret: <name> }}, {{ $secret: <another> }}]"))
+}
+
 /// What is wrong with what is said of how a connection to a system is encrypted, whatever its secrets are.
 fn untold(to: &Value) -> Option<&'static str> {
     let (certificate, encrypted) = (&to["certificate"], to["tls"] == true || to["tls"] == "own");
-    if !certificate.is_null() && !certificate["$secret"].is_string() {
+    if !certificate.is_null() && !certificate.is_array() && !certificate["$secret"].is_string() {
         return Some("\"certificate\" names the secret that has the certificate and its key: { $secret: <name> }");
     }
     if !encrypted && !matches!(to["tls"], Value::Null | Value::Bool(false)) {
@@ -1029,6 +1104,97 @@ mod tests {
 
     const SHOWN: &str = "-----BEGIN CERTIFICATE-----\nmade-up\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nmade-up\n-----END PRIVATE KEY-----\n";
 
+    /// What a system is asked with, one after the other, by whoever goes by [`next`]: each time it takes none of these. `now`, `before`: what secrets are, and were.
+    fn tried(what: &str, to: &Value, now: &Value, before: &Value) -> Vec<String> {
+        let of = |all: &Value| serde_json::from_value::<BTreeMap<String, Value>>(all.clone()).unwrap();
+        let (now, before, mut not, mut all) = (of(now), of(before), Untaken::default(), Vec::new());
+        let mut to_now = registry::fill(to, &now);
+        while let Ok(q) = question(Some("r#1.1"), "main/loans", 0, Way::Changes, "texts", &to_now, "/messages", &json!({ "to": "Ada" })) {
+            let one = if what == "key" { q.key.unwrap() } else { q.tls.unwrap().certificate.unwrap() };
+            all.push(one.clone());
+            if what == "key" { &mut not.keys } else { &mut not.certificates }.push(one);
+            let Some(next) = next("texts", to, &now, &before, &not) else { break };
+            assert!(!all.iter().any(|one| next.says.contains(one)), "no key is in a log: {}", next.says);
+            to_now = next.to;
+        }
+        all
+    }
+
+    #[test]
+    fn a_key_that_is_not_taken_is_followed_by_what_it_was_before_and_then_by_the_next_of_the_list() {
+        let (one, two, url) = (json!({ "$secret": "texts/key" }), json!({ "$secret": "texts/backup-key" }), "https://texts.example");
+        for what in ["key", "certificate"] {
+            let all = |said: &Value, now: Value, before: Value| tried(what, &json!({ "url": url, what: said }), &now, &before);
+            let (now, before) = (json!({ "texts/key": "new", "texts/backup-key": "other" }), json!({ "texts/key": "old" }));
+            assert_eq!(all(&one, now.clone(), json!({})), ["new"]);
+            assert_eq!(all(&one, now.clone(), before.clone()), ["new", "old"]);
+            assert_eq!(all(&json!([one, two]), now.clone(), before.clone()), ["new", "old", "other"]);
+            assert_eq!(all(&json!([two, one]), now.clone(), json!({ "texts/key": "old", "texts/backup-key": null })), ["other", "new", "old"]);
+            // None is asked twice, whatever it is called, and one that nobody has set yet is passed over.
+            assert_eq!(all(&json!([one, two]), json!({ "texts/key": "new", "texts/backup-key": "old" }), before.clone()), ["new", "old"]);
+            assert_eq!(all(&json!([one, two]), json!({ "texts/key": null, "texts/backup-key": "other" }), json!({})), ["other"]);
+            assert_eq!(all(&json!([one, two]), json!({}), json!({})), [""; 0]);
+        }
+        // Whoever asks while the key is changed goes on with the new one, and not with what it was asked with.
+        let (now, before) = (BTreeMap::from([("texts/key".into(), json!("new"))]), BTreeMap::from([("texts/key".into(), json!("old"))]));
+        let on = next("texts", &json!({ "url": url, "key": one }), &now, &before, &Untaken { keys: vec!["old".into()], ..Default::default() }).unwrap();
+        assert_eq!((&on.to["key"], &on.to["url"]), (&json!("new"), &json!(url)));
+    }
+
+    #[test]
+    fn it_is_the_same_question_with_another_key_and_a_line_says_which() {
+        let (to, now, before) = (json!({ "url": "https://texts.example", "key": { "$secret": "texts/key" } }), BTreeMap::from([("texts/key".to_string(), json!("new"))]), BTreeMap::from([("texts/key".to_string(), json!("old"))]));
+        let first = asked("r#1.1", "main/loans", 0, "texts", &registry::fill(&to, &now), "/messages", &json!({ "to": "Ada" })).unwrap();
+        assert_eq!((first.untaken_at, first.key.as_deref()), (Some(401), Some("new")));
+        let again = next("texts", &to, &now, &before, &Untaken { keys: vec!["new".into()], certificates: vec![] }).unwrap();
+        assert_eq!(again.says, "\"texts\" does not take the key it is asked with, \"texts/key\": it is asked again with what \"texts/key\" was before it was changed");
+        let second = asked("r#1.1", "main/loans", 0, "texts", &again.to, "/messages", &json!({ "to": "Ada" })).unwrap();
+        assert_eq!((&second.name, &second.url, &second.body, &second.headers["authorization"][..]), (&first.name, &first.url, &first.body, "Bearer old"));
+        // In the file of a machine they are written out, and have no names.
+        let file = |to: Value| next("printer", &to, &BTreeMap::new(), &BTreeMap::new(), &Untaken { keys: vec!["new".into()], certificates: vec![] }).map(|it| (it.to["key"].clone(), it.says));
+        assert_eq!(file(json!({ "url": "https://printer.example", "key": ["new", "old"] })), Some((json!("old"), "\"printer\" does not take the key it is asked with, number 1 of its list: it is asked again with number 2 of its list".into())));
+        assert_eq!((file(json!({ "url": "https://printer.example", "key": "new" })), file(json!({ "url": "https://printer.example", "key": ["new"] }))), (None, None));
+        // Without a key there is none that could be refused, and what anybody may see is none.
+        for open in [json!({ "url": "https://texts.example" }), json!({ "url": "https://texts.example", "publicKey": "pk" })] {
+            let q = asked("r#1.1", "main/loans", 0, "texts", &open, "/messages", &Value::Null).unwrap();
+            assert_eq!((q.untaken_at, q.key), (None, None));
+        }
+    }
+
+    #[test]
+    fn another_key_goes_with_the_certificate_that_was_taken() {
+        let to = json!({ "url": "https://texts.example", "key": ["new", "old"], "certificate": ["A", "B"] });
+        let after = |keys: &[&str], certificates: &[&str]| {
+            let of = |all: &[&str]| all.iter().map(|one| one.to_string()).collect();
+            let next = next("texts", &to, &BTreeMap::new(), &BTreeMap::new(), &Untaken { keys: of(keys), certificates: of(certificates) })?;
+            let q = asked("r#1.1", "main/loans", 0, "texts", &next.to, "/messages", &Value::Null).unwrap();
+            Some((q.key.unwrap(), q.tls.unwrap().certificate.unwrap()))
+        };
+        assert_eq!((after(&[], &["A"]), after(&["new"], &[]), after(&["new"], &["A"])), (Some(("new".into(), "B".into())), Some(("old".into(), "A".into())), Some(("old".into(), "B".into()))));
+        assert_eq!((after(&["new", "old"], &["A"]), after(&["new"], &["A", "B"])), (None, None));
+    }
+
+    #[test]
+    fn a_list_of_keys_names_secrets_in_a_composition_and_has_them_written_out_in_a_file_of_a_machine() {
+        let (a, b, url) = (json!({ "$secret": "texts/key" }), json!({ "$secret": "texts/previous-key" }), "https://texts.example");
+        let refused = |to: Value| miswritten(&json!({ "outside": { "texts": to } }), &json!({}), &Value::Null).map(|it| it.code);
+        for what in ["key", "certificate"] {
+            assert_eq!((refused(json!({ "url": url, what: [a, b] })), refused(json!({ "url": url, what: [a] }))), (None, None));
+            for (no, code) in [(json!([a, "sk_1"]), "TYPED_KEY"), (json!([]), "BAD_OUTSIDE"), (json!([a, null]), "BAD_OUTSIDE"), (json!([a, 7]), "BAD_OUTSIDE"), (json!([a, [b]]), "BAD_OUTSIDE"), (json!([a, a, a, a, a]), "BAD_OUTSIDE")] {
+                assert_eq!(refused(json!({ "url": url, what: no })).as_deref(), Some(code), "{what}: {no}");
+            }
+            assert_eq!(refused(json!({ "tcp": "log:1", "tls": true, what: [a, b] })).as_deref(), Some("BAD_OUTSIDE"));
+        }
+        // What is written out is not said again.
+        assert!(!miswritten(&json!({ "outside": { "texts": { "url": url, "key": [a, "sk_1"] } } }), &json!({}), &Value::Null).unwrap().message.contains("sk_1"));
+        let file = |to: Value| own(&json!({ "texts": to })).map(|_| ());
+        assert_eq!((file(json!({ "url": url, "key": ["new", "old"], "auth": "x-key" })), file(json!({ "url": url, "certificate": [SHOWN, SHOWN] }))), (Ok(()), Ok(())));
+        for no in [json!({ "url": url, "key": [] }), json!({ "url": url, "key": ["new", ""] }), json!({ "url": url, "key": ["new", null] }), json!({ "url": url, "key": ["new", ["old"]] }), json!({ "url": "http://texts.example", "key": ["new", "old"] }), json!({ "url": url, "certificate": [SHOWN, "none"] })] {
+            let why = file(no.clone()).unwrap_err();
+            assert!(!why.contains("new") || why.contains("new line"), "{no}: {why}");
+        }
+    }
+
     #[test]
     fn a_system_is_shown_the_certificate_that_a_secret_has_and_only_where_that_is_encrypted() {
         let ask = |to: Value| asked("once:a#0.1", "main/fees", 0, "bank", &to, "/payments", &json!({}));
@@ -1081,7 +1247,7 @@ mod tests {
     #[test]
     fn a_key_is_not_sent_in_the_clear_to_anyone_far_away() {
         let ask = |url: &str, key: Value| asked("once:a#0.1", "shop/payments", 0, "provider", &json!({ "url": url, "key": key }), "/charges", &json!({}));
-        assert_eq!(ask("https://pay.example/v1/", json!("k")).unwrap(), Question { name: name("once:a#0.1", "shop/payments", 0), method: "POST".into(), url: "https://pay.example/v1/charges".into(), headers: [("authorization".to_string(), "Bearer k".to_string())].into(), body: Some("{}".into()), content_type: Some("application/json".into()), signed: false, looks: false, same: true, tls: None });
+        assert_eq!(ask("https://pay.example/v1/", json!("k")).unwrap(), Question { name: name("once:a#0.1", "shop/payments", 0), method: "POST".into(), url: "https://pay.example/v1/charges".into(), headers: [("authorization".to_string(), "Bearer k".to_string())].into(), body: Some("{}".into()), content_type: Some("application/json".into()), signed: false, looks: false, same: true, tls: None, untaken_at: Some(401), key: Some("k".into()) });
         for near in ["http://127.0.0.1:8789/v1", "http://localhost:8789", "http://provider.localhost:8789", "http://pay.internal"] {
             assert!(ask(near, json!("k")).is_ok(), "{near}");
         }

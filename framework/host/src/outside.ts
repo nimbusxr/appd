@@ -12,17 +12,18 @@
 // is kept by the time its question is here. So how long an answer may take counts from when it is asked.
 import { waitUntil } from "cloudflare:workers";
 import { ask, episodeOf } from "./core.ts";
-import type { AskedOutside, Step, Who } from "./core.gen.ts";
+import type { AskedOutside, Heard, Step, Untaken, Who } from "./core.gen.ts";
 import { nap } from "./again.ts";
 import { tells } from "./authorities.ts";
 import { fleetOf } from "./conditions.ts";
 import { call } from "./context.ts";
 import type { Changes } from "./changes.ts";
 import type { Came } from "./questions.ts";
-import { cameBy, changesOf, note, published, questionsOf, registry, running, SILENT_MS, withSecrets } from "./runtime.ts";
+import { cameBy, changesOf, note, published, nowAndBefore, questionsOf, registry, running, SILENT_MS, withSecrets } from "./runtime.ts";
 import type { Env, Handing } from "./runtime.ts";
+import { sometimes } from "./logs.ts";
 import { taken } from "./taken.ts";
-import { asks, Refused } from "./tls.ts";
+import { asks, OursRefused, Refused } from "./tls.ts";
 
 /** How long a system outside has to answer, and how often it is asked before the run stops and
  *  leaves it to another. */
@@ -67,12 +68,27 @@ export async function outside(env: Env, app: string, step: Asks, within?: string
   const there = within ? toldThere(within, step, n) : null;
   if (there && "value" in there) return there.value;
   if (!step.at_origin) return passedOn(env, app, step, n, there?.name, within, look);
-  const { method, url, headers, body, content_type, signed, looks, same, tls, ...asked } = ask({ op: "outsideQuestion", run, by: step.by, n, way, system: step.system, to: await withSecrets(env, step.to) as any, path: step.path, body: step.body ?? null });
-  const name = there?.name ?? asked.name;
+  const question = (to: unknown) => ask({ op: "outsideQuestion", run, by: step.by, n, way, system: step.system, to: to as any, path: step.path, body: step.body ?? null });
+  let asked = question(await withSecrets(env, step.to));
+  const { looks, same } = asked, name = there?.name ?? asked.name;
   if (!same && within) varies(within);
   note({ outside: step.system, name });
-  const how = tls && await tells(env, tls, looks);
-  for (const wait of looks ? LOOKS_MS : WAITS_MS) {
+  let how = asked.tls && await tells(env, asked.tls, looks), first: Heard | null = null;
+  // It did not take that one, and did nothing. Is there another? Then it is asked the same with that (framework/core/src/outside.rs, `next`).
+  const untaken: Untaken = { keys: [], certificates: [] };
+  const another = async (what: keyof Untaken, one: string | null | undefined): Promise<boolean> => {
+    if (typeof one !== "string") return false;
+    untaken[what].push(one);
+    const next = ask({ op: "outsideNext", system: step.system, to: step.to, ...await nowAndBefore(env, step.to), untaken });
+    if (!next) return false;
+    sometimes(next.says, { app, component: step.component });
+    asked = question(next.to);
+    how = asked.tls && await tells(env, asked.tls, looks);
+    return true;
+  };
+  const waits = looks ? LOOKS_MS : WAITS_MS;
+  for (let i = 0; i < waits.length;) {
+    const { method, url, headers, body, content_type, signed, untaken_at, key, tls } = asked;
     // Nobody is to ask the same beside it, as long as it may be answered.
     if (run && !looks) waitUntil(changesOf(env, app, run).asks(run).catch(() => {}));
     try {
@@ -82,15 +98,23 @@ export async function outside(env: Env, app: string, step: Asks, within?: string
         method, redirect: "manual", signal: AbortSignal.timeout(looks ? LOOK_MS : ANSWER_MS), body: body ?? undefined,
         headers: { ...headers, ...(content_type && { "content-type": content_type }), ...(name && { "idempotency-key": name }), ...signs },
       });
-      const said = await taken(r.body, ask({ op: "carries", path: "/" }).most), heard = ask({ op: "outsideHeard", way, status: r.status, body: said && new TextDecoder().decode(said) });
+      const said = await taken(r.body, ask({ op: "carries", path: "/" }).most);
+      let heard = ask({ op: "outsideHeard", way, status: r.status, body: said && new TextDecoder().decode(said) });
+      if (r.status === untaken_at) {
+        // (Where it takes none of them, the component hears what it said of the first.)
+        heard = first ??= heard;
+        if (await another("keys", key)) continue;
+      }
       if (heard.is === "answer") return heard.value;
       if (heard.is === "refusal") throw Object.assign(new Error(heard.message), { refused: true });
     } catch (e) {
       if ((e as any).refused) throw e;
       // (Nothing was done there, and it would be the same the next time.)
+      if (e instanceof OursRefused && await another("certificates", tls?.certificate)) continue;
       if (e instanceof Refused) throw new Error(`[502] no encrypted connection to "${step.system}" comes about: ${e.message}`);
       /* nobody heard an answer */
     }
+    const wait = waits[i++];
     if (wait) await nap(wait);
   }
   throw new Error(looks ? `[504] "${step.system}" does not answer` : `moving: "${step.system}" does not answer`);

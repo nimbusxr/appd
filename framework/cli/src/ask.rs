@@ -277,11 +277,12 @@ pub fn opened() -> Done<()> {
 
 /// The management API of one application.
 pub struct Application(pub String);
-/// How a change is to be made: though what is stored, or what a component has still to do, speaks against it (`force`), and which components may stop by it.
+/// How a change is to be made: though what is stored, or what a component has still to do, speaks against it (`force`), which components may stop by it, and
+/// only if the application is still what it was with this fingerprint (`was`).
 #[derive(Clone, Default)]
-pub struct Though { pub force: bool, pub stop: Option<String> }
+pub struct Though { pub force: bool, pub stop: Option<String>, pub was: Option<String> }
 impl Though {
-    pub fn said(&self) -> String { query([("force", self.force.then(|| "true".into())), ("stop", self.stop.clone().filter(|it| !it.is_empty()))]) }
+    pub fn said(&self) -> String { query([("force", self.force.then(|| "true".into())), ("stop", self.stop.clone().filter(|it| !it.is_empty())), ("was", self.was.clone())]) }
 }
 impl Application {
     pub fn ask(&self, method: &str, path: &str, body: Option<&Json>) -> Done<Json> {

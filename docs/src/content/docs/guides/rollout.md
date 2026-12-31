@@ -292,6 +292,44 @@ components:
 appd apply live/library.yaml
 ```
 
+## See and change what runs
+
+A file like `live/library.yaml` is what you want the application to be, and `appd apply` makes it so. Later you may not have the file at hand, or somebody has changed the application since with a command. So ask appd what it is made of now:
+
+```sh
+appd get library
+```
+
+```console
+application: library
+components:
+  holds: 1.0.0
+  loans: 1.0.0
+```
+
+What it prints is again a file for `appd apply`. Put it into one, change that, and apply it:
+
+```sh
+appd get library > live/library.yaml
+appd apply live/library.yaml
+```
+
+Or have it all in one step:
+
+```sh unrun
+appd edit library
+```
+
+That opens the same text in your editor. Change something, save it and close the editor, and it is applied.
+
+- **Close it without a change**, and nothing happens.
+- **If there is a mistake in it**, the editor opens again and says at the top what is wrong.
+- **If somebody else changed the application while you were writing**, nothing is applied. appd says so, and in which file it has kept what you wrote.
+- **Which editor it is** you say with `EDITOR`: `export EDITOR=nano`, or `export EDITOR="code --wait"` for VS Code.
+- **A key is not in it**, only [its name](/guides/providers/#say-where-the-service-is). Comments are not in it either, and the components are in alphabetical order.
+
+If your file is in Git, go on changing it there, so that everybody can see what was changed and why. `appd edit` changes what runs, and no file of yours.
+
 ## Something new, for some people only
 
 There need not be an old version. A component can have an audience itself, and then it is offered to those people and to nobody else. For that, say in the manifest what the offer is:
@@ -384,7 +422,7 @@ appd: loans@1.0.0 provides capability "loans", which other components plug into;
 
 So put what you want to try into a component of its own, one that adds to the others, as `holds` does. That goes for looks too, and [A look of your own](/guides/look/#another-look-for-some-people-first) shows how. With [`config`](/references/composition/#config) the two sides can also be the same version with different settings.
 
-There are commands for each of these steps too, `appd variant`, `promote` and `unvariant`. They change the running application and not your file, so the next `appd apply` undoes them.
+There are commands for each of these steps too, `appd variant`, `promote` and `unvariant`. They change the running application and not your file, so the next `appd apply` undoes them. Unless you get [the file as it is now](#see-and-change-what-runs) first.
 
 ## What a release may not stop
 

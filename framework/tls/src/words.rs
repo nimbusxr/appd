@@ -7,6 +7,8 @@ use rustls::{AlertDescription as Says, CertificateError as Odd, Error};
 pub enum Lost {
     /// The two did not come to trust each other, for this reason. So nothing of what was to be asked was read there.
     Refused(String),
+    /// It was the certificate that we show, or may have been: with another one it may come about. Nothing was read there either.
+    Ours(String),
     /// Nobody took the connection.
     Nobody(String),
     /// It was lost, and nobody knows what was read there until then.
@@ -22,7 +24,8 @@ pub fn lost(e: &(dyn std::error::Error + 'static), own: bool, shows: Option<Opti
     while let Some(e) = at {
         let within = e.downcast_ref::<std::io::Error>();
         if let Some(tls) = e.downcast_ref::<Error>() {
-            return refused(tls, own, shows).map_or_else(|| Lost::Broken(tls.to_string()), Lost::Refused);
+            let ours = shows.is_some() && matches!(tls, Error::AlertReceived(says) if of_ours(says));
+            return refused(tls, own, shows).map_or_else(|| Lost::Broken(tls.to_string()), if ours { Lost::Ours } else { Lost::Refused });
         }
         nobody |= within.is_some_and(|e| matches!(e.kind(), std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::HostUnreachable | std::io::ErrorKind::NetworkUnreachable | std::io::ErrorKind::TimedOut));
         last = e.to_string();
@@ -37,6 +40,11 @@ fn bare(name: &str) -> &str {
     name.split_once('(').map_or(name, |(_, it)| it.trim_end_matches(')').trim_matches('"'))
 }
 
+/// Does it say this of the certificate that it was shown?
+fn of_ours(says: &Says) -> bool {
+    matches!(says, Says::CertificateExpired | Says::CertificateRevoked | Says::UnknownCA | Says::BadCertificate | Says::UnsupportedCertificate | Says::CertificateUnknown
+        | Says::AccessDenied | Says::CertificateRequired | Says::NoCertificate | Says::HandshakeFailure)
+}
 fn refused(e: &Error, own: bool, shows: Option<Option<String>>) -> Option<String> {
     let theirs = |why: &str| Some(why.to_string());
     // (One that was made by whoever shows it, and is not among those to be believed.)

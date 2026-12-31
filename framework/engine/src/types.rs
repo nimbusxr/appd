@@ -553,8 +553,9 @@ pub struct EntrySpec {
     pub artifact: ArtifactRef,
     pub manifest: Manifest,
     /// The settings its code is given. A system that it asks is under `outside`, by the name its code has for it: the address (`url`), and
-    /// the name of the key it is asked with (`"key": { "$secret": "texts/key" }`). The code is told neither. A system without an address,
-    /// `"printer": {}`, is asked by a server that was enrolled to ask it, and has the address in a file of its own.
+    /// the name of the key it is asked with (`"key": { "$secret": "texts/key" }`), or a list of up to four, which are tried in this order
+    /// where the system does not take one. The code is told neither. A system without an address, `"printer": {}`, is asked by a server that
+    /// was enrolled to ask it, and has the address in a file of its own.
     ///
     /// Three more things can be said of such a system. `publicKey`, in place of `key`, is a key that anybody may see, written out.
     /// `embed` has devices ask it by themselves while they have no connection: `true`, `{ "when": ["<condition>", ...] }` for those a

@@ -16,7 +16,7 @@ use crate::data::{self, Answer, Asked, Asking, Entered, Identity, Published, Rou
 use crate::manage::{self, AllOperators, Change, Changed, Known, Manager, Managing, Operators, TeamKey};
 use crate::merge::{self, Doc};
 use crate::method::{self, Means};
-use crate::outside::{self, AskedOutside, Heard, Line, Question, Way};
+use crate::outside::{self, AskedOutside, Heard, Line, Next, Question, Untaken, Way};
 use crate::passwords::{self, Proof, Telling};
 use crate::seal;
 use crate::sequence::{self, Block};
@@ -168,6 +168,8 @@ pub enum Request {
     PromisedId { seed: String, at: u64, by: String, n: usize },
     /// The nth question a component asks outside, as it is sent, and what an answer means.
     OutsideQuestion { run: Option<String>, by: String, n: usize, way: Way, system: String, to: Json, path: String, body: Json },
+    /// It did not take the key or the certificate that it was asked with.
+    OutsideNext { system: String, to: Json, now: BTreeMap<String, Json>, before: BTreeMap<String, Json>, untaken: Untaken },
     /// The names under which what a run promised to undo is undone.
     UndoneAs { run: String, promises: Vec<outside::Promise> },
     /// What is asked and of whom, in short; whether it was asked already where the request ran first; and what is left of that at the end, which a person has to hear of.
@@ -430,6 +432,7 @@ pub struct Results {
     promised_id: String,
     outside_question: Question,
     outside_heard: Heard,
+    outside_next: Option<Next>,
     outside_print: String,
     outside_before: outside::AskedBefore,
     outside_left: Option<String>,
@@ -758,6 +761,7 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::OutsideLeft { all, used } => answer(|r| &r.outside_left, outside::left_over(&all, &used)),
         Request::OutsideWhom { nodes: all, scope, system, through, had, idempotent } => answer(|r| &r.outside_whom, outside::whom(&all, &scope, &system, through.as_deref(), had.as_deref(), idempotent)),
         Request::OutsideOwn { file } => answer(|r| &r.outside_own, outside::own(&file).map(|all| all.into_keys().collect()).map_err(|message| CoreError { code: "BAD_OUTSIDE".into(), message })?),
+        Request::OutsideNext { system, to, now, before, untaken } => answer(|r| &r.outside_next, outside::next(&system, &to, &now, &before, &untaken)),
         Request::OutsideHeard { way, status, body } => answer(|r| &r.outside_heard, outside::heard(way, status, body.as_deref())),
         Request::OutsideLine { system, to, at } => answer(|r| &r.outside_line, outside::line(&system, &to, &at).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
         Request::AuthorityAdded { had, name, text, known } => answer(|r| &r.authority_added, authorities::added(had, &name, &text, known).map_err(|no| CoreError { code: no.code, message: no.message })?),

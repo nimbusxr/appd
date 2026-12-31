@@ -341,7 +341,7 @@ Every building has another printer. So the composition only [names it](/guides/p
 }
 ```
 
-The names are those in the composition, and `auth`, `headers` and `encoding` mean [the same as there](/guides/providers/#if-the-key-goes-somewhere-else). An address that is asked with a key begins with `https`.
+The names are those in the composition, and `auth`, `headers` and `encoding` mean [the same as there](/guides/providers/#if-the-key-goes-somewhere-else). An address that is asked with a key begins with `https`. In place of one `key` there can be a list of up to four, `["the new one", "the one before"]`: if the service does not take the first, it is asked with [the next](/guides/providers/#more-than-one-key). So put a new key in front of the old one, and take the old one out once all is well.
 
 The Compose file above takes it from the folder `outside` beside it, and the server finds it at `/outside/outside.json`. Let only appd read it, which runs as user 10001:
 

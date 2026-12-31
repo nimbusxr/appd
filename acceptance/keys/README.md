@@ -15,7 +15,7 @@ anywhere else: their private halves are in this repository.
   signs assistants' tokens with. Those under `made-up/` are what single scenarios ask a system outside with, each named after
   what it is: a composition names a key and never has one written out.
 - `building.json`: what is set on the server of a building (`edge.mjs serve --outside`): where the systems are that it asks by itself, and with which key.
-  The printer stands in `models/mappings/printer.json`. The keys are not those of `secrets.json`, so the stand-in payment provider keeps books of
+  The printer stands in `models/mappings/printer.json`. Of the two keys for `texts` (`models/mappings/texts.json`) the first is taken by nobody. The keys are not those of `secrets.json`, so the stand-in payment provider keeps books of
   their own for them, and its books say who asked. `building-moved.json` is what an operator puts in its place while the server runs: another printer,
   another key and one system more. `building-refused.json` is one that no server goes by: a key would go out in the clear.
 - `authority.pem`: a certificate authority made for the tests and trusted by nothing else. Its

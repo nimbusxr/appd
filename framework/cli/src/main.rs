@@ -5,6 +5,7 @@ mod ask;
 mod carried;
 mod composition;
 mod dev;
+mod edit;
 mod host;
 mod json;
 mod make;
@@ -72,7 +73,7 @@ fn run(args: &Args) -> Done<ExitCode> {
     let answered = |method: &str, path: &str, body: Option<&Json>| print(&asked(method, path, body)?.ok()?);
     let text = |name: &str| args.flag(name).map(Json::from);
     let read = |file: &str| std::fs::read_to_string(file).map_err(|e| Wrong::from(format!("{file}: {e}")));
-    let though = || Though { force: args.is("force"), stop: args.flag("stop").map(String::from) };
+    let though = || Though { force: args.is("force"), stop: args.flag("stop").map(String::from), was: None };
     let config = || args.flag("config").map(|said| Json::read(said).map_err(|e| format!("--config is JSON: {e}"))).transpose();
     // Who something is offered to; nothing where neither is said.
     let audience = || Ok::<_, Wrong>(if args.is("percent") || args.is("subjects") { Some(map([("percent", say(args.number("percent")?.unwrap_or(0.0))), ("subjects", say(args.list("subjects")))])) } else { None });
@@ -201,6 +202,15 @@ fn run(args: &Args) -> Done<ExitCode> {
         "withdraw" => return answered("POST", &of("/passes/withdraw")?, Some(&map([("subject", text("subject")), ("node", text("node")), ("by", text("by"))]))),
         // A composition file as the management API takes it: YAML's short form written out.
         "composition" => return print(&composition::read(word(0)?).map_err(|e| format!("{}: {}", args.rest[0], e.message))?),
+        "get" => {
+            let it = edit::get(word(0)?)?;
+            if args.is("json") { return print(&it); }
+            out(composition::written(&it)?.trim_end());
+        }
+        "edit" => match edit::edit(word(0)?, &though())? {
+            Some(outcome) => return changed(args, word(0)?, outcome, None),
+            None => out("nothing was changed"),
+        },
         "apply" => {
             let file = args.rest.first().cloned().map_or_else(composition::here, Ok)?;
             let (name, desired) = composition::said_in(&file, args.flag("as"))?;

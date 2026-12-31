@@ -159,13 +159,15 @@ async fn why_the_two_do_not_trust_each_other_is_said() {
     let port = system(&f.from("theirs", "localhost", EC, 30), Some(&us), false).await;
     let socket = helper(&f, vec![]).await;
     let (good, strange) = (f.from("ours", "good", EC, 30), f.from("other", "strange", EC, 30));
-    let said = async |tells| { let (status, became, _, why) = asks(&socket, "POST", "/", tells, "").await; assert_eq!((status, became.as_str()), (502, "refused"), "{why}"); assert!(!why.contains("PRIVATE") && !why.contains(&good[40..60]), "{why}"); why };
+    // (Whose certificate it was, whoever asks has to know: with another one of ours it may be taken.)
+    let because = async |tells, of: &str| { let (status, became, _, why) = asks(&socket, "POST", "/", tells, "").await; assert_eq!((status, became.as_str()), (502, of), "{why}"); assert!(!why.contains("PRIVATE") && !why.contains(&good[40..60]), "{why}"); why };
+    let said = async |tells| because(tells, "refused").await;
     let has = |why: String, part: &str| assert!(why.contains(part), "{why}");
     has(said(tells(port, Some(&good), Some(&[&other]))).await, "from none of your own authorities");
     has(said(tells(port, Some(&good), Some(&[]))).await, "from none of your own authorities");
     has(said(tells(port, Some(&good), None)).await, "from no authority that this system trusts");
     has(said(tells(port, None, Some(&[&ca]))).await, "it wants to be shown a certificate");
-    has(said(tells(port, Some(&strange), Some(&[&ca]))).await, "it does not take the certificate that it was shown");
+    has(because(tells(port, Some(&strange), Some(&[&ca])), "ours").await, "it does not take the certificate that it was shown");
     has(said(tells(port, Some(&good.replace("CERTIFICATE", "SOMETHING")), Some(&[&ca]))).await, "there is no certificate in it");
     let elsewhere = json!({ "to": format!("https://127.0.0.2.nip.localhost:{port}"), "certificate": good, "own": [ca] });
     has(said(Some(elsewhere)).await, "it was asked as 127.0.0.2.nip.localhost, and shows one for localhost, 127.0.0.1");

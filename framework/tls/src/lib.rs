@@ -206,6 +206,7 @@ impl Helper {
             }
             Err(e) => match known.lost(&e) {
                 Lost::Refused(why) => none("refused", to, why),
+                Lost::Ours(why) => none("ours", to, why),
                 Lost::Nobody(why) => none("nobody", to, why),
                 // (Nor is one that never came about more than that.)
                 Lost::Broken(why) => none(if e.is_connect() { "nobody" } else { "broken" }, to, why),
@@ -292,7 +293,7 @@ fn whole(status: StatusCode, said: String) -> Response<Body> {
     *answer.status_mut() = status;
     answer
 }
-/// There is no answer. `what`: "refused", "nobody" or "broken" ([`Lost`]).
+/// There is no answer. `what`: "refused", "ours", "nobody" or "broken" ([`Lost`]).
 fn none(what: &'static str, to: &str, why: String) -> Response<Body> {
     says(&format!("{to}: {why}"));
     let mut answer = whole(StatusCode::BAD_GATEWAY, why);

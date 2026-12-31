@@ -10,7 +10,7 @@ use crate::semver::{parse_version, satisfies, valid_range};
 use crate::types::*;
 use crate::views::Keyed;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Map};
 use std::collections::{BTreeMap, BTreeSet};
 use ts_rs::TS;
 
@@ -780,6 +780,34 @@ pub fn set_desired(state: &mut State, desired: Desired) -> Res<()> {
         *draft = desired;
         Ok(())
     })
+}
+
+/// What an application is to be made of, as somebody writes it and can apply it again: what `set_desired` makes of this is the same. Each component is named by its
+/// version, and what an artifact says of itself is left out. A secret is only named here, as wherever it is written.
+pub fn written(desired: &Desired) -> Json {
+    let named = |a: &ArtifactRef| json!(format!("{}@{}", a.name, a.version));
+    let audience = |a: &Audience| {
+        let mut said = Map::new();
+        if a.percent > 0 || a.subjects.is_empty() { said.insert("percent".into(), json!(a.percent)); }
+        if !a.subjects.is_empty() { said.insert("subjects".into(), json!(a.subjects)); }
+        Json::Object(said)
+    };
+    // (Null is what stands for something that nobody said.)
+    let said = |all: Vec<(&str, Json)>| Json::Object(all.into_iter().filter(|(_, it)| !it.is_null()).map(|(what, it)| (what.to_string(), it)).collect());
+    let some = |is: bool, it: Json| if is { it } else { Json::Null };
+    let one = |e: &EntrySpec| {
+        let variants: Map<String, Json> = e.variants.iter().map(|(name, v)| (name.clone(), said(vec![("artifact", named(&v.artifact)), ("config", v.config.clone()), ("audience", audience(&v.audience))]))).collect();
+        let more = said(vec![
+            ("web", e.web.as_ref().map_or(Json::Null, named)), ("config", e.config.clone()), ("audience", e.audience.as_ref().map_or(Json::Null, audience)), ("variants", some(!variants.is_empty(), Json::Object(variants))),
+            ("when", some(!e.when.is_empty(), json!(e.when))), ("embed", json!(e.embed)), ("limits", json!(e.limits)),
+        ]);
+        match more { Json::Object(mut more) if !more.is_empty() => { more.insert("artifact".into(), named(&e.artifact)); Json::Object(more) } _ => named(&e.artifact) }
+    };
+    let scope = |s: &ScopeSpec| said(vec![
+        ("extends", json!(s.extends)), ("abstract", some(s.is_abstract, json!(true))), ("imports", some(!s.imports.is_empty(), json!(s.imports))),
+        ("components", Json::Object(s.components.iter().map(|(name, e)| (name.clone(), one(e))).collect())),
+    ]);
+    said(vec![("scopes", Json::Object(desired.scopes.iter().map(|(name, s)| (name.clone(), scope(s))).collect())), ("follows", json!(desired.follows))])
 }
 
 /// A change to a scope's own settings; what is left out stays as it is.

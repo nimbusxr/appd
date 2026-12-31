@@ -17,7 +17,7 @@ import { away, busy, nap, why } from "./again.ts";
 import { says } from "./logs.ts";
 import { OPERATORS } from "./registry.ts";
 import type { Keep, Node, Published, Registry, SecretSet } from "./registry.ts";
-import { allChanges, b64, changesOf, ledgerOf, originKey, published, registry, supervisor, unb64 } from "./runtime.ts";
+import { allChanges, b64, changesOf, fingerprint, ledgerOf, originKey, published, registry, supervisor, unb64 } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
 import { carried } from "./taken.ts";
 import { timesFrom, wholeOf } from "./times.ts";
@@ -248,12 +248,24 @@ async function managed(request: Request, body: any, manager: Manager, env: Env, 
     if (rest[0] === "asked" && rest.length === 1 && method === "GET") return json({ asked: await sup.whoAsked(app) });
     if (rest[0] === "structure" && method === "GET") return json(await sup.structure(app));
     if (rest[0] === "wiring" && method === "GET") return json(await sup.wiring(app));
+    // The files are in the registry, and the fingerprint is of both: whoever changes what they read here says it (`was`), and changes nothing else then.
+    const printOf = async (files: Record<string, unknown>): Promise<string> => (Object.keys(files).length ? `.${await fingerprint(JSON.stringify(files))}` : "");
+    if (rest[0] === "composition" && method === "GET") {
+      const [it, files] = await Promise.all([sup.composition(app), registry(env).filesOf(app)]);
+      if (!Object.keys(it.composition.scopes).length) return json({ error: { code: "NOT_FOUND", message: `there is no application "${app}" here` } }, 404);
+      return json({ ...it, composition: { application: app, ...it.composition, ...(Object.keys(files).length && { wellKnown: files }) }, fingerprint: it.fingerprint + await printOf(files) });
+    }
     if (rest[0] === "composition" && method === "PUT") {
       // With it an application says what it has under /.well-known/. That is refused before anything is changed.
       const { ok: files, error } = ask({ op: "knownFiles", files: body?.wellKnown ?? null }), names = Object.keys(files ?? {}).filter((name) => files![name].root);
       const not = error ?? (names.length ? await registry(env).claims(app, names) : null);
       if (not) return answer({ error: not });
-      const r = await sup.apply(app, body, force, stop);
+      const was = url.searchParams.get("was")?.split(".");
+      if (was) {
+        const had = await registry(env).filesOf(app), said = Object.fromEntries(Object.keys(files!).sort().map((name) => [name, files![name].root ? files![name].text : { text: files![name].text, root: false }]));
+        if (JSON.stringify(had) !== JSON.stringify(said) && await printOf(had) !== (was[1] ? `.${was[1]}` : "")) return answer({ error: { code: "CHANGED", message: `what "${app}" has under /.well-known/ was changed since: it is no longer what this change was made to` } });
+      }
+      const r = await sup.apply(app, body, force, stop, was?.[0]);
       await registry(env).puts(app, "error" in r ? null : files!);
       return reply(r);
     }

@@ -27,7 +27,7 @@ ureq = { version = "3", default-features = false, features = ["rustls-no-provide
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "prefer-post-quantum"] }
 libc = "0.2"
 # Compositions as they are written, in YAML. (It refuses a file that is made to grow without end.)
-serde-saphyr = { version = "3.2", default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "3.2", default-features = false, features = ["deserialize", "serialize"] }
 # What tells of files that are saved: FSEvents on a Mac, inotify on Linux.
 notify = { version = "9.0", default-features = false, features = ["macos_fsevent"] }
 

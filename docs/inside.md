@@ -96,6 +96,8 @@ appd assignment commerce --subject shopper-1                          # which si
 appd promote commerce ecommerce sale next                             # or: appd unvariant commerce ecommerce sale next
 
 appd status commerce                                                  # everything, including why something is not running
+appd get commerce                                                     # what it is made of now, as a file for appd apply
+appd edit commerce                                                    # the same in your editor, and applied when you close it
 appd structure commerce                                               # the history-free structure and its fingerprint
 appd wiring commerce                                                  # how the components hook into each other, and what waits for what
 appd embeds commerce                                                  # what is embedded where, and what cannot work there cut off

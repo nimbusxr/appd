@@ -91,6 +91,27 @@ Feature: A certificate, and whom to believe, change while everything runs
     And the response payload properties for 2nd ordered response are:
       | who | the library |
 
+  # (It is in order, and from an authority that the archive does not go by. So the command takes it, and the archive does not.)
+  Scenario: A new certificate that the system does not let in is followed by the one before, and nobody is refused
+    Given the appd command is run with 'secret made-up/certificate-unknown --file acceptance/keys/certificates/library.pem'
+    And a POST request to /_admin/apps/certificate-unknown/scopes/main/components
+    And a request payload using an application/json empty content template
+    And the request payload properties are:
+      | artifact                                   | lookout@1.0.0                 |
+      | config.outside.archive.url                 | https://origin.localhost:8446 |
+      | config.outside.archive.tls                 | own                           |
+      | config.outside.archive.certificate.$secret | made-up/certificate-unknown   |
+    And the request is executed
+    When the helper command is run with 'during /certificate-unknown/main/ask who --body {"system":"archive","path":"/"} --do "appd secret made-up/certificate-unknown --file acceptance/keys/certificates/another.pem"'
+    Then the helper command's output has the following properties:
+      | not[0]          | undefined   |
+      | before.who[0]   | the library |
+      | before.who[1]   | undefined   |
+      | after.status[0] | 201         |
+      | after.status[1] | undefined   |
+      | after.who[0]    | the library |
+      | after.who[1]    | undefined   |
+
   Scenario: A system that does not speak HTTP is shown a certificate too
     Given the appd command is run with 'secret made-up/certificate-line --file acceptance/keys/certificates/library.pem'
     And a POST request to /_admin/apps/certificate-line/scopes/main/components

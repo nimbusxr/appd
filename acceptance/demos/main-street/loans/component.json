@@ -1,0 +1,6 @@
+{
+  "name": "loans",
+  "version": "1.0.0",
+  "routes": [{ "method": "POST", "path": "/loans", "entrypoint": "Lend" }],
+  "entities": { "loan": { "schema": 1 } }
+}

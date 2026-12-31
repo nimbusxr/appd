@@ -116,6 +116,12 @@ audience?: Audience,
  */
 web?: string, status: string, dependsOn: { [key in string]: string }, waitingFor: Array<string>, };
 
+export type Composed = { composition: JsonValue, 
+/**
+ * The same as canonical JSON, for fingerprinting.
+ */
+canonical: string, };
+
 /**
  * Who may hold a copy of a record away from the origin: see [`EntityDecl::copy`].
  */
@@ -227,8 +233,9 @@ export type EntrySpec = {
 artifact: ArtifactRef, manifest: Manifest, 
 /**
  * The settings its code is given. A system that it asks is under `outside`, by the name its code has for it: the address (`url`), and
- * the name of the key it is asked with (`"key": { "$secret": "texts/key" }`). The code is told neither. A system without an address,
- * `"printer": {}`, is asked by a server that was enrolled to ask it, and has the address in a file of its own.
+ * the name of the key it is asked with (`"key": { "$secret": "texts/key" }`), or a list of up to four, which are tried in this order
+ * where the system does not take one. The code is told neither. A system without an address, `"printer": {}`, is asked by a server that
+ * was enrolled to ask it, and has the address in a file of its own.
  *
  * Three more things can be said of such a system. `publicKey`, in place of `key`, is a key that anybody may see, written out.
  * `embed` has devices ask it by themselves while they have no connection: `true`, `{ "when": ["<condition>", ...] }` for those a
@@ -672,7 +679,7 @@ canonical: string, };
 /**
  * Everything a host can ask of the engine.
  */
-export type Request = { "op": "setDesired", desired: Desired, force: boolean, stop: Array<string>, } | { "op": "defineScope", scope: string, def: ScopeDef, force: boolean, stop: Array<string>, } | { "op": "install", scope: string, name: string, spec: EntrySpec, force: boolean, stop: Array<string>, } | { "op": "replace", scope: string, name: string, spec: EntrySpec, given: Array<string> | null, force: boolean, stop: Array<string>, } | { "op": "remove", scope: string, name: string, force: boolean, } | { "op": "setVariant", scope: string, name: string, variant: string, spec: VariantSpec, force: boolean, stop: Array<string>, } | { "op": "removeVariant", scope: string, name: string, variant: string, } | { "op": "promote", scope: string, name: string, variant: string, stop: Array<string>, } | { "op": "offerVariant", scope: string, name: string, variant: string, percent: number, seen: string, } | { "op": "pullVariant", scope: string, name: string, variant: string, seen: string, } | { "op": "promoteSeen", scope: string, name: string, variant: string, seen: string, } | { "op": "retry", entry: string, } | { "op": "hold", entry: string, id: string, } | { "op": "release", entry: string, id: string, } | { "op": "next" } | { "op": "advance" } | { "op": "recover" } | { "op": "abandon", fiber: string, episode: number, } | { "op": "resolve", fiber: string, episode: number, capability: string, operation: string, } | { "op": "register", fiber: string, episode: number, registration: Registration, } | { "op": "instantiate", fiber: string, episode: number, name: string, spec: EntrySpec, } | { "op": "finish", fiber: string, episode: number, } | { "op": "fail", fiber: string, episode: number, message: string, } | { "op": "snapshot" } | { "op": "status" } | { "op": "component", entry: string, } | { "op": "said", scope: string, name: string, } | { "op": "releases" } | { "op": "outcome" } | { "op": "structure" } | { "op": "wiring" } | { "op": "compare", other: JsonValue, };
+export type Request = { "op": "setDesired", desired: Desired, force: boolean, stop: Array<string>, } | { "op": "defineScope", scope: string, def: ScopeDef, force: boolean, stop: Array<string>, } | { "op": "install", scope: string, name: string, spec: EntrySpec, force: boolean, stop: Array<string>, } | { "op": "replace", scope: string, name: string, spec: EntrySpec, given: Array<string> | null, force: boolean, stop: Array<string>, } | { "op": "remove", scope: string, name: string, force: boolean, } | { "op": "setVariant", scope: string, name: string, variant: string, spec: VariantSpec, force: boolean, stop: Array<string>, } | { "op": "removeVariant", scope: string, name: string, variant: string, } | { "op": "promote", scope: string, name: string, variant: string, stop: Array<string>, } | { "op": "offerVariant", scope: string, name: string, variant: string, percent: number, seen: string, } | { "op": "pullVariant", scope: string, name: string, variant: string, seen: string, } | { "op": "promoteSeen", scope: string, name: string, variant: string, seen: string, } | { "op": "retry", entry: string, } | { "op": "hold", entry: string, id: string, } | { "op": "release", entry: string, id: string, } | { "op": "next" } | { "op": "advance" } | { "op": "recover" } | { "op": "abandon", fiber: string, episode: number, } | { "op": "resolve", fiber: string, episode: number, capability: string, operation: string, } | { "op": "register", fiber: string, episode: number, registration: Registration, } | { "op": "instantiate", fiber: string, episode: number, name: string, spec: EntrySpec, } | { "op": "finish", fiber: string, episode: number, } | { "op": "fail", fiber: string, episode: number, message: string, } | { "op": "snapshot" } | { "op": "status" } | { "op": "component", entry: string, } | { "op": "said", scope: string, name: string, } | { "op": "releases" } | { "op": "outcome" } | { "op": "structure" } | { "op": "composition", of: Desired | null, } | { "op": "wiring" } | { "op": "compare", other: JsonValue, };
 
 /**
  * Where a registration goes: the episode providing the capability, and whether that provider
@@ -688,7 +695,7 @@ export type Results = { setDesired: null, defineScope: null, install: null, repl
 /**
  * The new child fiber's id.
  */
-instantiate: string, finish: null, fail: Failed, snapshot: Snapshot, status: JsonValue, component: JsonValue | null, said: EntrySpec | null, releases: { [key in string]: Releases }, outcome: Outcome, structure: Report, wiring: Wiring, compare: Comparison, };
+instantiate: string, finish: null, fail: Failed, snapshot: Snapshot, status: JsonValue, component: JsonValue | null, said: EntrySpec | null, releases: { [key in string]: Releases }, outcome: Outcome, structure: Report, composition: Composed, wiring: Wiring, compare: Comparison, };
 
 /**
  * How many answers that go on may be open: what the composition says, or else what a host does.

@@ -22,7 +22,7 @@ use crate::waits::Within;
 use crate::wire::Wire;
 use appd_core::after;
 use appd_core::once::Promised;
-use appd_core::outside::{self, AskedOutside, Heard, Passed, Way};
+use appd_core::outside::{self, AskedOutside, Heard, Passed, Untaken, Way};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -257,35 +257,63 @@ impl Node {
     /// Ask it, and again where that does no harm. Nothing heard: it was asked, and did not say. None: this server leaves, and it was not asked.
     fn asks_it(&self, asks: &Asks) -> Option<Heard> {
         let refused = |message: String| Some(Heard::Refusal { message });
-        let question = match outside::question(None, &asks.by, 0, asks.way, &asks.system, &asks.to, &asks.path, &asks.body) {
+        let question = |to: &Value| outside::question(None, &asks.by, 0, asks.way, &asks.system, to, &asks.path, &asks.body);
+        let mut question_now = match question(&asks.to) {
             Ok(question) => question,
             Err(message) => return refused(message),
         };
         // (A program or an app on a device is given no certificate, and has no helper that would show one.)
-        if cfg!(feature = "system") && question.tls.is_some() {
+        if cfg!(feature = "system") && question_now.tls.is_some() {
             return refused(format!("{OFFLINE} \"{}\" is asked with a certificate, or shows one from an authority of your own: a server in a building does that, and no other device", asks.system));
         }
         let wire = match self.outward.wire.get_or_init(|| Wire::new(None)) {
             Ok(wire) => wire,
             Err(why) => return refused(format!("{OFFLINE} nothing outside can be asked from here: {why}")),
         };
-        let headers: Vec<(String, String)> = question.headers.into_iter()
-            .chain(question.content_type.map(|kind| ("content-type".into(), kind)))
-            .chain(Some(("idempotency-key".into(), asks.name.clone())).filter(|_| !asks.name.is_empty()))
-            .chain(question.tls.as_ref().map(|tls| ("x-appd-tls".into(), through(&question.url, tls)))).collect();
-        let (looks, body) = (asks.way.looks(), question.body.unwrap_or_default());
+        // With the next one of its keys or certificates, now that it did not take this one: the same, for nothing was done there. None: there is none left.
+        let mut untaken = Untaken::default();
+        let mut another = |key: Option<String>, certificate: Option<String>| {
+            if key.is_none() && certificate.is_none() { return None; }
+            untaken.keys.extend(key);
+            untaken.certificates.extend(certificate);
+            let next = outside::next(&asks.system, &asks.to, &BTreeMap::new(), &BTreeMap::new(), &untaken)?;
+            let question = question(&next.to).ok()?;
+            os::say(&format!("[{}] {}", asks.by, next.says));
+            Some(question)
+        };
+        let looks = asks.way.looks();
         let within = if looks { LOOKS.into() } else { Within::for_what_is_done(CHANGES) };
-        let (mut asked, mut why) = (false, String::new());
-        for rest in AGAIN.into_iter().map(Some).chain([None]) {
-            match wire.request(&question.method, &question.url, &headers, body.as_bytes(), within) {
+        let (mut asked, mut why, mut first, mut again) = (false, String::new(), None, AGAIN.into_iter());
+        loop {
+            let q = &question_now;
+            let headers: Vec<(String, String)> = q.headers.clone().into_iter()
+                .chain(q.content_type.clone().map(|kind| ("content-type".into(), kind)))
+                .chain(Some(("idempotency-key".into(), asks.name.clone())).filter(|_| !asks.name.is_empty()))
+                .chain(q.tls.as_ref().map(|tls| ("x-appd-tls".into(), through(&q.url, tls)))).collect();
+            match wire.request(&q.method, &q.url, &headers, q.body.as_deref().unwrap_or_default().as_bytes(), within) {
                 Ok(answer) => {
                     let text = (answer.body.len() <= appd_core::carries::carries("/").most).then(|| String::from_utf8_lossy(&answer.body));
-                    match outside::heard(asks.way, answer.status, text.as_deref()) {
+                    let heard = outside::heard(asks.way, answer.status, text.as_deref());
+                    if q.untaken_at == Some(answer.status) {
+                        // (Where it takes none of them, the component hears what it said of the first.)
+                        let said = first.get_or_insert(heard).clone();
+                        match another(q.key.clone(), None) {
+                            Some(next) => { question_now = next; continue }
+                            None => return Some(said),
+                        }
+                    }
+                    match heard {
                         Heard::Nothing => asked = true,
                         heard => return Some(heard),
                     }
                 }
-                Err(lost) => (asked, why) = (asked || lost.sent, lost.why),
+                Err(lost) => {
+                    if let Some(next) = lost.ours.then(|| q.tls.as_ref()?.certificate.clone()).flatten().and_then(|certificate| another(None, Some(certificate))) {
+                        question_now = next;
+                        continue;
+                    }
+                    (asked, why) = (asked || lost.sent, lost.why)
+                }
             }
             if asked && !looks && !asks.idempotent {
                 break;
@@ -293,8 +321,9 @@ impl Node {
             if self.leaves() && !asked {
                 return None;
             }
-            if let Some(rest) = rest {
-                os::nap(rest);
+            match again.next() {
+                Some(rest) => os::nap(rest),
+                None => break,
             }
         }
         if asked { Some(Heard::Nothing) } else { refused(format!("{OFFLINE} \"{}\" could not be reached: {why}", asks.system)) }
@@ -452,16 +481,19 @@ mod tests {
         at: String,
         says: Arc<Mutex<VecDeque<(u16, Value)>>>,
         heard: Arc<Mutex<Vec<Asked>>>,
+        /// With which key it was asked each time.
+        keys: Arc<Mutex<Vec<String>>>,
     }
     impl Printer {
         fn new() -> Printer {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let it = Printer { at: format!("http://{}", listener.local_addr().unwrap()), says: Default::default(), heard: Default::default() };
-            let (says, heard) = (it.says.clone(), it.heard.clone());
+            let it = Printer { at: format!("http://{}", listener.local_addr().unwrap()), says: Default::default(), heard: Default::default(), keys: Default::default() };
+            let (says, heard, keys) = (it.says.clone(), it.heard.clone(), it.keys.clone());
             std::thread::spawn(move || {
                 for mut to in listener.incoming().flatten() {
                     let (head, body) = question(&to);
                     let name = head.to_ascii_lowercase().lines().find_map(|line| line.strip_prefix("idempotency-key:").map(|name| name.trim().to_string())).unwrap_or_default();
+                    keys.lock().unwrap().extend(head.lines().find_map(|line| line.strip_prefix("authorization: Bearer ").map(String::from)));
                     heard.lock().unwrap().push((head.split(' ').nth(1).unwrap_or_default().into(), name, serde_json::from_slice(&body).unwrap_or(Value::Null)));
                     let (status, body) = says.lock().unwrap().pop_front().unwrap_or((201, json!({ "printed": true })));
                     if status > 0 {
@@ -616,6 +648,34 @@ mod tests {
         assert!(press(&node, "POST", "emma").0 < 300);
         let heard = printer.heard();
         assert!(heard.len() == 3 && heard.iter().all(|one| one.1 == heard[0].1), "{heard:?}");
+    }
+
+    /// It does not take the key: it is asked the same with the next one of the list, and once with each. Only where it takes none does the component hear of it, and what
+    /// it says of anything else has nothing to do with a key.
+    #[test]
+    fn a_key_that_a_system_does_not_take_is_followed_by_the_next_one() {
+        let no = |why: &str| (401, json!({ "error": why }));
+        let keyed = |says: &[(u16, Value)], keys: Value| {
+            let printer = Printer::new();
+            let node = node(None, &prints(), false, json!({ "printer": { "asks": true } }), json!({ "printer": { "url": printer.at, "key": keys } }));
+            printer.says(says);
+            let (status, body) = press(&node, "POST", "emma");
+            let (heard, keys) = (printer.heard(), std::mem::take(&mut *printer.keys.lock().unwrap()));
+            assert!(heard.iter().all(|one| *one == heard[0]), "the same, under the same name: {heard:?}");
+            (status, body.to_string(), keys.join(" "))
+        };
+        let done = |(status, _, keys): (u16, String, String)| (status < 300, keys);
+        assert_eq!(done(keyed(&[], json!(["new", "old"]))), (true, "new".into()));
+        assert_eq!(done(keyed(&[no("not this one")], json!(["new", "old"]))), (true, "new old".into()));
+        assert_eq!(done(keyed(&[no("not this one"), no("nor this one")], json!(["new", "old", "older"]))), (true, "new old older".into()));
+        for (says, keys, asked) in [(&[no("the first"), no("the second")][..], json!(["new", "old"]), "new old"), (&[no("the first")], json!("new"), "new"), (&[no("the first")], json!(["new", "new"]), "new")] {
+            let (status, body, keys) = keyed(says, keys);
+            assert!(status == 401 && body.contains("the first") && keys == asked, "{status} {body} {keys}");
+        }
+        // (What it says of a question it was asked says nothing of a key, and one that did not answer may have done it.)
+        for status in [400, 403, 404, 409, 429, 500, 0] {
+            assert_eq!(done(keyed(&[(status, json!({ "error": "no" }))], json!(["new", "old"]))), (false, "new".into()), "{status}");
+        }
     }
 
     /// Nobody is there: that is no answer, and nothing was done. The same press prints once somebody has switched it on.

@@ -394,16 +394,18 @@ pub(crate) struct Answered {
 /// No answer. `sent`: the origin may have heard what was asked, and may have done it.
 /// `moves`: a node that is asked first is there, and between two of its machines (first.rs).
 /// `elsewhere`: something else answered this in the origin's place. `there`: and the origin is there, so it was only this.
+/// `ours`: it was the certificate that is shown there, and with another one there may be an answer.
 pub(crate) struct Lost {
     pub(crate) why: String,
     pub(crate) sent: bool,
     pub(crate) moves: bool,
     pub(crate) elsewhere: bool,
     pub(crate) there: bool,
+    pub(crate) ours: bool,
 }
 impl Lost {
     pub(crate) fn new(why: impl Into<String>, sent: bool) -> Lost {
-        Lost { why: why.into(), sent, moves: false, elsewhere: false, there: false }
+        Lost { why: why.into(), sent, moves: false, elsewhere: false, there: false, ours: false }
     }
 }
 
