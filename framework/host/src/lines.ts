@@ -13,6 +13,10 @@ import type { Step } from "./core.gen.ts";
 import { note, unb64, withSecrets } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
 import type { Told } from "./remembered.ts";
+import { ended, Nobody, opens, Refused } from "./tls.ts";
+import { tells } from "./authorities.ts";
+import type { Open } from "./tls.ts";
+import type { Tls } from "./core.gen.ts";
 
 /** How long a system has to take a connection, to take what it is sent, and to go on saying what is waited for: from when it was last sent something, or last said something. So several that were
  *  asked one after the other are waited for together. (What came in meanwhile is there at once, or nearly.) */
@@ -24,7 +28,9 @@ const away = new Map<string, number>();
 
 /** `since`: when it was last sent something, or said something. `heard`: it did say something. `told`: how many of the messages with which it is told the password it was sent so far;
  *  null as soon as the component says something there, which it may before the first of them, or after the last. */
-interface Line { system: string; address: string; tls: boolean; nonce: string; socket: Socket; from: ReadableStreamDefaultReader<Uint8Array>; to: WritableStreamDefaultWriter<Uint8Array>; left: Uint8Array; since: number; heard: boolean; told: number | null; over: Error | null }
+interface Line extends Omit<Open, "id"> { system: string; address: string; tls: boolean; nonce: string; since: number; heard: boolean; told: number | null; over: Error | null;
+  /** Why the other side ended it, if it said so. */
+  why: (() => Promise<string | null>) | null }
 
 export class Lines {
   private all: Line[] = [];
@@ -36,15 +42,15 @@ export class Lines {
   /** Opens one. What it is called from then on, its number; where it goes to, and whom the component is to sign in as there. */
   async open(env: Env, step: Extract<Step, { do: "connect" }>): Promise<{ line: number; at: string; user: string | null; mechanism: string | null }> {
     if (!this.systems.has(step.system)) this.systems.set(step.system, await withSecrets(env, step.to));
-    const { addresses, tls, own, user, mechanism } = ask({ op: "outsideLine", system: step.system, to: this.systems.get(step.system), at: step.at });
+    const { addresses, tls, through, user, mechanism } = ask({ op: "outsideLine", system: step.system, to: this.systems.get(step.system), at: step.at });
     let why: unknown;
     for (const address of addresses) {
       if ((away.get(address) ?? 0) > Date.now()) { why ??= new Error(`[504] "${step.system}" does not answer at ${address}: nothing came for ${WAIT_MS / 1000} seconds, a moment ago`); continue; }
       away.delete(address);
       note({ outside: step.system, name: address });
       try {
-        const socket = await reached(own ? env.OWN : env.OUTSIDE, step.system, address, tls, own);
-        this.all.push({ system: step.system, address, tls, nonce: crypto.randomUUID(), socket, from: socket.readable.getReader(), to: socket.writable.getWriter(), left: new Uint8Array(0), since: Date.now(), heard: false, told: 0, over: null });
+        const { id, ...open }: Omit<Open, "id"> & { id?: string } = through ? await led(env, step.system, address, through, !this.may) : await reached(env.OUTSIDE, step.system, address, tls);
+        this.all.push({ ...open, system: step.system, address, tls, nonce: crypto.randomUUID(), since: Date.now(), heard: false, told: 0, over: null, why: id ? () => ended(env, id) : null });
         return { line: this.all.length - 1, at: address, user, mechanism };
       } catch (e) { why = e; }
     }
@@ -94,7 +100,7 @@ export class Lines {
     for (let size = 1; size <= many;) {
       if (!line.left.length) {
         const { done, value } = await this.waits(line, line.from.read());
-        if (done) throw line.over ??= new Error(`[502] "${line.system}" ended the connection at ${line.address}`);
+        if (done) throw line.over ??= new Error(await said(line) ?? `[502] "${line.system}" ended the connection at ${line.address}`);
         [line.left, line.since, line.heard] = [value, Date.now(), true];
       }
       const part = line.left.subarray(0, many + 1 - size);
@@ -111,7 +117,7 @@ export class Lines {
     try { return await inTime(line.socket, for_, Math.max(AT_ONCE_MS, line.since + WAIT_MS - Date.now())); } catch (e) {
       if (e instanceof Late && !line.heard) away.set(line.address, Date.now() + AWAY_MS);
       // (What a socket says of what went wrong stays here: some of what was sent on it may be no business of the component's.)
-      throw line.over = new Error(`[504] "${line.system}" does not answer at ${line.address}: ${e instanceof Late ? e.message : "the connection was lost"}`);
+      throw line.over = new Error((e instanceof Late ? null : await said(line)) ?? `[504] "${line.system}" does not answer at ${line.address}: ${e instanceof Late ? e.message : "the connection was lost"}`);
     }
   }
 
@@ -133,18 +139,36 @@ async function inTime<T>(socket: Socket, for_: Promise<T>, ms = WAIT_MS): Promis
   } finally { clearTimeout(clock!); }
 }
 
+/** What the other side said when it ended this line, as whoever asked is told it. */
+async function said(line: Line): Promise<string | null> {
+  const why = await line.why?.();
+  return why ? refusal(line.system, line.address, why) : null;
+}
+const refusal = (system: string, address: string, why: string): string => `[502] no encrypted connection to "${system}" comes about at ${address}: ${why}`;
+const silence = (system: string, address: string): Error => new Error(`[504] "${system}" does not answer at ${address}`);
+
+/** A connection that the helper makes (tls.ts), since it takes a certificate, or an authority of the operator's own. `alone`: for whoever only looks. */
+async function led(env: Env, system: string, address: string, through: Tls, alone: boolean): Promise<Open> {
+  const how = await tells(env, through, alone);
+  try { return await opens(env, address, how, inTime); } catch (e) {
+    if (e instanceof Refused) throw new Error(refusal(system, address, e.message));
+    if (e instanceof Late) away.set(address, Date.now() + AWAY_MS);
+    throw e instanceof Late || e instanceof Nobody ? silence(system, address) : e;
+  }
+}
+
 /** A connection to this address. It is encrypted only once it is there. workerd says neither time why it did not come about (its log does), but so it is known which of the two did not. */
-async function reached(network: any, system: string, address: string, tls: boolean, own: boolean): Promise<Socket> {
+async function reached(network: any, system: string, address: string, tls: boolean): Promise<Omit<Open, "id">> {
+  const open = (socket: Socket) => ({ socket, from: socket.readable.getReader() as Open["from"], to: socket.writable.getWriter() as Open["to"], left: new Uint8Array(0) });
   const socket: Socket = network.connect(address, { secureTransport: tls ? "starttls" : "off", allowHalfOpen: false });
   await inTime(socket, socket.opened).catch((e) => {
     if (e instanceof Late) away.set(address, Date.now() + AWAY_MS);
-    throw new Error(`[504] "${system}" does not answer at ${address}`);
+    throw silence(system, address);
   });
-  if (!tls) return socket;
+  if (!tls) return open(socket);
   const encrypted = socket.startTls();
   await inTime(encrypted, encrypted.opened).catch(() => {
-    const trusted = own ? "of none of the authorities that this host was started with" : 'of no authority that browsers trust (if it is of one of your own: "tls": "own")';
-    throw new Error(`[502] ${address} is there, but an encrypted connection to it does not come about: it does not encrypt at this port, or its certificate is for another name, or ${trusted}. The host's log says which`);
+    throw new Error(`[502] ${address} is there, but an encrypted connection to it does not come about: it does not encrypt at this port, or its certificate is for another name, or of no authority that browsers trust (if it is of one of your own: "tls": "own"). The host's log says which`);
   });
-  return encrypted;
+  return open(encrypted);
 }

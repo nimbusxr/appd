@@ -10,7 +10,7 @@ const config :Workerd.Config = (
     (name = "host", worker = Host.host),
     (name = "state", disk = (writable = true)),
     Host.outside,
-    Host.own,
+    Host.tls,
     Host.clients,
     Host.r2,
     Host.files,

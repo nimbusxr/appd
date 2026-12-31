@@ -39,6 +39,12 @@ pub fn read(file: &str, key: &[u8]) -> Result<OwnFile, String> {
     // (Where JSON breaks off is said by line and column, and never with what is there.)
     let said: Value = serde_json::from_slice(&std::fs::read(file).map_err(cannot)?).map_err(|e| format!("{file} is no JSON: {e}"))?;
     let systems = own(&said).map_err(|why| format!("{file}: {why}"))?;
+    // (One that has run out is no reason not to go by it: whoever asks that system is told so.)
+    for (system, to) in &systems {
+        if let Some(text) = to["certificate"].as_str() {
+            appd_tls::certificate::pair(text).map_err(|why| format!("{file}: the \"certificate\" of \"{system}\": {why}"))?;
+        }
+    }
     let print = if systems.is_empty() { String::new() } else { fingerprint(key, &[b"appd: which systems outside the processes here ask\n", canonical(&json!(systems)).as_bytes()]) };
     Ok(OwnFile { print, systems })
 }

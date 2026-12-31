@@ -188,3 +188,4 @@ ADR n`, `Status: accepted, supersedes ADR n`); a record is not deleted or renumb
 | 158 | [A setting lives with whom it belongs to, and changes while appd runs](0158-a-setting-lives-with-whom-it-belongs-to-and-changes-while-appd-runs.md) | accepted |
 | 159 | [What one place is told is in files that are read again when they change](0159-what-one-place-is-told-is-in-files-that-are-read-again.md) | accepted, changes 131 and 157 |
 | 160 | [Who manages a host, which secret a component is given and what a building's server is for change while it runs](0160-who-manages-what-a-component-is-given-and-what-a-server-holds-change-while-it-runs.md) | accepted, changes 22 and 88, adds to 98 |
+| 161 | [A helper beside workerd makes the connections that take a certificate, and is told with each what to connect with](0161-a-helper-makes-the-connections-that-take-a-certificate.md) | accepted, adds to 121, 156 and 157 |

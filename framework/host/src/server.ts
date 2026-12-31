@@ -15,12 +15,15 @@ import { json, misdirected, packing, shown, tooMuch } from "./answers.ts";
 import { FOLLOWS, goesOn } from "./follows.ts";
 import { says, wrong } from "./logs.ts";
 import { carried, taken } from "./taken.ts";
+import { none, TELLS } from "./tls.ts";
 
 interface Env {
   NODES: any;
   LOADER: any;
   /** The way out: to the origin, and to the nodes this one is told of. */
   OUTSIDE: any;
+  /** The helper beside this server, for systems that are shown a certificate or show one from an authority of the operator's own (tls.ts). */
+  TLS: any;
   /** What the node "default" of this server is, if it has one. Lists have commas in them. */
   ORIGIN?: string | null; APP?: string | null; SCOPES?: string | null; SAYS?: string | null; OPERATOR?: string | null;
   PEERS?: string | null; FIRST?: string | null; ALLOW_PLAIN_HTTP?: string | null; AUTHORITY?: string | null;
@@ -351,7 +354,10 @@ export class EdgeNode extends DurableObject<Env> {
     if (!stays) this.#asking.add(over);
     if (url.endsWith(POLLS)) this.#polls.add(over);
     try {
-      const r: Response = await this.env.OUTSIDE.fetch(url, { method, headers, redirect: "manual", signal: over.signal, ...(body.length && { body }) });
+      // (Where it says how to connect, the helper does that: framework/edge/src/outside.rs.)
+      const through = headers.some(([name]) => name === TELLS), r: Response = await (through ? this.env.TLS : this.env.OUTSIDE).fetch(url, { method, headers, redirect: "manual", signal: over.signal, ...(body.length && { body }) });
+      const no = through ? await none(r) : null;
+      if (no) return { lost: no.why, sent: no.what === "broken" };
       const all = await taken(over.hears(r.body), ANSWERS);
       return all ? { status: r.status, headers: said(r.headers), body: all } : { lost: `an answer of more than ${ANSWERS >> 20} MB`, sent: true };
     } catch (e) {

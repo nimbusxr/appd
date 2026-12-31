@@ -21,7 +21,7 @@ fn main() {
 
     // As they lie in the repository: what workerd is started with names the two others by where they are from it.
     out += "pub const HOST: &[(&str, &[u8])] = &[\n";
-    for file in ["framework/host/workerd.capnp", "framework/host/own/own.capnp", "dist/host.js", "dist/core.wasm"] {
+    for file in ["framework/host/workerd.capnp", "dist/host.js", "dist/core.wasm"] {
         match embed(root.join(file)) {
             Some(bytes) => writeln!(out, "    ({file:?}, {bytes}),").unwrap(),
             None => whole = false,

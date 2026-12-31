@@ -5,7 +5,7 @@
 //   node framework/cli/image.mjs [--tag appd] [--version <what it calls itself>] [--built]    --built: with the programs as they were built last
 //   node framework/cli/image.mjs programs                                                     only what is in it besides the hosts
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { docker } from "./docker.mjs";
@@ -16,15 +16,15 @@ export const IMAGE = process.env.APPD_IMAGE ?? "appd";
 /** Where what goes into it is put together. */
 const BUILD = join(ROOT, ".data", "image");
 
-/** The follower, and what starts workerd with only what it needs (framework/server/confined), built in a container:
+/** The follower, what starts workerd with only what it needs (framework/server/confined), and the helper beside it (framework/tls), built in a container:
  *  what a follower speaks to a bucket with has C in it. Each checkout has a folder of its own there: cargo goes by when a file
  *  was changed, and would take what another checkout built later for this one's. */
-const programs = (to, mine = `/build/target-${createHash("sha256").update(ROOT).digest("hex").slice(0, 12)}`) => docker("run", "--rm", "-v", `${ROOT}:/src:ro`, "-v", "appd-relay-build:/build", "-v", `${to}:/out`, "-e", "CARGO_HOME=/build/cargo", "-e", `CARGO_TARGET_DIR=${mine}`, "-w", "/src", "rust:1-trixie", "sh", "-c", `cargo build --release --locked -q -p appd-relay -p appd-confined && cp ${mine}/release/appd-relay ${mine}/release/appd-confined /out/`);
+const programs = (to, mine = `/build/target-${createHash("sha256").update(ROOT).digest("hex").slice(0, 12)}`) => docker("run", "--rm", "-v", `${ROOT}:/src:ro`, "-v", "appd-relay-build:/build", "-v", `${to}:/out`, "-e", "CARGO_HOME=/build/cargo", "-e", `CARGO_TARGET_DIR=${mine}`, "-w", "/src", "rust:1-trixie", "sh", "-c", `cargo build --release --locked -q -p appd-relay -p appd-confined -p appd-tls && cp ${mine}/release/appd-relay ${mine}/release/appd-confined ${mine}/release/appd-tls /out/`);
 
 /** Everything an image is made of, in one word: what has not changed since is not built again, and what another machine built of the same is taken for it. */
 function madeFrom(...more) {
   const all = [], look = (path) => { const it = statSync(join(ROOT, path), { throwIfNoEntry: false }); if (it?.isDirectory()) readdirSync(join(ROOT, path)).sort().forEach((name) => look(`${path}/${name}`)); else if (it) all.push(`${path} ${createHash("sha256").update(readFileSync(join(ROOT, path))).digest("hex")}`); };
-  for (const part of ["Cargo.lock", "package.json", "framework/cli/image.mjs", "framework/cli/build.mjs", "framework/host", ...["core", "engine", "edge", "relay", "server/confined"].flatMap((crate) => [`framework/${crate}/Cargo.toml`, `framework/${crate}/src`]), "framework/relay/workerd", "framework/server/Dockerfile", "framework/server/keeper.sh"]) look(part);
+  for (const part of ["Cargo.lock", "package.json", "framework/cli/image.mjs", "framework/cli/build.mjs", "framework/host", ...["core", "engine", "edge", "relay", "tls", "server/confined"].flatMap((crate) => [`framework/${crate}/Cargo.toml`, `framework/${crate}/src`]), "framework/relay/workerd", "framework/server/Dockerfile", "framework/server/keeper.sh"]) look(part);
   return createHash("sha256").update([...all, ...more].join("\n")).digest("hex").slice(0, 16);
 }
 
@@ -45,7 +45,6 @@ async function made(tag, version, from, built) {
   for (const f of ["Dockerfile", "keeper.sh"]) copyFileSync(join(ROOT, "framework/server", f), join(BUILD, f));
   for (const f of ["host.js", "core.wasm", "server.js", "node.wasm"]) copyFileSync(join(ROOT, "dist", f), join(BUILD, "app/dist", f));
   for (const f of readdirSync(join(ROOT, "framework/host")).filter((f) => f.endsWith(".capnp"))) copyFileSync(join(ROOT, "framework/host", f), join(BUILD, "app/framework/host", f));
-  cpSync(join(ROOT, "framework/host/own"), join(BUILD, "app/framework/host/own"), { recursive: true });
   await docker("build", "-q", "-t", tag, "--build-arg", `VERSION=${version}`, "--label", `appd.from=${from}`, BUILD);
 }
 

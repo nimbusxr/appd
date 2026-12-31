@@ -262,7 +262,7 @@ pub fn off_origin(to: &Json) -> Result<Option<Allow>, String> {
         }
         said => Allow::read(said)?,
     };
-    if !to["key"].is_null() || !to["password"].is_null() || names_a_secret(to) {
+    if ["key", "password", "certificate"].into_iter().any(|what| !to[what].is_null()) || names_a_secret(to) {
         return Err("devices would be given its key, and no key goes to one: the origin asks it, or a server that was given a key of its own".into());
     }
     if !to["tcp"].is_null() {
@@ -270,6 +270,9 @@ pub fn off_origin(to: &Json) -> Result<Option<Allow>, String> {
     }
     if to["auth"] == "signed" {
         return Err("only the origin signs what it asks".into());
+    }
+    if to["tls"] == "own" {
+        return Err("no device knows the authorities of your own: the origin asks it, or a server that has them".into());
     }
     if !to["embed"]["url"].is_string() && !to["url"].is_string() {
         return Err("devices are not told where it is: say \"url\"".into());

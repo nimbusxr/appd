@@ -8,7 +8,7 @@ FROM debian:trixie-slim
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl > /dev/null && rm -rf /var/lib/apt/lists/*
 # (Whoever builds this may keep their files to themselves, and in here somebody else reads them.)
 COPY --chmod=755 workerd /usr/local/bin/workerd
-COPY --chmod=755 appd-relay appd-confined keeper.sh /usr/local/bin/
+COPY --chmod=755 appd-relay appd-confined appd-tls keeper.sh /usr/local/bin/
 COPY --chmod=755 app /app
 ARG VERSION=dev
 LABEL org.opencontainers.image.source=https://github.com/nimbusxr/appd org.opencontainers.image.licenses=Apache-2.0 org.opencontainers.image.version=$VERSION

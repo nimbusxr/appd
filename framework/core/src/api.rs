@@ -36,6 +36,7 @@ use crate::replay::{self, Closed, Held, Opened, Replayed};
 use crate::sign;
 use crate::together::{self, TogetherCame, TogetherRead};
 use crate::told::{self, Became, ToldRead};
+use crate::authorities::{self, Authority, Certificate};
 use crate::assistants::{self, Assistant, Came, LetIn, Pass, Stays};
 use crate::tools::{self, Admitted, Authorizing, Client, Grant, Pending, Tool, Waiting};
 use crate::wellknown::{self, KnownFile, WellKnown};
@@ -184,6 +185,9 @@ pub enum Request {
     OutsideHeard { way: Way, status: u16, body: Option<String> },
     /// Where a component is connected to a system that does not speak HTTP.
     OutsideLine { system: String, to: Json, at: String },
+    /// The authorities of an operator's own, with one more, and without one.
+    AuthorityAdded { had: Vec<Authority>, name: String, text: String, known: Vec<Certificate> },
+    AuthorityRemoved { had: Vec<Authority>, name: String },
     /// What a component says next to sign in there, and the messages with which it is told the password itself, which no component sees.
     PasswordProof { system: String, to: Json, by: String, nonce: String, said: String },
     PasswordPlain { system: String, to: Json, encrypted: bool, nth: usize },
@@ -435,6 +439,8 @@ pub struct Results {
     outside_passed: outside::Passed,
     undone_as: Vec<String>,
     outside_line: Line,
+    authority_added: Vec<Authority>,
+    authority_removed: Vec<Authority>,
     password_proof: Proof,
     /// In base64.
     password_plain: Telling,
@@ -754,6 +760,8 @@ pub fn run(request: Request) -> Result<Json, CoreError> {
         Request::OutsideOwn { file } => answer(|r| &r.outside_own, outside::own(&file).map(|all| all.into_keys().collect()).map_err(|message| CoreError { code: "BAD_OUTSIDE".into(), message })?),
         Request::OutsideHeard { way, status, body } => answer(|r| &r.outside_heard, outside::heard(way, status, body.as_deref())),
         Request::OutsideLine { system, to, at } => answer(|r| &r.outside_line, outside::line(&system, &to, &at).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
+        Request::AuthorityAdded { had, name, text, known } => answer(|r| &r.authority_added, authorities::added(had, &name, &text, known).map_err(|no| CoreError { code: no.code, message: no.message })?),
+        Request::AuthorityRemoved { had, name } => answer(|r| &r.authority_removed, authorities::removed(had, &name).map_err(|no| CoreError { code: no.code, message: no.message })?),
         Request::PasswordProof { system, to, by, nonce, said } => answer(|r| &r.password_proof, passwords::scram(&system, &to, &by, &nonce, &said).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
         Request::PasswordPlain { system, to, encrypted, nth } => answer(|r| &r.password_plain, passwords::plain(&system, &to, encrypted, nth).map_err(|message| CoreError { code: "REFUSED".into(), message })?),
         Request::Miswritten { config, manifest, embed } => answer(|r| &r.miswritten, outside::miswritten(&config, &manifest, &embed)),

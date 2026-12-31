@@ -82,13 +82,25 @@ home() {
   RELAY_FOLLOWERS=$WORKERD_CLUSTER_FOLLOWERS RELAY_KEY=$WORKERD_CLUSTER_FOLLOWERS_KEY RELAY_REGION=$REGION RELAY_PREFERS=$(cat /cell/prefers) appd-relay home 2>/dev/null || echo unknown
 }
 
-# Who vouches for the systems outside that a composition says `tls: own` of: the authorities whose certificates (PEM) are in /authorities, or nobody.
-own=/app/framework/host/own
-for one in /authorities/*; do
-  [ -e "$one" ] || continue
-  mkdir -p /state/own && awk -f /app/framework/host/own/make.awk /authorities/* > /state/own/own.capnp || { echo "[keeper] there is no certificate in /authorities" >&2; exit 2; }
-  own=/state/own; break
-done
+# The helper beside workerd, which makes the encrypted connections that take a certificate, or an authority of the operator's own (framework/tls, ADR 161): those
+# in /authorities, as they are now, and those that somebody added. Only this user can open its socket. It outlives a workerd process, and another starts if it ends.
+tls=/dev/shm/appd-tls own=/dev/shm/authorities
+helps() {
+  while rm -rf $tls; mkdir -m 700 $tls; do
+    appd-confined --read /etc/ssl --read /etc/resolv.conf --read /etc/hosts --read /etc/nsswitch.conf --read /etc/gai.conf --read /etc/ld.so.cache --read /usr/lib --read /proc --read /sys/fs/cgroup --read /dev/urandom --read $own --write /dev/null --write $tls -- /usr/local/bin/appd-tls $tls/socket $own/all.pem /authorities
+    say "the helper for encrypted connections ended ($?): another starts"; sleep 1
+  done
+}
+# It reads a copy of them, all in one file, which this makes anew when one of them changed. (A folder of a Mac that Docker Desktop hands to a container it could
+# not read: Landlock allows nothing there, whatever it is told.)
+copies() {
+  rm -f $own/new
+  for one in /authorities/*; do [ ! -f "$one" ] || { cat "$one" && echo; } >> $own/new || return; done 2>/dev/null
+  if [ ! -e $own/new ]; then rm -f $own/all.pem; elif ! cmp -s $own/new $own/all.pem; then mv $own/new $own/all.pem; fi
+}
+mkdir -p $own; copies
+while sleep 2; do if copies; then told=; elif [ -z "$told" ]; then told=1; say "one of the files in /authorities cannot be read: those that were there before count"; fi; done &
+helps &
 
 # What an operator may change while this runs is in files: the systems outside that an edge server asks by itself, with their addresses and keys, and the login
 # for the bucket. workerd is handed copies in memory, which are in nobody's environment and on no other disk, and reads them again by itself. (It could not
@@ -100,7 +112,7 @@ for one in $asks ${login:+/dev/shm/login}; do mkdir -p -m 700 "$one" || exit; do
 
 # workerd, with only what it needs (framework/server/confined, ADR 90): it reads the host and what a name lookup and
 # TLS need, writes to its own state, starts no other program, and has no system call it does not make.
-workerd="appd-confined --read /app --read $own ${asks:+--read $asks }${login:+--read /dev/shm/login }--read /etc/ssl --read /etc/resolv.conf --read /etc/hosts --read /etc/nsswitch.conf --read /etc/gai.conf --read /etc/ld.so.cache --read /usr/lib --read /proc --read /sys/fs/cgroup --read /dev/urandom --write /dev/null --write $state -- /usr/local/bin/workerd serve --verbose --experimental -I $own -I /app/framework/host/own $threaded"
+workerd="appd-confined --read /app ${asks:+--read $asks }${login:+--read /dev/shm/login }--read /etc/ssl --read /etc/resolv.conf --read /etc/hosts --read /etc/nsswitch.conf --read /etc/gai.conf --read /etc/ld.so.cache --read /usr/lib --read /proc --read /sys/fs/cgroup --read /dev/urandom --write /dev/null --write $state -- /usr/local/bin/workerd serve --verbose --experimental $threaded"
 
 # Nobody runs here any more: whoever did is signed out. Before another starts, which would be at the same address.
 over() { appd-relay gone "$me:7000" "s3://$BUCKET/appd"; }

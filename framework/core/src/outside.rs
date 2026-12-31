@@ -175,6 +175,31 @@ pub struct Question {
     pub looks: bool,
     /// Another run that asks it is told the same (`Way::same`).
     pub same: bool,
+    /// What it takes to be let in there, or to believe that it is who it says, beyond what everybody trusts. Whoever asks it goes through
+    /// the helper then (framework/tls).
+    pub tls: Option<Tls>,
+}
+
+/// How an encrypted connection is made that is not like everybody's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Tls {
+    /// The certificate that is shown there, and its key, in one text (PEM).
+    pub certificate: Option<String>,
+    /// Whose it is, an authority of the operator's own says, and none of those that everybody trusts.
+    pub own: bool,
+}
+/// `to`: the system as configured, with its secrets filled in. None: it is like everybody's.
+fn tls(system: &str, to: &Value) -> Result<Option<Tls>, String> {
+    let certificate = match to.get("certificate") {
+        None => None,
+        Some(Value::String(text)) => Some(text.clone()),
+        Some(_) => return Err(format!("[503] the certificate that \"{system}\" is to be shown is not kept here")),
+    };
+    let own = to["tls"] == "own";
+    if !own && !matches!(to["tls"], Value::Null | Value::Bool(_)) {
+        return Err(format!("[503] what the composition says about \"{system}\" in \"tls\" is neither true nor \"own\""));
+    }
+    Ok((own || certificate.is_some()).then_some(Tls { certificate, own }))
 }
 
 /// `to`: the system as configured, with its secrets filled in. A key is sent in the clear to
@@ -204,6 +229,10 @@ pub fn question(run: Option<&str>, by: &str, n: usize, way: Way, system: &str, t
     if key.is_some() && scheme == "http" && !near {
         return Err(format!("[503] \"{system}\" is asked with a key, and its address is not https"));
     }
+    let tls = tls(system, to)?;
+    if tls.is_some() && scheme == "http" {
+        return Err(format!("[503] \"{system}\" is to be shown a certificate, or to show one of an authority of your own, and its address is not https"));
+    }
     let said = if !way.whole() && body.is_null() { &json!({}) } else { body };
     let (content_type, body) = match said {
         Value::Null => (None, None),
@@ -227,7 +256,7 @@ pub fn question(run: Option<&str>, by: &str, n: usize, way: Way, system: &str, t
             other => return Err(format!("[503] \"{system}\" takes its key in \"{other}\", which is not a header")),
         };
     }
-    Ok(Question { name: run.map(|run| name(run, by, n)).unwrap_or_default(), method: way.method().into(), url: format!("{url}{path}"), headers, body, content_type, signed, looks: way.looks(), same: way.same() })
+    Ok(Question { name: run.map(|run| name(run, by, n)).unwrap_or_default(), method: way.method().into(), url: format!("{url}{path}"), headers, body, content_type, signed, looks: way.looks(), same: way.same(), tls })
 }
 
 /// A body as a form, the way a system that takes forms reads nested values (Stripe's API, say):
@@ -254,8 +283,8 @@ pub struct Line {
     pub addresses: Vec<String>,
     /// What is said there is encrypted, and the other side shows whose it is.
     pub tls: bool,
-    /// Whose it is, an authority of the operator's own says, and none of those that browsers trust.
-    pub own: bool,
+    /// As it is where the certificate that is shown there, or the one it shows, is not like everybody's.
+    pub through: Option<Tls>,
     /// Whom the component signs in as, and in which way if the composition says so (passwords.rs). With what, it is not told.
     pub user: Option<String>,
     pub mechanism: Option<String>,
@@ -263,7 +292,7 @@ pub struct Line {
 
 /// `to`: the system as configured. It is at one address (`"tcp": "log-1.example:9092"`) or at any of several (a list), and may name others itself, as the
 /// members of a cluster do of each other: a component may be connected to those (`at`) that its composition allows (`"hosts": ["*.example:9092"]`).
-/// `tls`: `true`, or `"own"`: its certificate is from an authority of the operator's own, whom the host was told of when it was started.
+/// `tls`: `true`, or `"own"`: its certificate is from an authority of the operator's own. `certificate`: which one it is shown.
 pub fn line(system: &str, to: &Value, at: &str) -> Result<Line, String> {
     let address = |a: &&str| a.rsplit_once(':').is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok_and(|n| n > 0));
     let own: Vec<&str> = to["tcp"].as_str().into_iter().chain(to["tcp"].as_array().into_iter().flatten().filter_map(Value::as_str)).filter(address).collect();
@@ -274,13 +303,14 @@ pub fn line(system: &str, to: &Value, at: &str) -> Result<Line, String> {
     if !at.is_empty() && !own.contains(&at) && !(address(&at) && to["hosts"].as_array().into_iter().flatten().filter_map(Value::as_str).any(allowed)) {
         return Err(format!("[403] \"{system}\" may not be connected to at {at}: the composition says where, in \"hosts\""));
     }
-    let (own_authority, said) = (to["tls"] == "own", |what: &str| to[what].as_str().map(String::from));
-    if !own_authority && !matches!(to["tls"], Value::Null | Value::Bool(_)) {
-        return Err(format!("[503] what the composition says about \"{system}\" in \"tls\" is neither true nor \"own\""));
+    let (through, said) = (tls(system, to)?, |what: &str| to[what].as_str().map(String::from));
+    let encrypted = to["tls"] == "own" || to["tls"] == true;
+    if through.is_some() && !encrypted {
+        return Err(format!("[503] \"{system}\" is to be shown a certificate, and the connection is not encrypted: say \"tls\" as well"));
     }
     Ok(Line {
         addresses: if at.is_empty() { own.into_iter().map(String::from).collect() } else { vec![at.into()] },
-        tls: own_authority || to["tls"] == true, own: own_authority, user: said("user"), mechanism: said("mechanism"),
+        tls: encrypted, through, user: said("user"), mechanism: said("mechanism"),
     })
 }
 
@@ -551,11 +581,11 @@ impl Set {
 
 /// Why a machine could not ask a system that is said so.
 fn unasked(system: &str, to: &Value) -> Option<String> {
-    const KNOWN: [&str; 5] = ["url", "key", "auth", "headers", "encoding"];
+    const KNOWN: [&str; 7] = ["url", "key", "certificate", "tls", "auth", "headers", "encoding"];
     let no = |why: &str| Some(format!("\"{system}\" {why}"));
     let Some(said) = to.as_object() else { return no("is said as an object: { \"url\": \"...\", \"key\": \"...\" }") };
     if let Some(odd) = said.keys().find(|what| !KNOWN.contains(&what.as_str())) {
-        return no(&format!("has {}, which means nothing here: a system has a \"url\", and may have a \"key\", \"auth\", \"headers\" and an \"encoding\"", json!(odd)));
+        return no(&format!("has {}, which means nothing here: a system has a \"url\", and may have a \"key\", a \"certificate\", \"tls\", \"auth\", \"headers\" and an \"encoding\"", json!(odd)));
     }
     if to["url"].as_str().is_none_or(|url| !(url.starts_with("http://") || url.starts_with("https://")) || url.contains(['?', '#', '@']) || !url.bytes().all(|b| b.is_ascii_graphic())) {
         return no("has no address to be asked at: \"url\" begins with http:// or https://, and has no query, no name of a user and no password in it");
@@ -573,6 +603,9 @@ fn unasked(system: &str, to: &Value) -> Option<String> {
         Some(_) => return no("says in \"auth\" how its key is sent, and has no \"key\""),
         None => return no("says in \"auth\" how its key is sent: \"bearer\", or the name of a header"),
     }
+    if said.contains_key("certificate") && !to["certificate"].as_str().is_some_and(|text| text.contains("-----BEGIN CERTIFICATE-----") && text.contains("PRIVATE KEY-----")) {
+        return no("has a \"certificate\" that is none, or that has no key with it: it is one text with both, each from its line -----BEGIN to its line -----END (PEM)");
+    }
     if said.contains_key("headers") && !to["headers"].as_object().is_some_and(|all| all.values().all(sent)) {
         return no("has \"headers\" that are not each a name and a text that can be sent");
     }
@@ -586,9 +619,12 @@ fn unasked(system: &str, to: &Value) -> Option<String> {
 /// Is a key written out in what a composition says of the systems outside? Then why it is refused, which has the key nowhere in it. A composition is
 /// a file that people send each other, and what it says can be read again: so it names a secret, and `appd secret` keeps what that is.
 pub fn typed(config: &Value) -> Option<String> {
-    let instead = |what: String, say: String| Some(format!("{what} is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> <value>`, and say {say}: {{ $secret: <name> }}"));
+    let instead = |what: String, say: String| {
+        let value = if say == "certificate" { "--file <file>" } else { "<value>" };
+        Some(format!("{what} is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> {value}`, and say {say}: {{ $secret: <name> }}"))
+    };
     config["outside"].as_object()?.iter().find_map(|(system, to)| {
-        if let Some(what) = ["key", "password"].into_iter().find(|what| to[what].is_string()) {
+        if let Some(what) = ["key", "password", "certificate"].into_iter().find(|what| to[what].is_string()) {
             return instead(format!("the {what} of \"{system}\""), what.into());
         }
         let tells = |header: &str| ["key", "token", "secret", "auth", "password"].iter().any(|word| header.to_ascii_lowercase().contains(word));
@@ -620,13 +656,13 @@ pub fn miswritten(config: &Value, manifest: &Value, embed: &Value) -> Option<Mis
 
 /// What is wrong with what is said of one system.
 fn odd(to: &Value) -> Option<(&'static str, String)> {
-    let (keyed, public) = (["key", "password"].into_iter().any(|what| !to[what].is_null()), &to["publicKey"]);
+    let (keyed, public) = (["key", "password", "certificate"].into_iter().any(|what| !to[what].is_null()), &to["publicKey"]);
     if !public.is_null() {
         let Some(said) = public.as_str() else { return Some(("BAD_OUTSIDE", "\"publicKey\" is a key that anybody may see, written out: it is text, and no secret".into())) };
         if begins_like_a_key(said) {
             return Some(("TYPED_KEY", "what is written as its \"publicKey\" begins as a secret key does: keep it with `appd secret <name> <value>`, and say key: { $secret: <name> }".into()));
         }
-        if keyed {
+        if !to["key"].is_null() || !to["password"].is_null() {
             return Some(("BAD_OUTSIDE", "it is asked with a \"key\" or with a \"publicKey\", not with both".into()));
         }
     }
@@ -638,11 +674,29 @@ fn odd(to: &Value) -> Option<(&'static str, String)> {
     if !matches!(to["idempotent"], Value::Null | Value::Bool(_)) {
         return Some(("BAD_OUTSIDE", "\"idempotent\" is true where it does a question once that is asked twice under one name (Idempotency-Key)".into()));
     }
+    if let Some(why) = untold(to) { return Some(("BAD_OUTSIDE", why.into())); }
     // An enrolled machine has the address of one that the composition has none for, and the key as well.
     if to.is_object() && !at_origin(to) && keyed {
         return Some(("BAD_OUTSIDE", "it has a key, and no address: say \"url\". Where a server of your own is to ask it, that one is given both, and the composition says neither".into()));
     }
     None
+}
+
+/// What is wrong with what is said of how a connection to a system is encrypted, whatever its secrets are.
+fn untold(to: &Value) -> Option<&'static str> {
+    let (certificate, encrypted) = (&to["certificate"], to["tls"] == true || to["tls"] == "own");
+    if !certificate.is_null() && !certificate["$secret"].is_string() {
+        return Some("\"certificate\" names the secret that has the certificate and its key: { $secret: <name> }");
+    }
+    if !encrypted && !matches!(to["tls"], Value::Null | Value::Bool(false)) {
+        return Some("\"tls\" is true, or \"own\" where its certificate is from an authority of your own");
+    }
+    if !to["tcp"].is_null() {
+        return (!certificate.is_null() && !encrypted).then_some("it is to be shown a certificate, and the connection is not encrypted: say \"tls\" as well");
+    }
+    // (Where the address is a secret, it is looked at when somebody asks.)
+    let plain = to["url"].as_str().is_some_and(|url| url.starts_with("http://"));
+    (plain && (!certificate.is_null() || to["tls"] == "own")).then_some("it is to be shown a certificate, or to show one of an authority of your own, and its address does not begin with https://")
 }
 
 /// What a system's answer means. One that is busy, or says that this same question is being
@@ -954,7 +1008,7 @@ mod tests {
     fn a_component_is_connected_only_where_its_composition_allows() {
         let to = json!({ "tcp": "log-1.example:9092", "hosts": ["*.example:9092", "10.0.0.7:9092"], "tls": true });
         let at = |at: &str| line("log", &to, at);
-        let line_at = |addresses: &[&str], tls| Line { addresses: addresses.iter().map(|a| a.to_string()).collect(), tls, own: false, user: None, mechanism: None };
+        let line_at = |addresses: &[&str], tls| Line { addresses: addresses.iter().map(|a| a.to_string()).collect(), tls, through: None, user: None, mechanism: None };
         assert_eq!(at("").unwrap(), line_at(&["log-1.example:9092"], true));
         for there in ["log-1.example:9092", "log-2.example:9092", "a.b.example:9092", "10.0.0.7:9092"] {
             assert_eq!(at(there).unwrap().addresses, [there]);
@@ -968,9 +1022,50 @@ mod tests {
         }
         // Whose certificate is believed, and who signs in: the component is told the name, and not the password.
         let named = line("log", &json!({ "tcp": "a:1", "tls": "own", "user": "reader", "password": "made-up", "mechanism": "SCRAM-SHA-256" }), "").unwrap();
-        assert_eq!((named.tls, named.own, named.user.as_deref(), named.mechanism.as_deref()), (true, true, Some("reader"), Some("SCRAM-SHA-256")));
+        assert_eq!((named.tls, named.through.as_ref().is_some_and(|it| it.own && it.certificate.is_none()), named.user.as_deref(), named.mechanism.as_deref()), (true, true, Some("reader"), Some("SCRAM-SHA-256")));
         assert!(!json!(named).to_string().contains("made-up"));
         assert!(line("log", &json!({ "tcp": "a:1", "tls": "ours" }), "").unwrap_err().starts_with("[503]"));
+    }
+
+    const SHOWN: &str = "-----BEGIN CERTIFICATE-----\nmade-up\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nmade-up\n-----END PRIVATE KEY-----\n";
+
+    #[test]
+    fn a_system_is_shown_the_certificate_that_a_secret_has_and_only_where_that_is_encrypted() {
+        let ask = |to: Value| asked("once:a#0.1", "main/fees", 0, "bank", &to, "/payments", &json!({}));
+        let (url, secret) = ("https://bank.example", json!({ "$secret": "bank/certificate" }));
+        assert_eq!(ask(json!({ "url": url, "certificate": SHOWN })).unwrap().tls, Some(Tls { certificate: Some(SHOWN.into()), own: false }));
+        assert_eq!(ask(json!({ "url": url, "tls": "own" })).unwrap().tls, Some(Tls { certificate: None, own: true }));
+        // It may be asked with a key as well, and goes out as ever where nothing is said.
+        let both = ask(json!({ "url": url, "certificate": SHOWN, "key": "k", "tls": "own" })).unwrap();
+        assert!(both.tls.is_some_and(|tls| tls.own && tls.certificate.is_some()) && both.headers["authorization"] == "Bearer k");
+        assert_eq!([json!({ "url": url }), json!({ "url": url, "tls": true })].map(|to| ask(to).unwrap().tls), [None, None]);
+        // One that is not kept is not left out: that would ask as nobody. (`fill` leaves nothing in its place.)
+        assert!(ask(json!({ "url": url, "certificate": null })).unwrap_err().starts_with("[503] the certificate that \"bank\""));
+        for no in [json!({ "url": "http://bank.internal", "certificate": SHOWN }), json!({ "url": "http://localhost", "tls": "own" }), json!({ "url": url, "tls": "ours" })] { assert!(ask(no.clone()).unwrap_err().starts_with("[503]"), "{no}"); }
+        let to = |to: Value| line("log", &to, "");
+        assert_eq!(to(json!({ "tcp": "log:1", "tls": true, "certificate": SHOWN })).unwrap().through, Some(Tls { certificate: Some(SHOWN.into()), own: false }));
+        assert_eq!(to(json!({ "tcp": "log:1", "tls": true })).unwrap().through, None);
+        for no in [json!({ "tcp": "log:1", "certificate": SHOWN }), json!({ "tcp": "log:1", "tls": true, "certificate": null })] { assert!(to(no.clone()).unwrap_err().starts_with("[503]"), "{no}"); }
+
+        // What a composition may say of it.
+        let said = |to: Value| miswritten(&json!({ "outside": { "bank": to } }), &json!({ "embed": true }), &Value::Null);
+        for fine in [json!({ "url": url, "certificate": secret }), json!({ "url": url, "certificate": secret, "tls": "own", "key": secret }), json!({ "tcp": "log:1", "certificate": secret, "tls": true }), json!({ "tcp": "log:1", "tls": false }), json!({ "url": url, "tls": "own" }), json!({ "url": secret, "certificate": secret }), json!({ "url": url, "certificate": secret, "publicKey": "library" })] {
+            assert_eq!(said(fine.clone()), None, "{fine}");
+        }
+        for (no, code) in [
+            (json!({ "url": url, "certificate": SHOWN }), "TYPED_KEY"), (json!({ "url": url, "certificate": "bank/certificate" }), "TYPED_KEY"), (json!({ "url": url, "certificate": secret, "embed": true }), "SECRET_OFF_ORIGIN"), (json!({ "url": url, "tls": "own", "embed": true }), "BAD_OUTSIDE"),
+            (json!({ "url": "http://bank.example", "certificate": secret }), "BAD_OUTSIDE"), (json!({ "url": "http://bank.example", "tls": "own" }), "BAD_OUTSIDE"), (json!({ "tcp": "log:1", "certificate": secret }), "BAD_OUTSIDE"), (json!({ "url": url, "certificate": true }), "BAD_OUTSIDE"),
+            (json!({ "url": url, "tls": "ours" }), "BAD_OUTSIDE"), (json!({ "certificate": secret }), "BAD_OUTSIDE"),
+        ] {
+            let why = said(no.clone()).unwrap_or_else(|| panic!("{no}"));
+            assert!(why.code == code && !why.message.contains("made-up"), "{no}: {why:?}");
+        }
+        // And in a server's own file, where it stands written out.
+        assert!(own(&json!({ "bank": { "url": url, "certificate": SHOWN, "tls": "own" } })).is_ok());
+        for no in [json!({ "url": url, "certificate": "made-up" }), json!({ "url": url, "certificate": secret }), json!({ "url": "http://bank.internal", "certificate": SHOWN }), json!({ "url": url, "tls": "ours" })] {
+            let why = own(&json!({ "bank": no })).unwrap_err();
+            assert!(!why.contains("made-up"), "{why}");
+        }
     }
 
     #[test]
@@ -986,7 +1081,7 @@ mod tests {
     #[test]
     fn a_key_is_not_sent_in_the_clear_to_anyone_far_away() {
         let ask = |url: &str, key: Value| asked("once:a#0.1", "shop/payments", 0, "provider", &json!({ "url": url, "key": key }), "/charges", &json!({}));
-        assert_eq!(ask("https://pay.example/v1/", json!("k")).unwrap(), Question { name: name("once:a#0.1", "shop/payments", 0), method: "POST".into(), url: "https://pay.example/v1/charges".into(), headers: [("authorization".to_string(), "Bearer k".to_string())].into(), body: Some("{}".into()), content_type: Some("application/json".into()), signed: false, looks: false, same: true });
+        assert_eq!(ask("https://pay.example/v1/", json!("k")).unwrap(), Question { name: name("once:a#0.1", "shop/payments", 0), method: "POST".into(), url: "https://pay.example/v1/charges".into(), headers: [("authorization".to_string(), "Bearer k".to_string())].into(), body: Some("{}".into()), content_type: Some("application/json".into()), signed: false, looks: false, same: true, tls: None });
         for near in ["http://127.0.0.1:8789/v1", "http://localhost:8789", "http://provider.localhost:8789", "http://pay.internal"] {
             assert!(ask(near, json!("k")).is_ok(), "{near}");
         }

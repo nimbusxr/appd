@@ -11,7 +11,7 @@ import type { Asked, Asking } from "./asked.ts";
 import { ask } from "./core.ts";
 import { Promises } from "./promised.ts";
 import { everywhere } from "./regions.ts";
-import type { Artifact, ArtifactRef, Change, KnownFile, Enrolled, Operators, Problem, Signed as Envelope, TeamKey, Trust } from "./core.gen.ts";
+import type { Artifact, ArtifactRef, Authority, Certificate, Change, KnownFile, Enrolled, Operators, Problem, Signed as Envelope, TeamKey, Trust } from "./core.gen.ts";
 import type { Manifest } from "./engine.gen.ts";
 import { atMost } from "./again.ts";
 import { b64, OURS, supervisor } from "./runtime.ts";
@@ -323,6 +323,38 @@ export class Registry extends DurableObject<Env> {
     if (!ok) return { error: error! };
     if (ok.keep) kv.put(`secret:${OPERATORS}`, ok.keep);
     return { ok: { did: ok.did, changed: ok.keep !== null, theirs: ok.theirs } };
+  }
+
+  // The authorities of the operator's own that were added while everything runs (framework/core/src/authorities.rs). Which these are is promised, as the fleet is: once
+  // one was taken away, nobody goes by it any more.
+  private owned = new Promises("authorities", this.born);
+  private kept(which: "now" | "before"): Authority[] | undefined { return (this.ctx.storage as any).kv.get(`authorities:${which}`); }
+  authorities(): Authority[] { return this.kept("now") ?? []; }
+  /** Their certificates. Null: they are still those of this `turn`. */
+  async believed(turn: number, long: number): Promise<{ own: { turn: number; texts: string[] } | null; holds: number }> {
+    const holds = await this.owned.give(long), now = ((this.ctx.storage as any).kv.get("authorities:turn") as number | undefined) ?? 0;
+    return { own: turn === now ? null : { turn: now, texts: this.authorities().map(({ text }) => text) }, holds };
+  }
+  /** One more, one less, or what was before the last change: that is brought back once, as a secret is. */
+  async changeAuthorities(change: { add: string; text: string; known: Certificate[] } | { remove: string } | { back: true }): Promise<{ ok: Authority[] } | { error: Problem }> {
+    return this.owned.changes(() => {
+      const kv = (this.ctx.storage as any).kv, had = this.authorities();
+      let now: Authority[];
+      if ("back" in change) {
+        const before = this.kept("before");
+        if (!before) return { error: { code: "NOTHING_BEFORE", message: "there are no authorities from before: only the last change can be taken back, and once" } };
+        now = before;
+      } else {
+        try { now = "add" in change ? ask({ op: "authorityAdded", had, name: change.add, text: change.text, known: change.known }) : ask({ op: "authorityRemoved", had, name: change.remove }); } catch (e) {
+          const { code, message } = e as Error & { code: string };
+          return { error: { code, message } };
+        }
+      }
+      if ("back" in change) kv.delete("authorities:before"); else kv.put("authorities:before", had);
+      kv.put("authorities:now", now);
+      kv.put("authorities:turn", ((kv.get("authorities:turn") as number | undefined) ?? 0) + 1);
+      return { ok: now };
+    });
   }
 
   list() {

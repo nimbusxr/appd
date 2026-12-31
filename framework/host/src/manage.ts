@@ -16,11 +16,12 @@ import { embedsOf } from "./edge.ts";
 import { away, busy, nap, why } from "./again.ts";
 import { says } from "./logs.ts";
 import { OPERATORS } from "./registry.ts";
-import type { Keep, Node, Published, SecretSet } from "./registry.ts";
+import type { Keep, Node, Published, Registry, SecretSet } from "./registry.ts";
 import { allChanges, b64, changesOf, ledgerOf, originKey, published, registry, supervisor, unb64 } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
 import { carried } from "./taken.ts";
 import { timesFrom, wholeOf } from "./times.ts";
+import { inFiles, isCertificate, looksAt } from "./tls.ts";
 
 const BROWSERS = ask({ op: "browsers" });
 export class Management extends WorkerEntrypoint<Env> {
@@ -161,14 +162,34 @@ async function managed(request: Request, body: any, manager: Manager, env: Env, 
   // This host's public key: what an operator names when they say which origin an application trusts.
   if (p[0] === "key" && method === "GET") return json({ key: await originKey(env) });
   // A secret: kept here, given to a component running here whose configuration names it, and
-  // never sent anywhere else. Its value cannot be read back.
+  // never sent anywhere else. Its value cannot be read back. One that is a certificate with its key, or takes the place of one, has to be in order (tls.ts).
   // What runs has it from its next request on. What it was before is kept until the next change, and brought back with `{ "back": true }`.
   if (p[0] === "secrets" && p.length >= 2 && (method === "PUT" || method === "POST")) {
     const name = p.slice(1).join("/");
     if (method === "POST" && body.back !== true) return json({ error: { code: "BAD_REQUEST", message: 'the value from before is brought back with { "back": true }' } }, 400);
+    const value = body.value, checked = method === "PUT" && (isCertificate(value) || isCertificate(await registry(env).secret(name)));
+    const said = !checked ? null : typeof value === "string" ? await looksAt(env, "certificate", value) : { no: "it is no text" };
+    if (said && "no" in said) return answer({ error: { code: "BAD_CERTIFICATE", message: `the secret "${name}" stays as it was: ${said.no}` } });
     // (An older appd, while servers are given this one, says nothing: what runs in it has a secret as it was when it was first asked.)
-    const set = (method === "PUT" ? await registry(env).setSecret(name, body.value) : await registry(env).secretBack(name)) as SecretSet | undefined;
-    return answer(set ?? { ok: { secret: name, set: true } });
+    const set = (method === "PUT" ? await registry(env).setSecret(name, value) : await registry(env).secretBack(name)) as SecretSet | undefined ?? { ok: { secret: name, set: true } };
+    return answer("ok" in set && said ? { ok: { ...set.ok, certificate: said.ok[0] } } : set);
+  }
+
+  // The authorities of the operator's own: whoever shows a certificate from one of them is believed where a composition says `tls: own`.
+  if (p[0] === "authorities" && p.length <= 2) {
+    const all = async (r?: Awaited<ReturnType<Registry["changeAuthorities"]>>) => {
+      if (r && "error" in r) return answer(r);
+      const added = r?.ok ?? await registry(env).authorities() as ReturnType<Registry["authorities"]>, { authorities: files, problem } = await inFiles(env);
+      return json({ authorities: [...added.flatMap(({ name, certificates }) => certificates.map(({ name: of, until, fingerprint }) => ({ name, of, until, fingerprint }))), ...files.map(({ name: of, from, until, fingerprint }) => ({ from, of, until, fingerprint }))], ...(problem && { problem }) });
+    };
+    const change = async (what: Parameters<Registry["changeAuthorities"]>[0]) => all(await registry(env).changeAuthorities(what));
+    if (p.length === 1 && method === "GET") return all();
+    if (p.length === 1 && method === "POST" && body.back === true) return change({ back: true });
+    if (p.length === 2 && method === "DELETE") return change({ remove: p[1] });
+    if (p.length === 2 && method === "PUT") {
+      const text = String(body.certificate ?? ""), said = await looksAt(env, "authority", text);
+      return "no" in said ? answer({ error: { code: "BAD_AUTHORITY", message: said.no } }) : change({ add: p[1], text, known: said.ok });
+    }
   }
 
   // Who the operators are. Only one of them is told, or changes it (`mayNotManage`), and what is changed counts from the answer on.

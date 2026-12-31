@@ -86,7 +86,7 @@ export async function buildCarried() {
 }
 /** The command itself. */
 export async function buildProgram() {
-  await alone(TARGET, () => cargo(["build", "--release", "--quiet", "-p", "appd-cli"]));
+  await alone(TARGET, () => cargo(["build", "--release", "--quiet", "-p", "appd-cli", "-p", "appd-tls"]));
   return join(TARGET, "release/appd");
 }
 
@@ -94,6 +94,12 @@ export async function buildProgram() {
  *  which is npm's default by now: whoever ends that script leaves workerd running, and its port taken. */
 const its = createRequire(import.meta.url);
 export const workerd = () => its("workerd").default;
+/** The helper that makes encrypted connections for an edge server (framework/tls). */
+export async function helper(built = false) {
+  const it = join(TARGET, "release", "appd-tls");
+  if (!built || !existsSync(it)) await alone(TARGET, () => cargo(["build", "--release", "--quiet", "-p", "appd-tls"]));
+  return it;
+}
 
 /** The packages that whoever builds a web app has from us, in this `node_modules`. What is in one is built there as it is, by an esbuild that goes by no
  *  tsconfig.json in such a folder: a file of theirs says itself what it needs. */

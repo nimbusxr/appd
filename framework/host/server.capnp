@@ -7,7 +7,7 @@
 # them. GET /ready on it says whether this one may be counted on.
 #
 # On a developer's machine (framework/cli/edge.mjs) it has no bucket, and keeps what it has in a folder:
-#   workerd serve --experimental -I framework/host/own framework/host/server.capnp -d do-storage=<folder> -d asks=<folder>
+#   workerd serve --experimental framework/host/server.capnp -d do-storage=<folder> -d asks=<folder>
 #
 # Which systems outside it asks by itself is in `asks.json` in the folder `asks`, if it has one, and may change while this runs: whoever starts this puts there
 # what the operator says (framework/relay/src/outside.rs, framework/cli/edge.mjs), and is asked for that folder.
@@ -20,6 +20,7 @@ const config :Workerd.Config = (
     (name = "do-storage", disk = (writable = true)),
     (name = "asks", disk = (writable = false)),
     (name = "outside", network = .outside),
+    .tls,
   ],
   sockets = .sockets,
 );
@@ -36,6 +37,9 @@ const sockets :List(Workerd.Socket) = [
 # has this one's worker, a company's own and no other (framework/cli/edge.mjs --authority).
 const outside :Workerd.Network = (allow = ["public", "private", "local"], tlsOptions = (trustBrowserCas = true));
 
+# The way to systems that are shown a certificate, or that show one from an authority of the operator's own: as in workerd.capnp.
+const tls :Workerd.Service = (name = "tls", external = (address = "unix:/dev/shm/appd-tls/socket", http = ()));
+
 const server :Workerd.Worker = (
   modules = [
     (name = "server.js", esModule = embed "../../dist/server.js"),
@@ -49,6 +53,7 @@ const server :Workerd.Worker = (
     (name = "LOADER", workerLoader = (id = "components", limits = (memoryMb = 1024))),
     (name = "NODES", durableObjectNamespace = "EdgeNode"),
     (name = "OUTSIDE", service = "outside"),
+    (name = "TLS", service = "tls"),
     # What this server's own node is. On a developer's machine flags of the same names say it.
     (name = "ORIGIN", fromEnvironment = "APPD_ORIGIN"),
     (name = "APP", fromEnvironment = "APPD_APP"),

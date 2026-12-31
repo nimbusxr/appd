@@ -705,6 +705,7 @@ fn a_system_is_asked_by_devices_where_its_composition_says_so_and_never_with_a_k
     let secret = json!({ "$secret": "books/key" });
     for no in [
         json!({ "url": url, "embed": true, "key": secret }), json!({ "url": url, "embed": true, "key": "made-up" }), json!({ "url": url, "embed": true, "password": "p" }), json!({ "url": url, "embed": true, "headers": { "x-of": secret } }),
+        json!({ "url": url, "embed": true, "certificate": secret }), json!({ "url": url, "embed": true, "certificate": "made-up" }), json!({ "url": url, "embed": true, "tls": "own" }),
         json!({ "url": url, "embed": true, "headers": { "x-token": "made-up-made-up-made-up" } }), json!({ "url": url, "embed": true, "publicKey": format!("sk_{}_made_up_1", "live") }), json!({ "tcp": "log:1", "embed": true }),
         json!({ "url": url, "embed": true, "auth": "signed" }), json!({ "embed": true }), json!({ "url": url, "embed": "any" }), json!({ "url": url, "embed": { "url": url, "whn": ["a"] } }), json!({ "url": url, "embed": { "when": [] } }),
     ] {

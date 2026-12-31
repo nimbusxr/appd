@@ -1,16 +1,13 @@
 # The application host for standalone workerd. Run with:
-#   workerd serve --experimental -I framework/host/own framework/host/workerd.capnp -d state=<data dir>
+#   appd-tls <socket>, and beside it workerd serve --experimental --external-addr tls=unix:<socket> framework/host/workerd.capnp -d state=<data dir>
 using Workerd = import "/workerd/workerd.capnp";
-# The same way out as `outside`, to systems that show a certificate of an authority of the operator's own (`tls: own`). In the folder
-# that `-I` names: whoever has such an authority has this file made (framework/host/own/make.awk).
-using Own = import "/own.capnp";
 
 const config :Workerd.Config = (
   services = [
     (name = "host", worker = .host),
     (name = "state", disk = (writable = true)),
     .outside,
-    .own,
+    .tls,
     .clients,
     .r2,
     .files,
@@ -27,7 +24,9 @@ const config :Workerd.Config = (
 # the host has it: a component's isolate has no network. "private" and "local" are here because
 # what stands in for such a system on this machine is local; in production it is "public".
 const outside :Workerd.Service = (name = "outside", network = (allow = ["public", "private", "local"], tlsOptions = (trustBrowserCas = true)));
-const own :Workerd.Service = (name = "own", network = (allow = ["public", "private", "local"], tlsOptions = (trustedCertificates = Own.authorities)));
+# The way to systems that are shown a certificate, or that show one from an authority of the operator's own (`tls: own`): the helper beside this
+# process makes these connections (framework/tls, src/tls.ts). It is here on a server; elsewhere `--external-addr tls=unix:<socket>` says where.
+const tls :Workerd.Service = (name = "tls", external = (address = "unix:/dev/shm/appd-tls/socket", http = ()));
 
 # Where the host reads what an assistant says it is (its Client ID Metadata Document, ADR 62):
 # the public internet only, so that an address an assistant gives cannot reach in. A host started
@@ -66,7 +65,7 @@ const host :Workerd.Worker = (
     (name = "QUESTIONS", durableObjectNamespace = "Questions"),
     (name = "BUILDS", r2Bucket = (name = "r2", props = (json = "{\"bucket\": \"builds\"}"))),
     (name = "OUTSIDE", service = "outside"),
-    (name = "OWN", service = "own"),
+    (name = "TLS", service = "tls"),
     (name = "CLIENTS", service = "clients"),
     (name = "DEV_CLIENTS", fromEnvironment = "APPD_DEV_CLIENTS"),
     # "1": this host is for development. A version that is published here again, with other contents, is the newest of them (`appd dev`).

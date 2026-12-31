@@ -37,7 +37,8 @@ export interface Env {
   QUESTIONS: any;
   /** The way out of this host, for what a composition has its components ask outside. */
   OUTSIDE: any;
-  OWN: any;
+  /** The helper beside this host, which makes the encrypted connections that take a certificate, or an authority of the operator's own (tls.ts). */
+  TLS: any;
   /** The public internet only: where what an assistant says it is is read (ADR 62). */
   CLIENTS: any;
   /** "1" on a host started for development: an assistant on this machine may be let in. */

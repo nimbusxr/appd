@@ -58,22 +58,28 @@ fn told(news: Sender<News>) -> Done<()> {
     Ok(())
 }
 
-/// The certificates of an operator's own authorities as workerd is told of them (framework/host/own).
-fn authorities(files: &str) -> Done<PathBuf> {
-    let mut all = vec![];
-    for file in files.split(',') {
-        let text = fs::read_to_string(path(file)).map_err(|e| format!("{file}: {e}"))?;
-        let mut one: Option<String> = None;
-        for line in text.lines().map(|line| line.trim_end_matches('\r')) {
-            if line.contains("-BEGIN CERTIFICATE-") { one = Some(String::new()); }
-            if let Some(one) = &mut one { one.push_str(&line.replace(['"', '\\'], "")); one.push_str("\\n"); }
-            if line.contains("-END CERTIFICATE-") { all.extend(one.take().map(|it| format!("\"{it}\""))); }
-        }
+/// Where the helper listens that makes the encrypted connections which take a certificate, or an authority of the operator's own (framework/tls): in a folder
+/// that nobody else on this machine can open, and which goes with this command.
+struct Tls(PathBuf);
+impl Tls {
+    /// It runs for as long as this command does. `files`: those with the operator's own authorities.
+    fn starts(files: Option<&str>) -> Done<Tls> {
+        // (The address of a socket takes a hundred letters. Where the usual folder has more than that, there is /tmp.)
+        let usual = std::env::temp_dir();
+        let place = if usual.as_os_str().len() > 70 { PathBuf::from("/tmp") } else { usual };
+        let mut name: Vec<u8> = [place.join("appd-XXXXXX").as_os_str().as_encoded_bytes(), &[0]].concat();
+        // SAFETY: it writes six letters into our own text, which ends with a zero. The folder is new, and this user's alone.
+        if unsafe { libc::mkdtemp(name.as_mut_ptr().cast()) }.is_null() { return Err(format!("{}: {}", place.display(), std::io::Error::last_os_error()).into()); }
+        name.pop();
+        let it = Tls(PathBuf::from(String::from_utf8_lossy(&name).into_owned()));
+        let files = files.unwrap_or("").split(',').filter(|file| !file.is_empty()).map(path).collect();
+        std::thread::spawn(appd_tls::starts(&it.socket(), appd_tls::Files::of(files)?)?);
+        Ok(it)
     }
-    if all.is_empty() { return Err(format!("there is no certificate in {files}: --authority names a file with those of your own authorities (PEM)").into()); }
-    let own = kept("own");
-    fs::create_dir_all(&own).and_then(|()| fs::write(own.join("own.capnp"), format!("const authorities :List(Text) = [{}];\n", all.join(", ")))).map_err(|e| format!("{}: {e}", own.display()))?;
-    Ok(own)
+    fn socket(&self) -> PathBuf { self.0.join("tls") }
+}
+impl Drop for Tls {
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
 }
 
 /// Runs the host until this command is told to end. `then`: what is to be done once it answers; `besides`: what else it is told, by its environment.
@@ -90,7 +96,8 @@ pub fn hosting(args: &Args, besides: &[(&str, &str)], then: impl FnOnce(String) 
     let said = args.number("threads")?.map(|n| n as usize).or_else(|| set("APPD_THREADS").map(|n| n.parse().unwrap_or(1)));
     let threads = if inspect.is_some() { 1 } else { said.unwrap_or(cores).max(1) };
     let mut told_it: Vec<String> = vec!["serve".into(), "--experimental".into()];
-    let own = args.flag("authority").map(authorities).transpose()?;
+    let tls = Tls::starts(args.flag("authority"))?;
+    told_it.push(format!("--external-addr=tls=unix:{}", tls.socket().display()));
     if threads > 1 { told_it.extend(["--multithreaded".into(), "--loops".into(), threads.to_string()]); }
     told_it.extend(inspect.map(|port| format!("--inspector-addr=127.0.0.1:{port}")));
     // It listens where the commands look for it (APPD_URL), so that several can run beside each other.
@@ -99,8 +106,7 @@ pub fn hosting(args: &Args, besides: &[(&str, &str)], then: impl FnOnce(String) 
     let (news, hears) = channel();
     let start = |child: &mut Option<u32>| -> Done<()> {
         let host = carried::host()?;
-        let own = own.clone().unwrap_or_else(|| host.join("framework/host/own"));
-        let it = Command::new(&program).args(&told_it).arg("-I").arg(own).arg(host.join("framework/host/workerd.capnp")).arg("-d").arg(format!("state={}", data.display()))
+        let it = Command::new(&program).args(&told_it).arg(host.join("framework/host/workerd.capnp")).arg("-d").arg(format!("state={}", data.display()))
             .envs(besides.iter().copied()).env("APPD_OPERATORS", operators_here()?).spawn().map_err(|e| format!("{} did not start: {e}", program.display()))?;
         *child = Some(it.id());
         // (One that was given a port of its own runs beside another, which has this name.)

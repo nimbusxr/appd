@@ -54,7 +54,7 @@ const groups = {
 	'Compose an application': ['apply', 'composition', 'install', 'replace', 'remove'],
 	'Release to some people first': ['variant', 'promote', 'unvariant', 'assignment'],
 	'See what runs': ['status', 'wiring', 'structure', 'counts', 'times'],
-	'Keys and trust': ['keygen', 'operator', 'operators', 'trust', 'token', 'asked', 'secret'],
+	'Keys and trust': ['keygen', 'operator', 'operators', 'trust', 'token', 'asked', 'secret', 'authority', 'authorities'],
 	'Devices': ['embeds', 'carry', 'enrol', 'unenrol', 'claims', 'settle', 'withdraw'],
 	'Let another application look, or steer': ['let-in', 'shut-out', 'steerers'],
 };
