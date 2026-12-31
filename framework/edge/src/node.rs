@@ -4315,7 +4315,7 @@ mod tests {
             let mut bundle: Value = serde_json::from_str(bundle_of(&signs, 1, &[("keys", &counts())])["payload"].as_str().unwrap()).unwrap();
             (bundle["scopes"], bundle["snapshot"]["episodes"]["keys"]["entities"]) = (json!(["main"]), json!({ "list": { "schema": 1, "reads": [1], "copy": true, "begin": true } }));
             node.take(&bundle, &signs.public(), false).unwrap();
-            let is = Enrolled { name: "a".into(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![] };
+            let is: Enrolled = serde_json::from_value(json!({ "name": "a", "key": node.key.public(), "scopes": ["main"] })).unwrap();
             let word = appd_core::present::enrolment("app", &is, now_ms(), 60_000);
             node.db.lock().set_meta("enrolment", &json!({ "payload": word.payload, "key": signs.public(), "signature": signs.sign(&word.message) }).to_string());
             let has = |n: u32| json!({ "name": LIST, "schema": 1, "state": [{ "key": "n", "value": n }] });
