@@ -1,0 +1,28 @@
+[package]
+name = "appd-tls"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Makes the encrypted connections of a host with what it is told for each of them, so that a certificate or an authority changes while everything runs (ADR 161)."
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "appd-tls"
+path = "src/main.rs"
+
+[dependencies]
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "client", "server"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "tls12", "aws-lc-rs"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "prefer-post-quantum"] }
+# Whose certificates this system trusts.
+rustls-platform-verifier = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }

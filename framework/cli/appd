@@ -5,7 +5,7 @@
 at=$(dirname "$(readlink -f "$0")") && root=$(cd "$at/../.." && pwd -P) || exit
 tools() { env=$(mise env -C "$at" -s bash) && eval "$env"; }
 program=$root/target/release/appd
-if [ ! -x "$program" ] || [ -n "$(cd "$root" && find Cargo.toml Cargo.lock package-lock.json framework/cli framework/core framework/engine framework/edge framework/host framework/defaults sdk/rust sdk/wasi sdk/web -type f -newer "$program.made" -print 2>&1 | head -n 1)" ]; then
+if [ ! -x "$program" ] || [ -n "$(cd "$root" && find Cargo.toml Cargo.lock package-lock.json framework/cli framework/core framework/engine framework/edge framework/host framework/tls framework/defaults sdk/rust sdk/wasi sdk/web -type f -newer "$program.made" -print 2>&1 | head -n 1)" ]; then
   echo "[appd] building appd" >&2
   # (What is saved from here on is newer. Several may do this at once: they take turns in there.)
   tools && mkdir -p "$root/target/release" && touch "$program.making.$$" && node "$at/build.mjs" >&2 && mv "$program.making.$$" "$program.made" || { rm -f "$program.making.$$"; exit 1; }

@@ -33,8 +33,9 @@ async function prepare() {
 function host(more) {
   ended();
   // As the keeper starts it, but on its own disk: nobody in particular, without a right, its files read-only.
-  const args = ["appd-confined", ...["/app", "/etc", "/usr/lib", "/proc", "/dev/urandom"].flatMap((path) => ["--read", path]), "--write", "/dev/null", "--write", "/state",
-    "--", "/usr/local/bin/workerd", "serve", "--experimental", "-I", "/app/framework/host/own", ...more, "/app/framework/host/workerd.capnp", "-d", "state=/state", "-s", "http=0.0.0.0:8787", "-s", "management=0.0.0.0:8786"];
+  // The helper for its encrypted connections (framework/tls) is beside it.
+  const args = ["sh", "-c", 'appd-tls /tmp/appd-tls/socket & exec "$@"', "sh", "appd-confined", ...["/app", "/etc", "/usr/lib", "/proc", "/dev/urandom"].flatMap((path) => ["--read", path]), "--write", "/dev/null", "--write", "/state",
+    "--", "/usr/local/bin/workerd", "serve", "--experimental", "--external-addr=tls=unix:/tmp/appd-tls/socket", ...more, "/app/framework/host/workerd.capnp", "-d", "state=/state", "-s", "http=0.0.0.0:8787", "-s", "management=0.0.0.0:8786"];
   const mount = (destination, type, source, options) => ({ destination, type, source, ...(options ? { options } : {}) });
   mkdirSync(HERE, { recursive: true });
   writeFileSync(join(HERE, "config.json"), JSON.stringify({

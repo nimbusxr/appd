@@ -28,10 +28,11 @@ Feature: No key is in a composition, and none is on a device
       | error.message | <message> |
 
     Examples:
-      | what              | app            | is                | message                                                                                                                                                                                                                       |
-      | the key           | typed-key      | key               | the key of "provider" is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> <value>`, and say key: { $secret: <name> }                                               |
-      | a password        | typed-password | password          | the password of "provider" is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> <value>`, and say password: { $secret: <name> }                                     |
-      | a key in a header | typed-header   | headers.x-api-key | the header "x-api-key" of "provider", which looks like a key, is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> <value>`, and say x-api-key: { $secret: <name> } |
+      | what              | app               | is                | message                                                                                                                                                                                                                       |
+      | the key           | typed-key         | key               | the key of "provider" is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> <value>`, and say key: { $secret: <name> }                                               |
+      | a password        | typed-password    | password          | the password of "provider" is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> <value>`, and say password: { $secret: <name> }                                     |
+      | a certificate     | typed-certificate | certificate       | the certificate of "provider" is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> --file <file>`, and say certificate: { $secret: <name> }                         |
+      | a key in a header | typed-header      | headers.x-api-key | the header "x-api-key" of "provider", which looks like a key, is written out in the composition, where everybody who has the file reads it: keep it with `appd secret <name> <value>`, and say x-api-key: { $secret: <name> } |
 
   Scenario: What looks like a key is not taken in the settings of a component that devices are given
     Given a POST request to /_admin/apps/typed-setting/scopes/main/components

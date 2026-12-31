@@ -14,6 +14,8 @@
 // keys: { "printer": { "url": "http://10.0.0.7:9100" }, "payments": { "url": "https://…", "key": "…" } } (framework/core/src/outside.rs, `own`). Nobody
 // else on this machine may be able to read it. It is read again when it changes: with one that is in order the node goes on by that, and with one that is not by
 // the last one that was. What the node was enrolled for (appd enrol --asks) it asks, and no more.
+// One with a "certificate", or with "tls": "own", is asked by the helper that a server has beside workerd (framework/tls), which this starts then; the
+// authorities of your own are those in the file behind --authority.
 // With --built it is what was built last, as it is.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -21,7 +23,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { ROOT, buildServer, core, workerd } from "./build.mjs";
+import { ROOT, buildServer, core, helper, workerd } from "./build.mjs";
 
 const [what, ...args] = process.argv.slice(2);
 if (what !== "serve") { console.error("usage: node framework/cli/edge.mjs serve [--port 8790] [--data <dir>] [--nodes <address:port>] [--origin <url> --app <name> ...]"); process.exit(2); }
@@ -38,9 +40,10 @@ mkdirSync(join(data, "state"), { recursive: true });
 const told = { ORIGIN: flag("origin"), APP: flag("app"), SCOPES: flag("scopes"), SAYS: flag("says"), OPERATOR: flag("operator"), PEERS: flag("peers"), FIRST: flag("first"), ALLOW_PLAIN_HTTP: args.includes("--allow-plain-http") ? "1" : undefined, AUTHORITY: flag("authority") };
 // Where workerd finds what that file says, as `asks.json` (`Set` in framework/core/src/outside.rs): a folder of its own, which nobody else can read and
 // which goes with it. Without one there is nothing of that name.
-const asks = outside ? join(data, "own") : join(ROOT, "framework/host/own");
+const asks = join(data, "own");
 const put = (set) => { writeFileSync(join(asks, ".asks.json"), JSON.stringify(set), { mode: 0o600 }); renameSync(join(asks, ".asks.json"), join(asks, "asks.json")); };
-if (outside) { rmSync(asks, { recursive: true, force: true }); mkdirSync(asks, { mode: 0o700 }); put(read); }
+rmSync(asks, { recursive: true, force: true }); mkdirSync(asks, { mode: 0o700 });
+if (outside) put(read);
 let config = join(ROOT, "framework/host/server.capnp");
 if (flag("authority")) {
   // The same server, that believes this authority and no other.
@@ -52,6 +55,7 @@ const config :Workerd.Config = (
     (name = "server", worker = Server.server),
     (name = "do-storage", disk = (writable = true)),
     (name = "asks", disk = (writable = false)),
+    Server.tls,
     (name = "outside", network = (allow = ["public", "private", "local"], tlsOptions = (trustBrowserCas = false, trustedCertificates = [embed "authority.pem"]))),
   ],
   sockets = Server.sockets,
@@ -59,7 +63,10 @@ const config :Workerd.Config = (
 `);
   config = join(data, "server.capnp");
 }
-const child = spawn(workerd(), ["serve", "--experimental", "--control-fd=3", "-I", ROOT, config, "-d", `do-storage=${join(data, "state")}`, "-d", `asks=${asks}`, "-s", `http=127.0.0.1:${flag("port") ?? 8790}`, "-s", `building=${flag("nodes") ?? "127.0.0.1:0"}`], {
+// The helper listens in a folder of its own: what is in it, nobody else on this machine can open, and the address of a socket has room for a hundred letters.
+const beside = outside && mkdtempSync(join(tmpdir(), "appd-")), socket = beside && join(beside, "tls");
+const helps = beside && spawn(await helper(args.includes("--built")), [socket, ...(flag("authority") ? [resolve(flag("authority"))] : [])], { stdio: ["ignore", "inherit", "inherit"] });
+const child = spawn(workerd(), ["serve", "--experimental", "--control-fd=3", ...(socket ? [`--external-addr=tls=unix:${socket}`] : []), "-I", ROOT, config, "-d", `do-storage=${join(data, "state")}`, "-d", `asks=${asks}`, "-s", `http=127.0.0.1:${flag("port") ?? 8790}`, "-s", `building=${flag("nodes") ?? "127.0.0.1:0"}`], {
   stdio: ["ignore", "inherit", "inherit", "pipe"], env: { ...process.env, ...Object.fromEntries(Object.entries(told).filter(([, v]) => v !== undefined).map(([k, v]) => [`APPD_${k}`, v])) },
 });
 if (outside) setInterval(async () => {
@@ -68,8 +75,9 @@ if (outside) setInterval(async () => {
   if (next.problem) console.error(`[appd-edge] ${next.problem}`);
   put(read = next);
 }, 1000).unref();
-const ends = (code) => { if (outside) rmSync(asks, { recursive: true, force: true }); if (own) rmSync(own, { recursive: true, force: true }); process.exit(code); };
+const ends = (code) => { helps?.kill("SIGKILL"); for (const folder of [beside, asks].filter(Boolean)) rmSync(folder, { recursive: true, force: true }); if (own) rmSync(own, { recursive: true, force: true }); process.exit(code); };
 child.on("exit", (code) => ends(code ?? 1));
+helps?.on("exit", () => ends(1));
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill("SIGTERM"));
 createInterface({ input: child.stdio[3] }).on("line", async (line) => {
   const { event, socket, port } = JSON.parse(line);

@@ -84,8 +84,14 @@ that is how it knows who ran there before.
 | `LEAVE_MS` | For how long an instance that is told to stop goes on, so that the load balancers have stopped sending to it: 3000 milliseconds, unless it is set |
 | `APPD_REMEMBER_MB` | How much memory each thread has for what components said, so that they need not say the same again ([ADR 106](adrs/0106-what-was-said-is-said-again-once-everything-behind-it-was-asked-again.md)). 32, unless it is set; `0`: nothing is remembered |
 
-**Systems with a certificate of your own authority**, which a composition says `tls: own` of ([ADR 121](adrs/0121-a-component-signs-in-without-being-told-the-password.md)): put the authority's
-certificate (PEM; several, if there are) into the folder `/authorities` of the container, where user 10001 can read it. It is read when the container starts.
+**Systems with a certificate of your own authority**, which a composition says `tls: own` of ([ADR 161](adrs/0161-a-helper-makes-the-connections-that-take-a-certificate.md)):
+`appd authority add company.pem --name company` adds the authority on every server at once, and nothing starts again. `appd authorities` lists those that are believed, with
+the day on which each runs out. Whoever would rather have it in a file puts its certificate (PEM; several, if there are) into the folder `/authorities` of each container, where
+user 10001 can read it. What is changed there counts a few seconds later. A file that is not in order leaves the authorities that were there before in use, and the log and `appd authorities`
+say what is wrong with it. A server in a building has only those in its own folder.
+
+**Systems that want to see a certificate** are asked with the one that `appd secret <name> --file <file>` keeps, and the composition names it: `certificate: { $secret: <name> }`. The same
+command changes it while people work, and `appd secret <name> --back` brings back the one before. The connections to both kinds of system are made by a helper that runs beside workerd in the container.
 
 **The bucket** has all there is: what the applications keep, and what was released (under `v1/services/r2/`, as workerd calls it,
 [ADR 112](adrs/0112-what-was-released-is-a-file-in-the-bucket.md)). It is a bucket of your own: appd uses no service of Cloudflare's. Give it a rule that aborts incomplete multipart uploads after a day: what is

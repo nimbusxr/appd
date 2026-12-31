@@ -317,6 +317,52 @@ outside:
     encoding: form              # a form in place of JSON
 ```
 
+## If it wants to see a certificate
+
+Banks and public authorities often let in whoever shows a certificate, with a key or without one. You have it in a file, as text (PEM), with its private key. Keep that file as you keep a key:
+
+```sh unrun
+appd secret bank/certificate --file bank.pem
+```
+
+```yaml
+outside:
+  bank:
+    url: https://api.bank.example/v1
+    certificate: { $secret: bank/certificate }
+```
+
+`appd` answers whose certificate it is and until when it is good. One that has run out, or whose private key belongs to another one, it refuses.
+
+**When a new one is due**, run the same command with the new file. The next question goes out with it, and what is under way goes on. If the bank does not know the new one yet, `appd secret bank/certificate --back` brings back the one before.
+
+**A server in your building** shows one of its own. Its text stands in [the file on that server](/guides/servers/#a-server-in-a-building), with its line ends as JSON writes them. `jq` prints what the file has to say then:
+
+```sh unrun
+jq --rawfile pem desk.pem '.bank = { url: "https://api.bank.example/v1", certificate: $pem }' outside.json
+```
+
+## If its own certificate is from your company
+
+A system inside a company often has a certificate from an authority that only the company knows. Say so in the composition, and tell `appd` whom to believe:
+
+```yaml
+outside:
+  billing:
+    url: https://billing.library.internal
+    tls: own
+```
+
+```sh unrun
+appd authority add company.pem --name company
+```
+
+`company.pem` is the certificate of the authority, without its private key. From then on a system with `tls: own` is believed if its certificate is from an authority that you added, and no other is. `appd authorities` lists them, and `appd authority remove company` takes one away.
+
+**When the authority changes**, add the new one beside the old one first. Take the old one away once your systems show certificates from the new one.
+
+## If it does not speak HTTP
+
 For a system that does not speak HTTP, such as a database or a mail server, see [Sign in to another system](/guides/passwords/). Only the origin connects to one: whoever is cut off hears that it is offline.
 
 ## What you can rely on
@@ -326,6 +372,6 @@ For a system that does not speak HTTP, such as a database or a mail server, see 
 - **A device is told the address of what it may ask itself**, and of everything else the name. It is never told a key.
 - **Only a machine that you enrolled for it is believed** when it says what a printer or a provider answered.
 - **The key goes over HTTPS only**, except to your own machine and to names that end in `.internal`.
-- **A new key needs no restart.** Run `appd secret` again with the same name. The origin's next request uses it. If it was the wrong one, `appd secret texts/key --back` brings back the one before.
+- **A new key or certificate needs no restart.** Run `appd secret` again with the same name. The origin's next request uses it. If it was the wrong one, `appd secret texts/key --back` brings back the one before.
 
 appd reads the composition, and not your code. A secret key in the source of a component, or in the files of a web app, goes wherever these go: keep it with `appd secret` instead.

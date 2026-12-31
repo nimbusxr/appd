@@ -22,4 +22,8 @@ anywhere else: their private halves are in this repository.
   private half was thrown away, so it signs nothing more.
 - `origin.pem`, `origin.key.pem`: the certificate and key of the origin over HTTPS
   (`acceptance/https.cfg`), for `localhost` and `origin.localhost` only, signed by that authority.
+- `certificates/`: what is shown to the two systems in `acceptance/https.cfg` that are about certificates. `library.pem`, `library-renewed.pem` and
+  `library-run-out.pem` are certificates of one that asks, each with its key, and `let-in.pem` is the authority that they are from, which the system on 8446
+  goes by. `renew.json` is the request that puts the second in the place of the first. `another.pem` is what the system on 8447 shows, from
+  `another-authority.pem`. The private halves of both authorities were thrown away.
 - `rival.json`: someone who is not the operator and tries to speak for an application.

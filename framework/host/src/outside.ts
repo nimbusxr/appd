@@ -14,6 +14,7 @@ import { waitUntil } from "cloudflare:workers";
 import { ask, episodeOf } from "./core.ts";
 import type { AskedOutside, Step, Who } from "./core.gen.ts";
 import { nap } from "./again.ts";
+import { tells } from "./authorities.ts";
 import { fleetOf } from "./conditions.ts";
 import { call } from "./context.ts";
 import type { Changes } from "./changes.ts";
@@ -21,6 +22,7 @@ import type { Came } from "./questions.ts";
 import { cameBy, changesOf, note, published, questionsOf, registry, running, SILENT_MS, withSecrets } from "./runtime.ts";
 import type { Env, Handing } from "./runtime.ts";
 import { taken } from "./taken.ts";
+import { asks, Refused } from "./tls.ts";
 
 /** How long a system outside has to answer, and how often it is asked before the run stops and
  *  leaves it to another. */
@@ -65,24 +67,30 @@ export async function outside(env: Env, app: string, step: Asks, within?: string
   const there = within ? toldThere(within, step, n) : null;
   if (there && "value" in there) return there.value;
   if (!step.at_origin) return passedOn(env, app, step, n, there?.name, within, look);
-  const { method, url, headers, body, content_type, signed, looks, same, ...asked } = ask({ op: "outsideQuestion", run, by: step.by, n, way, system: step.system, to: await withSecrets(env, step.to) as any, path: step.path, body: step.body ?? null });
+  const { method, url, headers, body, content_type, signed, looks, same, tls, ...asked } = ask({ op: "outsideQuestion", run, by: step.by, n, way, system: step.system, to: await withSecrets(env, step.to) as any, path: step.path, body: step.body ?? null });
   const name = there?.name ?? asked.name;
   if (!same && within) varies(within);
   note({ outside: step.system, name });
+  const how = tls && await tells(env, tls, looks);
   for (const wait of looks ? LOOKS_MS : WAITS_MS) {
     // Nobody is to ask the same beside it, as long as it may be answered.
     if (run && !looks) waitUntil(changesOf(env, app, run).asks(run).catch(() => {}));
     try {
       // (Before its time counts: who signs may have something to keep first, and until then nobody is asked anything.)
       const signs = signed ? await signature(env, step, name, url, body ?? "") : {};
-      const r = await env.OUTSIDE.fetch(url, {
-        method, redirect: "manual", signal: AbortSignal.timeout(looks ? LOOK_MS : ANSWER_MS), body,
+      const r = await asks(env, how, url, {
+        method, redirect: "manual", signal: AbortSignal.timeout(looks ? LOOK_MS : ANSWER_MS), body: body ?? undefined,
         headers: { ...headers, ...(content_type && { "content-type": content_type }), ...(name && { "idempotency-key": name }), ...signs },
       });
       const said = await taken(r.body, ask({ op: "carries", path: "/" }).most), heard = ask({ op: "outsideHeard", way, status: r.status, body: said && new TextDecoder().decode(said) });
       if (heard.is === "answer") return heard.value;
       if (heard.is === "refusal") throw Object.assign(new Error(heard.message), { refused: true });
-    } catch (e) { if ((e as any).refused) throw e; /* nobody heard an answer */ }
+    } catch (e) {
+      if ((e as any).refused) throw e;
+      // (Nothing was done there, and it would be the same the next time.)
+      if (e instanceof Refused) throw new Error(`[502] no encrypted connection to "${step.system}" comes about: ${e.message}`);
+      /* nobody heard an answer */
+    }
     if (wait) await nap(wait);
   }
   throw new Error(looks ? `[504] "${step.system}" does not answer` : `moving: "${step.system}" does not answer`);

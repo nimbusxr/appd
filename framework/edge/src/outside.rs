@@ -46,6 +46,17 @@ const AT_ONCE: usize = 4;
 /// Under which name the print of the file that it goes by is kept.
 const GOES_BY: &str = "goes-by";
 
+/// What the helper beside an edge server is told, which makes the connections that take a certificate or an authority of the operator's own
+/// (framework/tls, framework/host/src/server.ts).
+fn through(url: &str, tls: &outside::Tls) -> String {
+    let to = url.split('/').take(3).collect::<Vec<_>>().join("/");
+    let told = json!({ "to": to, "certificate": tls.certificate, "own": tls.own.then(Vec::<String>::new) }).to_string();
+    // (A header takes nothing but plain characters: whatever else stands in the text around a certificate is written with its number.)
+    let mut plain = String::with_capacity(told.len());
+    for c in told.chars() { if c.is_ascii() { plain.push(c) } else { c.encode_utf16(&mut [0; 2]).iter().for_each(|n| plain.push_str(&format!("\\u{n:04x}"))) } }
+    plain
+}
+
 /// What a component asks, once nobody waits for it who has the database.
 pub(crate) struct Asks {
     pub(crate) by: String,
@@ -250,13 +261,18 @@ impl Node {
             Ok(question) => question,
             Err(message) => return refused(message),
         };
+        // (A program or an app on a device is given no certificate, and has no helper that would show one.)
+        if cfg!(feature = "system") && question.tls.is_some() {
+            return refused(format!("{OFFLINE} \"{}\" is asked with a certificate, or shows one from an authority of your own: a server in a building does that, and no other device", asks.system));
+        }
         let wire = match self.outward.wire.get_or_init(|| Wire::new(None)) {
             Ok(wire) => wire,
             Err(why) => return refused(format!("{OFFLINE} nothing outside can be asked from here: {why}")),
         };
         let headers: Vec<(String, String)> = question.headers.into_iter()
             .chain(question.content_type.map(|kind| ("content-type".into(), kind)))
-            .chain(Some(("idempotency-key".into(), asks.name.clone())).filter(|_| !asks.name.is_empty())).collect();
+            .chain(Some(("idempotency-key".into(), asks.name.clone())).filter(|_| !asks.name.is_empty()))
+            .chain(question.tls.as_ref().map(|tls| ("x-appd-tls".into(), through(&question.url, tls)))).collect();
         let (looks, body) = (asks.way.looks(), question.body.unwrap_or_default());
         let within = if looks { LOOKS.into() } else { Within::for_what_is_done(CHANGES) };
         let (mut asked, mut why) = (false, String::new());
@@ -577,6 +593,18 @@ mod tests {
         let waiting = waits(&node);
         assert_eq!((waiting.len(), waiting[0].0.as_str()), (1, "queue"));
         assert!(waiting[0].1.unsettled.as_ref().is_some_and(|why| why.contains("nobody knows whether it did it")), "{:?}", waiting[0].1.unsettled);
+    }
+
+    /// Only a server in a building shows a certificate (inside workerd, with the helper beside it). Here nobody is asked, and it is said why.
+    #[test]
+    fn a_certificate_is_shown_by_no_device() {
+        let pem = "-----BEGIN CERTIFICATE-----\nmade-up\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nmade-up\n-----END PRIVATE KEY-----\n";
+        let node = node(None, &prints(), false, json!({ "printer": { "asks": true } }), json!({ "printer": { "url": "https://127.0.0.1:9", "certificate": pem } }));
+        let said = press(&node, "POST", "emma");
+        assert!(said.0 == 503 && said.1.to_string().contains("no other device") && !said.1.to_string().contains("made-up"), "{said:?}");
+        let told = through("https://bank.example:8443/payments?of=1", &outside::Tls { certificate: Some(format!("of Müller 📚\n{pem}")), own: true });
+        assert!(told.is_ascii() && !told.contains('\n'));
+        assert_eq!(serde_json::from_str::<Value>(&told).unwrap(), json!({ "to": "https://bank.example:8443", "certificate": format!("of Müller 📚\n{pem}"), "own": [] }));
     }
 
     /// The composition says that the system does a thing once that is asked for twice under the same name: it is asked until it says something.

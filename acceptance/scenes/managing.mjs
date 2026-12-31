@@ -73,7 +73,7 @@ if (what === "open") {
   const free = (port) => new Promise((on) => { const s = createServer().once("error", () => on(0)).listen(port, "127.0.0.1", () => { const { port } = s.address(); s.close(() => on(port)); }); });
   let port = 0; while (!port || !(await free(port - 1))) port = await free(0);
   const state = mkdtempSync(join(tmpdir(), "appd-keyless-")), { APPD_OPERATORS: _, ...env } = process.env;
-  const host = spawn(workerd(), ["serve", "--experimental", "-I", join(ROOT, "framework/host/own"), join(ROOT, "framework/host/workerd.capnp"), "-d", `state=${state}`, `--socket-addr=http=127.0.0.1:${port}`, `--socket-addr=management=127.0.0.1:${port - 1}`], { env, stdio: "ignore" });
+  const host = spawn(workerd(), ["serve", "--experimental", join(ROOT, "framework/host/workerd.capnp"), "-d", `state=${state}`, `--socket-addr=http=127.0.0.1:${port}`, `--socket-addr=management=127.0.0.1:${port - 1}`], { env, stdio: "ignore" });
   try {
     for (let tries = 0; !(await fetch(`http://127.0.0.1:${port}/_health`).catch(() => null))?.ok; tries++) { assert.ok(tries < 100, "the host did not start"); await new Promise((on) => setTimeout(on, 100)); }
     const { status, body } = await api("GET", "/_admin/artifacts", undefined, `http://127.0.0.1:${port}`);

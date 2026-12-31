@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/certificate-renewed/main/ask",
+  "body": {
+    "system": "archive",
+    "path": "/",
+    "times": 2000
+  }
+}

@@ -71,6 +71,7 @@ fn run(args: &Args) -> Done<ExitCode> {
     let of = |path: &str| Ok::<_, Wrong>(format!("/_admin/apps/{}{path}", word(0)?));
     let answered = |method: &str, path: &str, body: Option<&Json>| print(&asked(method, path, body)?.ok()?);
     let text = |name: &str| args.flag(name).map(Json::from);
+    let read = |file: &str| std::fs::read_to_string(file).map_err(|e| Wrong::from(format!("{file}: {e}")));
     let though = || Though { force: args.is("force"), stop: args.flag("stop").map(String::from) };
     let config = || args.flag("config").map(|said| Json::read(said).map_err(|e| format!("--config is JSON: {e}"))).transpose();
     // Who something is offered to; nothing where neither is said.
@@ -146,13 +147,29 @@ fn run(args: &Args) -> Done<ExitCode> {
             Some(file) => ask::provide(file)?,
             None => {
                 let (name, back) = (word(0)?, args.is("back"));
-                if back && args.rest.len() > 1 { return Err(format!("either a value for \"{name}\", or --back for the one it had before").into()); }
-                let body = if back { map([("back", say(true))]) } else { map([("value", say(word(1)?))]) };
+                let file = args.flag("file");
+                if back && (args.rest.len() > 1 || file.is_some()) { return Err(format!("either a value for \"{name}\", or --back for the one it had before").into()); }
+                let value = || -> Done<String> { match file { Some(file) => read(file), None => word(1).map(String::from) } };
+                let body = if back { map([("back", say(true))]) } else { map([("value", say(value()?))]) };
                 let it = asked(if back { "POST" } else { "PUT" }, &format!("/_admin/secrets/{name}"), Some(&body))?.ok()?;
                 let later: Vec<&str> = it.at("later").list().iter().map(Json::str).collect();
                 if !later.is_empty() { eprintln!("[appd] not reached yet, and told as soon as it can be: {}", later.join(", ")); }
                 return print(&it);
             }
+        },
+        // The authorities of the operator's own (ADR 161).
+        "authorities" => return answered("GET", "/_admin/authorities", None),
+        "authority" => return match (word(0).unwrap_or(""), args.is("back")) {
+            ("", true) => answered("POST", "/_admin/authorities", Some(&map([("back", say(true))]))),
+            ("add", false) => {
+                let (file, text) = (word(1)?, read(word(1)?)?);
+                // (It is for whoever vouches with it, and nobody else ever needs it.)
+                if text.contains("PRIVATE KEY-----") { return Err(format!("there is a private key in {file}, and nothing was sent: an authority is its certificate alone").into()); }
+                let name = args.flag("name").or_else(|| std::path::Path::new(file).file_stem()?.to_str()).unwrap_or("");
+                answered("PUT", &format!("/_admin/authorities/{}", part(name)), Some(&map([("certificate", say(text))])))
+            }
+            ("remove", false) => answered("DELETE", &format!("/_admin/authorities/{}", part(word(1)?)), None),
+            _ => Err("appd authority add <file> [--name <name>], appd authority remove <name>, or appd authority --back".into()),
         },
         // Who may manage the host. A key is given as it is, or by a file with one.
         "operator" => return match (word(0)?, word(1)?) {

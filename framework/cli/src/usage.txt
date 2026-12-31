@@ -10,7 +10,8 @@ usage: appd <command>
                                                   --port: where it listens, instead of at 8787 or where APPD_URL says; it is managed one
                                                   port below. The other commands find it there where APPD_URL says so
                                                   --authority: who vouches for the systems outside that a composition says `tls: own` of: a
-                                                  file with the certificates of your own authorities (PEM), or several, with commas
+                                                  file with the certificates of your own authorities (PEM), or several, with commas. What is
+                                                  in them counts as soon as they are saved. `appd authority` adds others while the host runs
                                                   --threads: how many of this machine's cores it uses (four, or as many as APPD_THREADS says)
   build <path>...                                 build components into .appd/artifacts
   publish <path>... [--built] [--key <file>] [--only <a,b>]
@@ -41,10 +42,19 @@ usage: appd <command>
                                                   yours has their addresses and keys in a file of its own. Left out: none
   unenrol <app> <node> [--by <who>]               remove a device (lost, or sold): it is given nothing any more, and when it next connects it
                                                   deletes what it had. What was done on it and not sent yet is kept for a person to look at
-  secret (<name> (<value> | --back) | --from <file>)
+  secret (<name> (<value> | --file <file> | --back) | --from <file>)
                                                   keep a secret at the origin, for configurations that name it. Whatever runs with it has the
-                                                  new value from its next request on; --back: the value it had before the last change is the one
-                                                  again; --from: each in a JSON file of them, { "<name>": "<value>" }
+                                                  new value from its next request on; --file: what is in this file, such as a certificate with
+                                                  its key (PEM), which is refused where the two do not belong together or it has run out;
+                                                  --back: the value it had before the last change is the one again; --from: each in a JSON file
+                                                  of them, { "<name>": "<value>" }
+  authority (add <file> [--name <name>] | remove <name> | --back)
+                                                  believe the systems outside that show a certificate from an authority of your own, where a
+                                                  composition says `tls: own`, or believe them no longer. It counts from the next connection on,
+                                                  on every server. <file>: the authority's certificate (PEM), without its key; --name: what you
+                                                  call it, instead of what its file is called; --back: as it was before the last change
+  authorities                                     the authorities of your own that are believed here: each one's name, until when it is good, its
+                                                  fingerprint, and the file on the server if it is in one
   counts <app> [--minutes <n>] [--step <minutes>]
                                                   what its components counted (an hour, unless said), by version and by what is split
   times <app> [--within <ms>] [--minutes <n>] [--step <minutes>]

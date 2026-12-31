@@ -266,7 +266,7 @@ pub fn provide(file: &str) -> Done<()> {
     if !matches!(said, Json::Map(_)) { return Err(format!("{file}: secrets are written {{ \"<name>\": \"<value>\" }}").into()); }
     for (name, value) in said.entries() {
         let r = patiently(|| api("PUT", &format!("/_admin/secrets/{name}"), Some(&map([("value", Some(value.clone()))]))))?;
-        if r.status >= 300 { return Err(format!("the secret {name}: {}", r.status).into()); }
+        r.ok().map_err(|e| Wrong::from(format!("the secret {name}: {}", e.message)))?;
     }
     Ok(())
 }

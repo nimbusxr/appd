@@ -2,5 +2,6 @@
   "printer": { "url": "http://127.0.0.1:8086/printer" },
   "payments": { "url": "http://127.0.0.1:8789/v1", "key": "set-on-the-server-payments" },
   "fines": { "url": "http://127.0.0.1:8789/v1", "key": "set-on-the-server-fines" },
-  "deposits": { "url": "http://127.0.0.1:8789/v1", "key": "set-on-the-server-deposits" }
+  "deposits": { "url": "http://127.0.0.1:8789/v1", "key": "set-on-the-server-deposits" },
+  "archive": { "url": "https://origin.localhost:8446", "tls": "own", "certificate": "-----BEGIN CERTIFICATE-----\nMIIBrjCCAVSgAwIBAgIUWhrMYT0GhfK5HzjN0O7Gw6//Q+EwCgYIKoZIzj0EAwIw\nPTE7MDkGA1UEAwwyd2hvZXZlciB0aGUgYXJjaGl2ZSBsZXRzIGluLCBmb3IgYXBw\nZCdzIHRlc3RzIG9ubHkwIBcNMjYxMjMxMTQwNjMyWhgPMjEyNjEyMDcxNDA2MzJa\nMBYxFDASBgNVBAMMC3RoZSBjb3VudGVyMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcD\nQgAE6gtrOrqouoEOPpuqT5UhaYjKMIHqUlD6rxEjViOj42d/f4BSHGNW08M3UQE0\nacA6S/drxJi5cNwn3g6FOmVpDaNXMFUwEwYDVR0lBAwwCgYIKwYBBQUHAwIwHQYD\nVR0OBBYEFHz3IBofqyJhxeU3oQDuHy0YWfPDMB8GA1UdIwQYMBaAFJqQgl5+rlpi\niBkB1dvtwgvZPElAMAoGCCqGSM49BAMCA0gAMEUCIQC797+VpL7oUbxDfQWE3/kz\n2N7ebq57sTnaCeMv9yaTvwIgDMyI+VH1ewbqfca4O0TY3bsk37rOTfUMwba9pDDe\nMHM=\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgwvFbh9Dm1S7J8u2F\nF4DtnQ2jffcZxZJHpxcJwhlWtpWhRANCAATqC2s6uqi6gQ4+m6pPlSFpiMowgepS\nUPqvESNWI6PjZ39/gFIcY1bTwzdRATRpwDpL92vEmLlw3CfeDoU6ZWkN\n-----END PRIVATE KEY-----\n" }
 }

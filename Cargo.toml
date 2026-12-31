@@ -9,6 +9,7 @@ members = [
   "framework/edge",
   "framework/cli",                       # the command `appd`, one program
   "framework/relay",                     # what says "got it" before S3 does (ADR 56)
+  "framework/tls",                       # makes the encrypted connections that show a certificate, or trust an authority of one's own (ADR 161)
   "framework/server/confined",           # starts a server's process with only what it needs of its system (ADR 90)
   "sdk/rust",
   "sdk/conformance/rust",                # everything the SDK has, used once: the others are compared with it

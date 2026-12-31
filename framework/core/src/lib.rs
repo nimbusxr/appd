@@ -45,6 +45,7 @@
 pub mod after;
 pub mod api;
 pub mod assistants;
+pub mod authorities;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bindings;
 pub mod browsers;

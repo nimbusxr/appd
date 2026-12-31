@@ -13,11 +13,13 @@ x-program: &program { image: "node:26-alpine", init: true, volumes: ["..:/appd:r
 
 services:
   # HTTPS in front of the origin; the origin as if it were an older one, on 8444, and as if no device ever caught up with it, on 8445.
+  # On 8446 a system that is to be shown a certificate, and on 8447 one whose authority nobody was told of.
   https:
     <<: *to-origin
     image: haproxy:3.2-alpine
-    volumes: ["./https.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro", "./keys/origin.pem:/keys/origin.pem:ro", "./keys/origin.key.pem:/keys/origin.pem.key:ro"]
-    ports: ["127.0.0.1:8443-8445:8443-8445"]
+    volumes: ["./https.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro", "./keys/origin.pem:/keys/origin.pem:ro", "./keys/origin.key.pem:/keys/origin.pem.key:ro",
+      "./keys/certificates/let-in.pem:/keys/let-in.pem:ro", "./keys/certificates/another.pem:/keys/another.pem:ro"]
+    ports: ["127.0.0.1:8443-8447:8443-8447"]
     healthcheck: { <<: *soon, test: [CMD, nc, -z, 127.0.0.1, "8443"] }
   # Lines that fail: what an app or a page reaches the origin through, one way in for each scenario that cuts it or slows it down
   # (Toxiproxy), which lets a connection go away as a phone's does.

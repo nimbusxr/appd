@@ -58,13 +58,13 @@ jobs:
       # As framework/cli/appd builds it, but for the last step: to optimize the program as a whole takes half a minute, and nothing that is tested here.
       - run: |
           node framework/cli/build.mjs carried
-          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --quiet -p appd-cli
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --quiet -p appd-cli -p appd-tls
           touch target/release/appd.made
       # (The one in `languages` is built once more while the scenarios run, with what is kept of it here.)
       - run: |
           others=(); for it in examples/*/components/*/ examples/*/extensions/*/ acceptance/test-components/*/; do [ -f "$it/Cargo.toml" ] || others+=("$it"); done
           framework/cli/appd build framework/defaults examples/*/web acceptance/test-web examples/languages/kotlin "${others[@]}" > /dev/null
-      - run: tar --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/appd.tar.zst" .appd/artifacts dist node_modules target/release/appd target/release/appd.made
+      - run: tar --use-compress-program='zstd -T0 -3' -cf "$RUNNER_TEMP/appd.tar.zst" .appd/artifacts dist node_modules target/release/appd target/release/appd.made target/release/appd-tls
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: built-appd

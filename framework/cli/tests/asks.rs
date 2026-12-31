@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The commands that ask a host to do or to say something, each as somebody types it. `{key}` is a key file, `{file}` one that is not there yet.
-const ASKS: [&str; 34] = [
-    "publish shell", "trust library --key {key} --team books={key}", "asked", "asked library", "enrol library desk --key K --scopes main", "unenrol library desk", "secret library/door 1234", "secret library/door --back", "secret --from secrets.json", "operator add robin --key {key}", "operator remove robin", "operators --back", "counts library", "times library",
+const ASKS: [&str; 38] = [
+    "publish shell", "trust library --key {key} --team books={key}", "asked", "asked library", "enrol library desk --key K --scopes main", "unenrol library desk", "secret library/door 1234", "secret library/door --back", "secret --from secrets.json", "operator add robin --key {key}", "operator remove robin", "operators --back", "counts library", "times library", "authority add ours.pem", "authority remove ours", "authority --back", "secret library/door --file ours.pem",
     "let-in library reading --component reading/main/watched", "shut-out library reading", "steerers library", "claims library", "claims library --again c1", "settle library c1", "withdraw library --subject ada", "apply library.yaml", "install library main loans@1.0.0",
     "replace library main loans 1.0.1", "remove library main loans", "variant library main loans next loans@1.0.1 --percent 5", "promote library main loans next", "unvariant library main loans next", "assignment library", "status library", "structure library",
     "embeds library", "wiring library", "carry library {file}",
 ];
 /// Those that only look.
-const LOOKS: [&str; 13] = ["artifacts", "operators", "asked", "asked library", "counts library", "times library", "steerers library", "claims library", "assignment library", "status library", "structure library", "embeds library --json", "wiring library --json"];
+const LOOKS: [&str; 14] = ["artifacts", "operators", "asked", "asked library", "counts library", "times library", "steerers library", "claims library", "assignment library", "status library", "structure library", "embeds library --json", "wiring library --json", "authorities"];
 /// Those that ask no host, or run one.
 const ALONE: [&str; 6] = ["dev", "serve", "build", "keygen", "token", "composition"];
 
@@ -34,7 +34,7 @@ impl Host {
         let port = listener.local_addr().unwrap().port();
         let at = std::env::temp_dir().join(format!("appd-asks-{}-{port}", std::process::id()));
         fs::create_dir_all(&at).unwrap();
-        for (file, text) in [("library.yaml", "application: library\ncomponents:\n  loans: loans@1.0.0\n"), ("secrets.json", r#"{ "library/door": "1234" }"#)] { fs::write(at.join(file), text).unwrap(); }
+        for (file, text) in [("library.yaml", "application: library\ncomponents:\n  loans: loans@1.0.0\n"), ("secrets.json", r#"{ "library/door": "1234" }"#), ("ours.pem", "of the library\n")] { fs::write(at.join(file), text).unwrap(); }
         let sent = Arc::new(Mutex::new(String::new()));
         let host = Host { port, asked: asked.clone(), sent: sent.clone(), at };
         assert!(host.run("keygen key.json").0);
@@ -91,6 +91,16 @@ fn a_command_that_was_refused_has_failed_and_says_why() {
     let mut all: Vec<&str> = include_str!("../src/usage.txt").lines().filter(|line| line.starts_with("  ") && !line.starts_with("   ")).map(|line| line.trim().split(' ').next().unwrap()).collect();
     for them in [&mut known, &mut all] { them.sort(); them.dedup(); }
     assert_eq!(known, all);
+}
+/// An authority vouches with its key, and nobody else ever needs that.
+#[test]
+fn a_private_key_beside_an_authoritys_certificate_is_not_sent() {
+    let host = Host::new(|_, _| DID);
+    assert!(host.run("authority add ours.pem --name library").0 && host.heard() == HashMap::from([("PUT /_admin/authorities/library".to_string(), 1)]) && host.sent.lock().unwrap().contains("of the library"));
+    fs::write(host.at.join("both.pem"), "-----BEGIN PRIVATE KEY-----\nmade-up\n-----END PRIVATE KEY-----\n").unwrap();
+    let (ok, printed, said) = host.run("authority add both.pem");
+    assert!(!ok && printed.is_empty() && said.contains("there is a private key in both.pem, and nothing was sent") && !said.contains("made-up"), "{said}");
+    assert_eq!(host.heard(), HashMap::new());
 }
 #[test]
 fn where_nobody_answers_that_is_said_at_once() {

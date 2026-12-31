@@ -14,6 +14,8 @@ path = "src/main.rs"
 [dependencies]
 # What is hashed and signed, and how: the same code that the host judges it by.
 appd-core = { path = "../core" }
+# What makes a host's encrypted connections that take a certificate, or an authority of the operator's own.
+appd-tls = { path = "../tls" }
 # What gives a component in a language that expects a system what it may have of one.
 appd-wasi-join = { path = "../../sdk/wasi/join" }
 serde = { version = "1", features = ["derive"] }
