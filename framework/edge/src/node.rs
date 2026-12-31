@@ -260,7 +260,8 @@ pub struct Node {
     left: AtomicU64,
     /// One request at a time runs here.
     pub(crate) serial: Turn,
-    /// Another node did something for whoever uses this one, which the copies here may lack (`one`).
+    /// The copies here may lack something that was done already (`Db::lacked`), which `one` looks for: another node did it for whoever uses
+    /// this one, or this node ended before it had done it again on copies that had come.
     pub(crate) lacking: AtomicBool,
     /// Changes made here, by name, that the origin may have made as well: it was asked for them and did not answer, or says that it is
     /// still at them. (On no disk: of what waits when a node starts nobody knows, until it is sent.)
@@ -1712,10 +1713,15 @@ impl Node {
             }
             // What it wrote is a guess until the origin has run the same request.
             let kept_as = (changes && keep && response.status < 400 && (known || outside || !wrote.is_empty()) && !self.config.on_its_own()).then(|| queued("run"));
-            // Whoever is given a copy of what it wrote hears that it is in there.
-            if let Some(id) = kept_as.as_ref().map(|q| q.id.as_str()).or(named.map(|(id, _)| id)).filter(|_| changes && response.status < 400 && self.config.enrolled()) {
+            // Where the copies here lacked it, they have it from here on, and that is stored with what it wrote.
+            if let Some(q) = named.filter(|(id, _)| changes && db.lacks_no_more(id)).and_then(|(id, _)| db.request(id)).filter(|q| q.mode != "with") {
+                db.touched(&q, exec.touched());
+            }
+            // Whoever is given a copy of what it wrote hears that it is in there, and whoever does it again here finds it: in a record that was left as it
+            // is (`takes`). (On somebody's own device nobody would take it away again from one that is settled by merge, and it is in there once anyway.)
+            if let Some(id) = kept_as.as_ref().map(|q| q.id.as_str()).or(named.map(|(id, _)| id)).filter(|_| changes && response.status < 400 && !self.config.on_its_own()) {
                 let these = Unsent::from([(made.counted.clone().unwrap_or_else(|| self.key.public()), BTreeMap::from([(id.to_string(), now_ms())]))]);
-                wrote.iter().for_each(|name| db.has_now(name, &these, false));
+                wrote.iter().filter(|name| self.config.enrolled() || db.doc(name).is_none()).for_each(|name| db.has_now(name, &these, false));
             }
             if let Some(mut q) = kept_as {
                 // (Its component saw what came of it, and perhaps of others after it: it is no answer to who asked for it.)
@@ -2211,7 +2217,8 @@ impl Node {
             return Ok(false);
         }
         if all.is_none() {
-            let done: Vec<Queued> = db.waiting().into_iter().filter(|q| q.mode != "queue").collect();
+            // (What the copies here lack is still to be done on them, though the origin may have heard of it by now and have it in these.)
+            let done: Vec<Queued> = db.waiting().into_iter().filter(|q| q.mode != "queue").chain(db.lacked()).collect();
             if done.iter().any(|q| q.touched.is_none()) {
                 return Ok(false);
             }
@@ -2231,8 +2238,11 @@ impl Node {
         // (All that waits is read only where there is such a record: this is done with the answer to each change.)
         let waits = if refused.iter().any(taken_away) { db.waiting() } else { Vec::new() };
         let owed_there = |name: &String| taken_away(name) && waits.iter().any(|q| q.mode == "run" && q.state == "pending" && (wrote_in(q, name) || q.counted.contains_key(name)));
-        let all_go = !refused.iter().any(owed_there);
-        refused.retain(|name| !owed_there(name));
+        // These stay as they are here, and so do those of which it is not known what is in the origin's copy.
+        let owes: Vec<String> = refused.iter().filter(|name| owed_there(name)).cloned().collect();
+        let all_go = owes.is_empty();
+        refused.retain(|name| !owes.contains(name));
+        let stay: BTreeSet<String> = made_there.into_iter().chain(owes).collect();
         // What is here may have come later than this was made (framework/core/src/nodes.rs, `newer`).
         let at = |e: &Value| serde_json::from_value::<Written>(e["at"].clone()).ok();
         let had = entities.len() + refused.len();
@@ -2277,7 +2287,7 @@ impl Node {
             if let Some((said, unheard)) = all.filter(|(said, _)| said["generation"].is_u64()) {
                 unheard.iter().filter(|(id, _)| said["unheard"].as_array().is_none_or(|still| !still.contains(&json!(id)))).for_each(|(id, names)| db.heard_of(id, names));
             }
-            let emptied = db.take_copy(&entities, now_ms(), all.is_some());
+            let emptied = db.take_copy(&entities, now_ms(), all.map(|_| &stay));
             // (Of what was changed here and is still to be sent the origin knows nothing yet.)
             let (waiting, exec) = (db.waiting(), self.exec.read().unwrap().clone());
             for (name, these, said) in &in_plain {
@@ -2294,6 +2304,11 @@ impl Node {
             }
             if all.is_some() && all_go {
                 db.set_meta("held_as", &self.runs(&db));
+            }
+            if all.is_some() {
+                // What still waits was done on top of the old copies, and these lack it. Whatever else those lacked is in these.
+                db.lacks_nothing()?;
+                waiting.iter().filter(|q| ["run", "with"].contains(&q.mode.as_str())).try_for_each(|q| db.lacks(&q.id))?;
             }
             whole.commit()?;
             refused || emptied
@@ -2312,11 +2327,9 @@ impl Node {
             db.leave_nothing_beside();
         }
         if all.is_some() {
-            // What is still waiting was done on top of the old copy: do it again on the new.
-            self.lacking.store(false, Ordering::SeqCst);
-            let waiting = db.waiting();
             drop(db);
-            self.redo(waiting);
+            self.lacking.store(false, Ordering::SeqCst);
+            self.redo();
         }
         Ok(true)
     }
@@ -2368,13 +2381,12 @@ impl Node {
         }
     }
 
-    /// Whoever is to run something here has the turn. What another node did for whoever uses this one, and is in no copy here yet, is
-    /// done here first: they were told so, and it is on their screen whatever becomes of that node.
+    /// Whoever is to run something here has the turn. What was done already and is in no copy here yet is done here first, at another node
+    /// for whoever uses this one, say: they were told so, and it is on their screen whatever becomes of that node.
     pub(crate) fn one(&self) -> impl Drop + '_ {
         let one = self.serial.take();
         if self.lacking.swap(false, Ordering::SeqCst) {
-            let waiting = self.waiting();
-            self.redo(waiting.into_iter().filter(|q| q.mode == "with").collect());
+            self.redo();
         }
         one
     }
@@ -2396,26 +2408,36 @@ impl Node {
         let via = q.via.as_ref()?;
         Some(Asker { node: serde_json::from_value(via["node"].clone()).ok()?, grant: None, promised: None, via: via.clone(), followed: Vec::new() })
     }
-    /// Do these again on the copies that are here now, one after the other as they were done: what this node did, and what another did
-    /// for whoever uses it, where these lack it.
-    fn redo(&self, waiting: Vec<Queued>) {
-        for q in waiting {
-            let with = q.mode == "with";
-            let lacks = || { let has = self.db.lock().having(&q.id); q.touched.iter().flatten().any(|(name, wrote)| *wrote && !has.contains_key(name)) };
-            if !(q.mode == "run" || with && lacks()) {
-                continue;
-            }
+    /// Do again what the copies here lack, one after the other as it was done: what this node did, and what another did for whoever uses it.
+    /// A node may end in the middle of this. Each is taken off the list in the same step in which it is in the copies, so that whoever
+    /// starts anew goes on with the next, and nothing is in there twice.
+    fn redo(&self) {
+        // (Shut, or with nothing to run yet, a node could do none of it. It stays on the list.)
+        if self.exec.read().unwrap().is_none() || self.shut().is_some() {
+            self.lacking.store(true, Ordering::SeqCst);
+            return;
+        }
+        let lacked = self.db.lock().lacked();
+        lacked.iter().for_each(|q| self.redo_one(q));
+    }
+    fn redo_one(&self, q: &Queued) {
+        // (Another node may have said by now that its copy had it.)
+        let has = |q: &Queued| { let has = self.db.lock().having(&q.id); q.touched.iter().flatten().all(|(name, wrote)| !wrote || has.contains_key(name)) };
+        if q.mode != "with" || !has(q) {
             let (path, query) = q.path.split_once('?').unwrap_or((&q.path, ""));
             // With the clock readings and ids it had the first time: what it made then
             // (a session's token, say) is what it makes now.
-            let runs = Runs { given: serde_json::from_str(&q.inputs).ok(), named: Some((&q.id, None)), quiet: true, ..Runs::default() };
-            let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, runs, self.showed_for(&q).as_ref(), self.asked_through(&q).as_ref(), false, &mut None);
-            // (What another did touched there what it touched.)
-            let exec = self.exec.read().unwrap().clone().filter(|_| !with);
-            if let Some(exec) = exec {
-                self.db.lock().touched(&q, exec.touched());
+            let mut runs = Runs { given: serde_json::from_str(&q.inputs).ok(), named: Some((&q.id, None)), quiet: true, ..Runs::default() };
+            let (shows, on) = (self.showed_for(q), self.asked_through(q));
+            while let Err(needs) = self.here_now(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, &runs, shows.as_ref(), on.as_ref(), false, &mut None) {
+                // (Its component cannot be had just now. It stays on the list, for the next copies or the next start.)
+                if self.gets(needs, &mut runs).is_err() {
+                    return;
+                }
             }
         }
+        // (It wrote nothing this time, or was there.)
+        self.db.lock().lacks_no_more(&q.id);
     }
 
     /// What this node runs, by name: which composition, and what of it.
@@ -3241,7 +3263,7 @@ mod tests {
             for node in [&page, &origin] {
                 let db = node.db.lock();
                 db.set_meta("enrolment", "the origin's word");
-                db.take_copy(&[("app/main/book/one".into(), Some(1), vec![("title".into(), json!("Middlemarch"))])], 1, true);
+                db.take_copy(&[("app/main/book/one".into(), Some(1), vec![("title".into(), json!("Middlemarch"))])], 1, Some(&Default::default()));
             }
             for _ in 0..3 {
                 page.force(true, false);
@@ -4314,6 +4336,138 @@ mod tests {
         node.answer(&Incoming { method: method.into(), path: "/app/main/loans".into(), query: String::new(), headers: vec![("x-appd-copies".into(), "as an app says".into())], body: b"{}".to_vec() }, None)
     }
 
+    /// A component that gives turns: it adds one to what its record "one" counts, and says "here", with 201. (Its record is asked with "entity" in
+    /// the question.)
+    fn counts() -> Vec<u8> {
+        let (gets, puts, asks) = (r#"{"op":"state.get","key":"n"}"#, r#"{"op":"state.put","key":"n","value":0}"#, r#"{"op":"entity","kind":"list","id":"one","method":"add","args":[]}"#);
+        let says = r#"{"ok":{"status":201,"body":"here"}}"#;
+        let data = |text: &str| text.replace('"', "\\22");
+        wat::parse_str(format!(
+            r#"(module
+                (import "appd" "input_len" (func $length (result i32))) (import "appd" "input_read" (func $read (param i32)))
+                (import "appd" "call" (func $call (param i32 i32) (result i32))) (import "appd" "result_read" (func $result (param i32))) (import "appd" "output" (func $output (param i32 i32)))
+                (memory (export "memory") 1) (data (i32.const 0) "{}") (data (i32.const 128) "{}") (data (i32.const 256) "{}") (data (i32.const 512) "{}")
+                (func (export "appd_handle") (local $at i32)
+                    (local.set $at (i32.add (i32.const 2048) (call $length)))
+                    (call $read (i32.const 2048))
+                    (call $output (i32.const 512) (i32.const {}))
+                    (loop $next
+                        (if (i64.eq (i64.load (local.get $at)) (i64.const {})) (then
+                            (local.set $at (call $call (i32.const 0) (i32.const {})))
+                            (call $result (i32.const 1024))
+                            (i32.store8 (i32.const {}) (i32.add (i32.const 1) (i32.load8_u (i32.add (i32.const 1022) (local.get $at)))))
+                            (drop (call $call (i32.const 128) (i32.const {}))) return))
+                        (local.set $at (i32.sub (local.get $at) (i32.const 1)))
+                        (br_if $next (i32.ge_u (local.get $at) (i32.const 2048))))
+                    (drop (call $call (i32.const 256) (i32.const {})))))"#,
+            data(gets), data(puts), data(asks), data(says), says.len(), i64::from_le_bytes(*b"\"entity\""), gets.len(), 128 + puts.len() - 2, puts.len(), asks.len(),
+        )).unwrap()
+    }
+
+    /// A node cut off, with the component `counts` and what it keeps in this folder: an operator's, or somebody's own device.
+    fn counting(folder: &std::path::Path, enrolled: bool) -> Arc<Node> {
+        let signs = sign::Key::from_seed([2; 32]);
+        let node = opened(folder, enrolled);
+        let mut bundle: Value = serde_json::from_str(bundle_of(&signs, 1, &[("keys", &counts())])["payload"].as_str().unwrap()).unwrap();
+        (bundle["scopes"], bundle["snapshot"]["episodes"]["keys"]["entities"]) = (json!(enrolled.then_some(["main"])), json!({ "list": { "schema": 1, "reads": [1], "copy": true, "begin": true } }));
+        node.take(&bundle, &signs.public(), false).unwrap();
+        let is: Enrolled = serde_json::from_value(json!({ "name": "a", "key": node.key.public(), "scopes": ["main"] })).unwrap();
+        let word = appd_core::present::enrolment("app", &is, now_ms(), 60_000);
+        node.db.lock().set_meta("enrolment", &json!({ "payload": word.payload, "key": signs.public(), "signature": signs.sign(&word.message) }).to_string());
+        node
+    }
+    fn opened(folder: &std::path::Path, enrolled: bool) -> Arc<Node> {
+        let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: enrolled.then(|| vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: None, remembers: false };
+        let node = Node::open("a", config, Some(folder.to_str().unwrap())).unwrap();
+        node.force(false, false);
+        node
+    }
+    fn turn(node: &Node) -> u16 {
+        node.handle(&Incoming { method: "POST".into(), path: "/app/main/keys".into(), query: String::new(), headers: Vec::new(), body: b"{}".to_vec() }).status
+    }
+
+    /// A machine gave three turns while it was cut off, and has the origin's copy now, in which there are two. It dies before it has given
+    /// all of its own again on that, wherever it was, and whoever comes next has the turn after all of them.
+    #[test]
+    fn a_node_that_dies_while_it_does_again_what_waits_goes_on_where_it_was() {
+        const LIST: &str = "app/main/list/one";
+        let folder = std::env::temp_dir().join(format!("appd-dies-{}", sign::uuid()));
+        let given = |node: &Node| node.db.lock().state_get(LIST, "n").unwrap().unwrap();
+        for died_after in 0..=3 {
+            let (first, second) = (folder.join(format!("{died_after}")), folder.join(format!("{died_after}-again")));
+            [&first, &second].iter().for_each(|at| std::fs::create_dir_all(at).unwrap());
+            let node = counting(&first, true);
+            let has = |n: u32| json!({ "name": LIST, "schema": 1, "state": [{ "key": "n", "value": n }] });
+            let said = json!({ "generation": 1 });
+            assert!(node.takes(&node.since(), vec![has(0)], vec![], Some((&said, &BTreeMap::new()))).unwrap());
+            assert_eq!((0..3).map(|_| turn(&node)).collect::<Vec<_>>(), [201; 3]);
+            assert_eq!(given(&node), json!(3));
+            // (It does as much of it as it gets to.)
+            let exec = node.exec.write().unwrap().take();
+            assert!(node.takes(&node.since(), vec![has(2)], vec![], Some((&said, &BTreeMap::new()))).unwrap());
+            *node.exec.write().unwrap() = exec;
+            let lacked = node.db.lock().lacked();
+            assert_eq!((given(&node), lacked.len()), (json!(2), 3));
+            lacked.iter().take(died_after).for_each(|q| node.redo_one(q));
+            // What is on its disk is all that whoever starts anew has.
+            node.db.lock().leave_nothing_beside();
+            for file in std::fs::read_dir(&first).unwrap().flatten() {
+                std::fs::copy(file.path(), second.join(file.file_name())).unwrap();
+            }
+            let anew = opened(&second, true);
+            assert_eq!((turn(&anew), given(&anew)), (201, json!(6)), "it died after {died_after}");
+            assert!(anew.db.lock().lacked().is_empty());
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A machine gave three turns while it was cut off, and then the origin heard of the first. It dies, and whoever starts anew knows of the two others only
+    /// that the origin may have them: it leaves its record as it is, and in that is all that it ever did. (`enrolled`: or somebody's own device.)
+    #[test]
+    fn what_the_origin_heard_of_is_still_in_a_record_that_is_left_as_it_is() {
+        const LIST: &str = "app/main/list/one";
+        for enrolled in [true, false] {
+            let folder = std::env::temp_dir().join(format!("appd-stays-{}", sign::uuid()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let node = counting(&folder, enrolled);
+            let (said, has) = (json!({ "generation": 1 }), |n: u32| vec![json!({ "name": LIST, "schema": 1, "state": [{ "key": "n", "value": n }] })]);
+            assert!(node.takes(&node.since(), has(0), vec![], Some((&said, &BTreeMap::new()))).unwrap());
+            assert_eq!((0..3).map(|_| turn(&node)).collect::<Vec<_>>(), [201; 3]);
+            let waits = node.waiting();
+            node.db.lock().settle(&waits[0].id, "applied", 201, "{}", now_ms());
+            node.unsure.lock().unwrap().extend(waits[1..].iter().map(|q| q.id.clone()));
+            // The origin's copy may have one, two or three of them in it, and nobody here knows.
+            for n in 1..=3 {
+                assert!(node.takes(&node.since(), has(n), vec![], Some((&said, &BTreeMap::new()))).unwrap());
+                assert_eq!(node.db.lock().state_get(LIST, "n").unwrap(), Some(json!(3)), "enrolled: {enrolled}, and the origin had {n}");
+            }
+            // It has said now what became of them, and its next copy counts.
+            waits[1..].iter().for_each(|q| node.db.lock().settle(&q.id, "applied", 201, "{}", now_ms()));
+            assert!(node.takes(&node.since(), has(5), vec![], Some((&said, &BTreeMap::new()))).unwrap());
+            assert_eq!((turn(&node), node.db.lock().state_get(LIST, "n").unwrap()), (201, Some(json!(6))));
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+    }
+
+    /// What the copies here lack is on its list until it is done on them. The origin may hear of it first, and has it in what it sends from then
+    /// on: with the answer to another change that record is left as it is, and once all is asked for there is nothing left to do again.
+    #[test]
+    fn what_the_origin_has_heard_of_meanwhile_is_not_done_again_on_a_copy_that_has_it() {
+        let node = runs("http://127.0.0.1:9");
+        node.db.lock().take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("before"))])], 1, Some(&Default::default()));
+        done(&node, "lent", Some(LOAN));
+        {
+            let db = node.db.lock();
+            db.lacks("lent").unwrap();
+            db.settle("lent", "applied", 201, "{}", 3);
+        }
+        let copies = || vec![copy_of(LOAN, "ada", Value::Null)];
+        assert!(node.takes(&node.since(), copies(), vec![], None).unwrap());
+        assert_eq!((reader(&node, LOAN), node.db.lock().lacked().len()), (json!("before"), 1));
+        assert!(node.takes(&node.since(), copies(), vec![], Some((&json!({ "generation": 1 }), &BTreeMap::new()))).unwrap());
+        assert_eq!((reader(&node, LOAN), node.db.lock().lacked().len()), (json!("ada"), 0));
+    }
+
     /// Whoever asked hears the answer and nothing else, and what was changed is here by then.
     #[test]
     fn what_a_change_wrote_is_here_before_its_answer_is_handed_on() {
@@ -4380,7 +4534,7 @@ mod tests {
     fn a_copy_that_comes_with_an_answer_undoes_nothing_of_what_waits_here() {
         let (other, copies) = ("app/main/loans/jane", || vec![copy_of(LOAN, "ada", Value::Null), copy_of("app/main/loans/jane", "ada", Value::Null)]);
         let node = runs("http://127.0.0.1:9");
-        node.db.lock().take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("before"))])], 1, true);
+        node.db.lock().take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("before"))])], 1, Some(&Default::default()));
         done(&node, "lent", Some(LOAN));
         node.db.lock().state_put(LOAN, "reader", &json!("lent here")).unwrap();
         assert!(node.takes(&node.since(), copies(), vec![], None).unwrap());
@@ -4401,7 +4555,7 @@ mod tests {
             let node = runs(&gives(|_| Some(json!({ "generation": 1, "entities": [], "refused": [LOAN] }))).0);
             {
                 let db = node.db.lock();
-                db.take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("ada"))])], 1, true);
+                db.take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("ada"))])], 1, Some(&Default::default()));
                 signed_in.into_iter().for_each(|scope| db.note_session(scope, &json!({ "authorization": "Bearer grace" }), 1));
             }
             lends(&node, "POST");
@@ -4415,7 +4569,7 @@ mod tests {
     fn a_record_of_a_scope_that_was_taken_from_a_node_stays_until_what_was_done_to_it_was_sent() {
         let (node, taken, said) = (runs_in("http://127.0.0.1:9", Some(vec!["main".into()])), ["app/annex/loans/emma", "app/annex/loans/ada"], json!({ "generation": 1 }));
         let has = |node: &Node| taken.map(|name| node.db.lock().holds(name).is_some());
-        node.db.lock().take_copy(&taken.map(|name| (name.to_string(), Some(1), vec![("reader".to_string(), json!("grace"))])), 1, true);
+        node.db.lock().take_copy(&taken.map(|name| (name.to_string(), Some(1), vec![("reader".to_string(), json!("grace"))])), 1, Some(&Default::default()));
         done(&node, "lent", Some(taken[0]));
         let refused = || node.takes(&node.since(), Vec::new(), taken.iter().map(|name| json!(name)).collect(), Some((&said, &BTreeMap::new()))).unwrap();
         for _ in 0..2 {
@@ -4426,7 +4580,7 @@ mod tests {
         assert!(refused());
         assert_eq!((has(&node), node.db.lock().meta("held_as").is_some()), ([false, false], true));
         // In a scope that it holds a record that is not its to hold goes at once, as ever: its team said so.
-        node.db.lock().take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("grace"))])], 1, true);
+        node.db.lock().take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("grace"))])], 1, Some(&Default::default()));
         done(&node, "returned", Some(LOAN));
         assert!(node.takes(&node.since(), Vec::new(), vec![json!(LOAN)], Some((&said, &BTreeMap::new()))).unwrap());
         assert!(node.db.lock().holds(LOAN).is_none());
@@ -4443,7 +4597,7 @@ mod tests {
             "artifact": { "name": "desk", "version": "1.0.0", "digest": "desk" }, "config": null, "view": {}, "provides": {}, "entities": { "loans": { "schema": 1, "reads": [1], "copy": true }, "cards": { "schema": 1, "reads": [1], "copy": { "when": ["at-home"] } } } });
         let snapshot = serde_json::from_value(json!({ "episodes": { "main/desk#1": desk }, "routes": {}, "tables": {}, "splits": {} })).unwrap();
         *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Holder { scopes: node.config.scopes.clone(), ..Holder::default() }, &node.key.public(), 1, snapshot, node.db.clone(), None, false, Default::default()).unwrap()));
-        node.db.lock().take_copy(&[("app/main/loans/jane".into(), Some(1), vec![("reader".into(), json!("grace"))])], 1, true);
+        node.db.lock().take_copy(&[("app/main/loans/jane".into(), Some(1), vec![("reader".into(), json!("grace"))])], 1, Some(&Default::default()));
         let on = Asker { node: Enrolled { name: "b".into(), key: "b".into(), scopes: vec!["main".into()], alone: None, asks: vec![], left: Default::default() }, grant: None, promised: None, via: Value::Null, followed: Vec::new() };
         let said = node.answer(&Incoming { method: "POST".into(), path: "/app/main/loans".into(), query: String::new(), headers: vec![("x-appd-copies".into(), "enrolled".into())], body: b"{}".to_vec() }, Some(&on));
         assert_eq!(asked.lock().unwrap()[0].1.as_deref(), Some("enrolled"));
