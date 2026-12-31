@@ -81,7 +81,7 @@ fn start(text: &str) -> Option<u16> {
     let config = Config {
         pages: false, origin: get("origin").or_else(|| get("bundle").map(|_| String::new()))?.trim_end_matches('/').to_string(), alone: said["alone"] == Value::Bool(true), carried: get("bundle"), caches: get("caches"), remembers: said["remembers"] == Value::Bool(true), app: get("app")?,
         scopes: list("scopes"), says: get("says"), peers: list("peers").unwrap_or_default().iter().map(|url| url.trim_end_matches('/').to_string()).collect(), key: get("key"),
-        operator: None, first: Vec::new(), authority: get("authority"), plain: false, outside: Default::default(),
+        operator: None, first: Vec::new(), authority: get("authority"), plain: false,
     };
     // Enrolling asks the origin for the first bundle, in the background: with no connection
     // the node starts with what it kept from last time.

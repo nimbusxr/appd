@@ -7,10 +7,10 @@
 # them. GET /ready on it says whether this one may be counted on.
 #
 # On a developer's machine (framework/cli/edge.mjs) it has no bucket, and keeps what it has in a folder:
-#   workerd serve --experimental -I framework/host/own framework/host/server.capnp -d do-storage=<folder>
+#   workerd serve --experimental -I framework/host/own framework/host/server.capnp -d do-storage=<folder> -d asks=<folder>
 #
-# Which systems outside it asks by itself is in a file `outside.json` in one of the folders that are named with -I: the operator's, or the empty one
-# in own/.
+# Which systems outside it asks by itself is in `asks.json` in the folder `asks`, if it has one, and may change while this runs: whoever starts this puts there
+# what the operator says (framework/relay/src/outside.rs, framework/cli/edge.mjs), and is asked for that folder.
 using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
@@ -18,6 +18,7 @@ const config :Workerd.Config = (
     (name = "server", worker = .server),
     # workerd's own name for it: whoever joins others by the command line has to have a disk called this.
     (name = "do-storage", disk = (writable = true)),
+    (name = "asks", disk = (writable = false)),
     (name = "outside", network = .outside),
   ],
   sockets = .sockets,
@@ -59,9 +60,9 @@ const server :Workerd.Worker = (
     (name = "ALLOW_PLAIN_HTTP", fromEnvironment = "APPD_ALLOW_PLAIN_HTTP"),
     # The file of the authority this server was started with, if it believes no other.
     (name = "AUTHORITY", fromEnvironment = "APPD_AUTHORITY"),
-    # The addresses and keys of the systems outside that its own node asks by itself (framework/core/src/outside.rs, `own`): from a file, so that
-    # they are in nobody's environment.
-    (name = "ASKS", json = embed "/outside.json"),
+    # The addresses and keys of the systems outside that its own node asks by itself (framework/core/src/outside.rs, `Set`): from a file, so that
+    # they are in nobody's environment, and that is read again every second.
+    (name = "ASKS", service = "asks"),
     (name = "VERSION", fromEnvironment = "APPD_VERSION"),
     # The name of the machine or container this runs in.
     (name = "SERVER", fromEnvironment = "HOSTNAME"),

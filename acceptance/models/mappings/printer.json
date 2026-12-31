@@ -12,6 +12,37 @@
       }
     },
     {
+      "name": "slip-upstairs",
+      "request": { "method": "POST", "urlPathPattern": "/printer-upstairs/[a-z-]+/slips" },
+      "response": {
+        "status": 201,
+        "headers": { "content-type": "application/json" },
+        "body": "{ \"printed\": \"{{jsonPath request.body '$.text'}}, upstairs\" }",
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "name": "slip-in-hand",
+      "request": { "method": "POST", "urlPath": "/printer/in-hand/slips" },
+      "response": { "status": 201, "headers": { "content-type": "application/json" }, "jsonBody": { "printed": "where it began" }, "fixedDelayMilliseconds": 6000 },
+      "scenarioName": "in-hand",
+      "newScenarioState": "asked"
+    },
+    {
+      "name": "in-hand",
+      "request": { "method": "GET", "urlPath": "/printer/in-hand" },
+      "response": { "status": 200, "headers": { "content-type": "application/json" }, "jsonBody": { "asked": 0 } },
+      "scenarioName": "in-hand",
+      "requiredScenarioState": "Started"
+    },
+    {
+      "name": "in-hand",
+      "request": { "method": "GET", "urlPath": "/printer/in-hand" },
+      "response": { "status": 200, "headers": { "content-type": "application/json" }, "jsonBody": { "asked": 1 } },
+      "scenarioName": "in-hand",
+      "requiredScenarioState": "asked"
+    },
+    {
       "name": "slip-unanswered",
       "request": { "method": "POST", "urlPath": "/printer/unanswered/slips" },
       "response": { "fault": "EMPTY_RESPONSE" }

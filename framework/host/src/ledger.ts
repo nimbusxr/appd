@@ -31,7 +31,7 @@ const DEVICES_KEPT = 5000;
  *  calls itself. The operator enrolled some, by key. The rest are people's own, and nobody's
  *  to list: they are counted, by what they call themselves. */
 export interface Contacts {
-  enrolled: Record<string, { says: string | null; has: number | null; first: number; asked: number }>;
+  enrolled: Record<string, { says: string | null; has: number | null; first: number; asked: number; problem?: string }>;
   own: { says: string | null; known: number; lately: number; latest: number | null; has: Record<string, number> }[];
 }
 
@@ -46,6 +46,8 @@ export class Ledger extends DurableObject<Env> {
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS numbered (id TEXT PRIMARY KEY, at INTEGER, kept TEXT)");
     ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS numbered_at ON numbered (at)");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS asked (key TEXT PRIMARY KEY, enrolled INTEGER, says TEXT, generation INTEGER, first INTEGER, seen INTEGER)");
+    // (An earlier appd made that table without the last one.)
+    if (![...ctx.storage.sql.exec("PRAGMA table_info(asked)")].some(({ name }) => name === "problem")) ctx.storage.sql.exec("ALTER TABLE asked ADD COLUMN problem TEXT");
   }
   /** The last number of a sequence that was given out. */
   private last(key: string): number {
@@ -133,17 +135,17 @@ export class Ledger extends DurableObject<Env> {
     this.ctx.storage.sql.exec("INSERT INTO withdrawn (what, who, at, by) VALUES (?, ?, ?, ?) ON CONFLICT (what, who) DO UPDATE SET at = excluded.at, by = excluded.by", what, who, at, by);
     return { what, who, at, by };
   }
-  /** A node asked for what it should hold: note that it did, when, what it calls itself and
-   *  which composition it says it has. A node asks every few seconds; one that says nothing
+  /** A node asked for what it should hold: note that it did, when, what it calls itself,
+   *  which composition it says it has, and what is wrong where an operator has to see to it (an earlier appd says nothing of that). A node asks every few seconds; one that says nothing
    *  new is written down at most once a minute. A node the operator did not enrol is
    *  anybody's, so those kept are bounded: the ones that asked in the last thirty days, and of
    *  those the latest few thousand. */
-  contact(key: string, enrolled: boolean, says: string | null, generation: number | null, now: number): void {
+  contact(key: string, enrolled: boolean, says: string | null, generation: number | null, now: number, problem: string | null = null): void {
     const sql = this.ctx.storage.sql;
-    const had = sql.exec("SELECT enrolled, says, generation, seen FROM asked WHERE key = ?", key).toArray()[0];
-    if (had && !!had.enrolled === enrolled && had.says === says && had.generation === generation && now - (had.seen as number) < CONTACT_EVERY_MS) return;
-    if (had) { sql.exec("UPDATE asked SET enrolled = ?, says = ?, generation = ?, seen = ? WHERE key = ?", enrolled ? 1 : 0, says, generation, now, key); return; }
-    sql.exec("INSERT INTO asked (key, enrolled, says, generation, first, seen) VALUES (?, ?, ?, ?, ?, ?)", key, enrolled ? 1 : 0, says, generation, now, now);
+    const had = sql.exec("SELECT enrolled, says, generation, seen, problem FROM asked WHERE key = ?", key).toArray()[0];
+    if (had && !!had.enrolled === enrolled && had.says === says && had.generation === generation && had.problem === problem && now - (had.seen as number) < CONTACT_EVERY_MS) return;
+    if (had) { sql.exec("UPDATE asked SET enrolled = ?, says = ?, generation = ?, seen = ?, problem = ? WHERE key = ?", enrolled ? 1 : 0, says, generation, now, problem, key); return; }
+    sql.exec("INSERT INTO asked (key, enrolled, says, generation, first, seen, problem) VALUES (?, ?, ?, ?, ?, ?, ?)", key, enrolled ? 1 : 0, says, generation, now, now, problem);
     sql.exec("DELETE FROM asked WHERE enrolled = 0 AND seen < ?", now - DEVICES_KEPT_MS);
     sql.exec("DELETE FROM asked WHERE enrolled = 0 AND key NOT IN (SELECT key FROM asked WHERE enrolled = 0 ORDER BY seen DESC LIMIT ?)", DEVICES_KEPT);
   }
@@ -152,7 +154,7 @@ export class Ledger extends DurableObject<Env> {
   contacts(now: number): Contacts {
     const sql = this.ctx.storage.sql;
     const enrolled: Contacts["enrolled"] = {};
-    for (const r of sql.exec("SELECT key, says, generation, first, seen FROM asked WHERE enrolled = 1")) enrolled[r.key as string] = { says: (r.says as string | null) ?? null, has: (r.generation as number | null) ?? null, first: r.first as number, asked: r.seen as number };
+    for (const r of sql.exec("SELECT key, says, generation, first, seen, problem FROM asked WHERE enrolled = 1")) enrolled[r.key as string] = { says: (r.says as string | null) ?? null, has: (r.generation as number | null) ?? null, first: r.first as number, asked: r.seen as number, ...(r.problem ? { problem: r.problem as string } : {}) };
     const own = new Map<string, Contacts["own"][number]>();
     for (const r of sql.exec("SELECT says, generation, COUNT(*) AS n, MAX(seen) AS latest, SUM(CASE WHEN seen >= ? THEN 1 ELSE 0 END) AS lately FROM asked WHERE enrolled = 0 GROUP BY says, generation", now - 3_600_000)) {
       const says = (r.says as string | null) ?? null, one = own.get(says ?? "") ?? { says, known: 0, lately: 0, latest: null, has: {} };

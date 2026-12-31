@@ -265,6 +265,16 @@ pub extern "C" fn errands() {
     }
 }
 
+/// What this server goes by of the systems outside, whenever that is another (`Node::hears`): `Set` in framework/core/src/outside.rs, in JSON. Nothing is
+/// changed by what is none.
+#[no_mangle]
+pub extern "C" fn hears(at: *mut u8, len: usize) {
+    begin();
+    if let Some((node, set)) = node().zip(serde_json::from_slice(&handed(at, len)).ok()) {
+        node.hears(&set);
+    }
+}
+
 /// The server was told to stop: that round ends with what is under way (`Node::stops`).
 #[no_mangle]
 pub extern "C" fn stops() {

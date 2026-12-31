@@ -2,7 +2,7 @@
   "name": "turns",
   "version": "1.0.0",
   "embed": true,
-  "sequences": { "tickets": { "lease": 40 } },
+  "sequences": { "tickets": { "lease": 100 } },
   "entities": {
     "line": { "schema": 1, "copy": true, "begin": true },
     "bell": { "schema": 1, "copy": true, "begin": true, "merge": { "rung": "counter" } }

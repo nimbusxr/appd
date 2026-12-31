@@ -102,11 +102,13 @@ services:
   building:
     # Servers in buildings, one for each scenario that needs one: where a printer is, and with which keys it asks, an operator says on a server
     # (keys/building.json) for the application that this server is for, which is one. So each of these is for one, the first at 8761, and a scenario more
-    # needs its application at the end. (A server does not start with a file that others on its machine may read.)
+    # needs its application at the end. Each has a file of its own, .axx/buildings/<application>.json, which its scenario may change. (A server does not
+    # start with a file that others on its machine may read.)
     command: >-
-      mkdir -p .axx && install -m 600 keys/building.json .axx/building.json && port=8760;
-      for app in calls-cut calls-back calls-unanswered calls-passed calls-nobody calls-unnamed calls-otherwise cut-prints moves-in moves-out; do port=$((port + 1));
-      mise exec -- node ../framework/cli/edge.mjs serve --port $port --built --origin http://127.0.0.1:8787 --app $app --scopes main --outside .axx/building.json & done;
+      mkdir -p .axx/buildings && port=8760;
+      for app in calls-cut calls-back calls-unanswered calls-passed calls-nobody calls-unnamed calls-otherwise cut-prints moves-in moves-out calls-moved calls-garbled; do port=$((port + 1));
+      install -m 600 keys/building.json .axx/buildings/$app.json;
+      mise exec -- node ../framework/cli/edge.mjs serve --port $port --built --origin http://127.0.0.1:8787 --app $app --scopes main --outside .axx/buildings/$app.json & done;
       while [ $port -gt 8760 ]; do until curl -fsS -o /dev/null http://127.0.0.1:$port/_health 2> /dev/null; do sleep 0.1; done; port=$((port - 1)); done;
       echo the servers are there; wait
     shell: true

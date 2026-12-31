@@ -2,8 +2,12 @@
 # so that nothing here waits for the disk of whatever machine runs it. One that loses its power finds again what it had written, as it
 # would on a disk: that is there for as long as `holds` is, which nobody breaks.
 services:
-  holds: { image: "${IMAGE_1:-appd}", entrypoint: [sleep, infinity], init: true, volumes: ["disk-1:/1"] }
+  holds: { image: "${IMAGE_1:-appd}", entrypoint: [sleep, infinity], init: true, volumes: ["disk-1:/1", "outside-1:/outside-1", "login-1:/login-1"] }
   store-1: { depends_on: { holds: { condition: service_started } } }
+  # What an operator puts on that server (edge-servers.mjs, `file`): nothing at first. There what is in its environment opens nothing.
+  appd-1: { volumes: ["outside-1:/outside", "login-1:/login"], environment: { AWS_SECRET_ACCESS_KEY: "${APPD_SECRET:-${STORE_SECRET}}" } }
 
 volumes:
   disk-1: { driver_opts: { type: tmpfs, device: tmpfs, o: "size=1g,mode=1777" } }
+  outside-1: &small { driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=1777" } }
+  login-1: *small

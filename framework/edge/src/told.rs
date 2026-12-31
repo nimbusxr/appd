@@ -286,7 +286,7 @@ mod tests {
         (at, heard)
     }
     fn node(at: &str) -> Arc<Node> {
-        let config = Config { origin: at.into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, caches: None, remembers: false, carried: None, outside: Default::default() };
+        let config = Config { origin: at.into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, caches: None, remembers: false, carried: None };
         let node = Node::open("a", config, None).unwrap();
         let nothing = serde_json::from_value(json!({ "episodes": {}, "routes": {}, "tables": {}, "splits": {} })).unwrap();
         *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Default::default(), &node.key.public(), 1, nothing, node.db.clone(), None, false, Default::default()).unwrap()));

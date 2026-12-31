@@ -44,12 +44,14 @@ services:
       AWS_REGION: us-east-1
       AWS_ACCESS_KEY_ID: ${STORE_ID:?}
       AWS_SECRET_ACCESS_KEY: ${STORE_SECRET:?}
+      # (Another login for it, while this runs, is the file `bucket` in the folder `login`: it counts before these two as soon as it is there.)
       WORKERD_CLUSTER_KEY: ${SERVERS_KEY:?}
       BUCKET: appd
       LIMIT_MB: "3000"
     # What a process has on its own disk is a copy. The store has it all. Beside it, the addresses and keys of the systems outside that it asks by itself:
-    # `outside.json` in that folder, which may be missing. A file, since anybody who may ask Docker is shown what is in here.
-    volumes: ["state-1:/state", "${OUTSIDE:-./outside}:/outside:ro"]
+    # `outside.json` in that folder, which may be missing, and may be put there or changed while this runs. A file, since anybody who may ask Docker is shown
+    # what is in here.
+    volumes: ["state-1:/state", "${OUTSIDE:-./outside}:/outside:ro", "${LOGIN:-./login}:/login:ro"]
     ports: ["127.0.0.1:${PORT_1:-0}:8787"]
     # The cloud, where it runs on this machine too.
     extra_hosts: ["host.docker.internal:host-gateway"]

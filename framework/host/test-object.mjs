@@ -54,7 +54,7 @@ export function stored() {
       exec(sql, ...with_) {
         const one = made.get(sql) ?? db.prepare(sql);
         if (!/^\s*(CREATE|DROP|ALTER)/i.test(sql)) made.set(sql, one);
-        const rows = /^\s*(SELECT|WITH)|\bRETURNING\b/i.test(sql) ? one.all(...with_.map(taken)).map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, given(v)]))) : (one.run(...with_.map(taken)), []);
+        const rows = /^\s*(SELECT|WITH|PRAGMA)|\bRETURNING\b/i.test(sql) ? one.all(...with_.map(taken)).map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, given(v)]))) : (one.run(...with_.map(taken)), []);
         return { toArray: () => rows, one: () => rows[0], [Symbol.iterator]: () => rows[Symbol.iterator]() };
       },
     },
