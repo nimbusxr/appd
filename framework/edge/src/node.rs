@@ -4377,7 +4377,7 @@ mod tests {
         node
     }
     fn opened(folder: &std::path::Path, enrolled: bool) -> Arc<Node> {
-        let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: enrolled.then(|| vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: None, remembers: false, outside: Default::default() };
+        let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: enrolled.then(|| vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: None, remembers: false };
         let node = Node::open("a", config, Some(folder.to_str().unwrap())).unwrap();
         node.force(false, false);
         node
