@@ -1,0 +1,4 @@
+{
+  "printer": { "url": "http://127.0.0.1:8086/printer-upstairs" },
+  "payments": { "url": "http://provider.example/v1", "key": "set-on-the-server-refused" }
+}

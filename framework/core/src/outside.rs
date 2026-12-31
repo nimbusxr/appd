@@ -30,6 +30,7 @@ use crate::sign;
 use crate::tools::encode;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use ts_rs::TS;
 use appd_engine::{begins_like_a_key, names_a_secret, off_origin, typed_key, Allow, EpisodeView, Json};
 
@@ -498,9 +499,9 @@ pub fn asks(said: &Value) -> Result<Vec<String>, String> {
 }
 
 /// What an operator set on a machine of theirs: where the systems are that it asks by itself, and with which key, by the names that compositions have for
-/// them. It is a file there, which is read when the machine starts, so that whoever wrote it hears what is wrong with it. Nothing said of that has a key in it.
-/// (`null`: no such file.)
-pub fn own(file: &Value) -> Result<std::collections::BTreeMap<String, Value>, String> {
+/// them. It is a file there, which is read when the machine starts and whenever it changes ([`Set`]), and whoever wrote it hears what is wrong with it. Nothing
+/// said of that has a key in it. (`null`: no such file.)
+pub fn own(file: &Value) -> Result<BTreeMap<String, Value>, String> {
     let nothing = Map::new();
     let all = match file { Value::Null => &nothing, Value::Object(all) => all, _ => return Err("the systems outside are said by their names: { \"printer\": { \"url\": \"http://10.0.0.7:9100\" } }".into()) };
     if all.len() > MANY {
@@ -514,6 +515,40 @@ pub fn own(file: &Value) -> Result<std::collections::BTreeMap<String, Value>, St
     }
     Ok(all.iter().map(|(system, to)| (system.clone(), to.clone())).collect())
 }
+
+/// What that file said when it was read.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct OwnFile {
+    /// The same for two that say the same, and it tells nobody what they say. "": it names no system, or there is no file.
+    pub print: String,
+    pub systems: BTreeMap<String, Value>,
+}
+/// (There may be a key in what it says.)
+impl std::fmt::Debug for OwnFile {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(to, "{:?} of {:?}", self.print, self.systems.keys())
+    }
+}
+
+/// What a machine goes by of that file (ADR 159). A new one counts once it is on every server of a place, for they are one node, which is in one of them at a
+/// time: had one another address than the others, it would depend on that which printer prints. Whoever looks after the servers says so to the node in this form.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Set {
+    /// What it goes by. `None`: the others here go by one that this machine does not have.
+    pub now: Option<OwnFile>,
+    /// What it has as well, and the others know that. They may go by it already, and this machine has not heard so yet.
+    #[serde(default)]
+    pub next: Vec<OwnFile>,
+    /// Which servers are waited for, or what is wrong with the file.
+    pub problem: Option<String>,
+}
+impl Set {
+    /// What the node goes by here, which last went by the one with this print, on this server or on another: never by the one before that.
+    pub fn by(&self, last: Option<&str>) -> Option<&OwnFile> {
+        self.next.iter().find(|file| last == Some(&file.print)).or(self.now.as_ref())
+    }
+}
+
 /// Why a machine could not ask a system that is said so.
 fn unasked(system: &str, to: &Value) -> Option<String> {
     const KNOWN: [&str; 5] = ["url", "key", "auth", "headers", "encoding"];
@@ -637,6 +672,20 @@ mod tests {
     /// As `outside` asks.
     fn asked(run: &str, by: &str, n: usize, system: &str, to: &Value, path: &str, body: &Value) -> Result<Question, String> {
         question(Some(run), by, n, Way::Changes, system, to, path, body)
+    }
+
+    #[test]
+    fn a_node_goes_by_the_file_that_counts_and_never_by_one_from_before_the_last() {
+        let file = |print: &str| OwnFile { print: print.into(), systems: BTreeMap::new() };
+        let by = |now: Option<&str>, next: &[&str], last: Option<&str>| Set { now: now.map(file), next: next.iter().map(|one| file(one)).collect(), problem: None }.by(last).map(|it| it.print.clone());
+        // The new one is there, and does not count yet.
+        assert_eq!((by(Some("old"), &["new"], None), by(Some("old"), &["new"], Some("old"))), (Some("old".into()), Some("old".into())));
+        // The node comes from a server that has heard that it does.
+        assert_eq!((by(Some("old"), &["new"], Some("new")), by(None, &["newest", "new"], Some("new"))), (Some("new".into()), Some("new".into())));
+        assert_eq!((by(Some("new"), &[], Some("old")), by(None, &["new"], Some("old")), by(None, &[], None)), (Some("new".into()), None, None));
+        // In a log there is what they are called, and no more.
+        let said = format!("{:?}", OwnFile { print: "new".into(), systems: serde_json::from_value(json!({ "payments": { "url": "https://of.example", "key": "made-up-1" } })).unwrap() });
+        assert_eq!(said, r#""new" of ["payments"]"#);
     }
 
     #[test]

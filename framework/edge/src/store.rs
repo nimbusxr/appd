@@ -324,6 +324,7 @@ impl Db {
         )?;
         // (A device that has kept changes since before they had it. It has it already: that is the error.)
         let _ = db.execute("ALTER TABLE outbox ADD COLUMN key TEXT", []);
+        let _ = db.execute("ALTER TABLE asked ADD COLUMN place TEXT", []);
         Ok(Db(db, RefCell::default()))
     }
 
@@ -686,13 +687,17 @@ impl Db {
         let rows: Vec<String> = q.query_map([request], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default();
         rows.iter().filter_map(|text| serde_json::from_str(text).ok()).collect()
     }
-    /// This is about to be asked, for this change, if it is for one that is done here. If something may be done there, the change is gone on with
+    /// In short, the address where that was asked, if it is known.
+    pub fn asked_where(&self, name: &str) -> Option<String> {
+        self.0.query_row("SELECT place FROM asked WHERE name = ?", [name], |r| r.get(0)).optional().ok().flatten().flatten()
+    }
+    /// This is about to be asked there, for this change, if it is for one that is done here. If something may be done there, the change is gone on with
     /// should this node stop in between.
-    pub fn asks(&self, asked: &AskedOutside, of: Option<&Queued>, now: u64) -> Result<(), String> {
+    pub fn asks(&self, asked: &AskedOutside, place: &str, of: Option<&Queued>, now: u64) -> Result<(), String> {
         let text = |it: serde_json::Result<String>| it.map_err(|e| e.to_string());
         self.write("DELETE FROM begun WHERE at < ? AND said IS NOT NULL", [now.saturating_sub(ASKED_MS) as i64])?;
         self.write("DELETE FROM asked WHERE at < ? AND NOT EXISTS (SELECT 1 FROM begun WHERE id = asked.request)", [now.saturating_sub(ASKED_MS) as i64])?;
-        self.write("INSERT OR REPLACE INTO asked (name, request, asked, at, over) VALUES (?, ?, ?, ?, 0)", params![asked.name, of.map(|q| &q.id), text(serde_json::to_string(asked))?, now as i64])?;
+        self.write("INSERT OR REPLACE INTO asked (name, request, asked, at, over, place) VALUES (?, ?, ?, ?, 0, ?)", params![asked.name, of.map(|q| &q.id), text(serde_json::to_string(asked))?, now as i64, place])?;
         if let Some(q) = of.filter(|_| asked.changes) {
             self.write("INSERT INTO begun (id, request, at) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at", params![q.id, text(serde_json::to_string(q))?, now as i64])?;
         }

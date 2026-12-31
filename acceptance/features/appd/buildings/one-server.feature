@@ -31,6 +31,15 @@ Feature: A building with one edge server keeps what it confirmed, whatever becom
       | gone    | 0         |
       | twice   | 0         |
 
+  Scenario: Another printer and another key come into the building while people print, and nothing is printed twice or not at all
+    When the building command is run with 'try file --servers 1 --seconds 40 --built'
+    Then the building command's output has the following properties:
+      | servers | 1         |
+      | right   | true      |
+      | failed  | undefined |
+      | gone    | 0         |
+      | twice   | 0         |
+
   Scenario: It is given a new image, and nobody waits longer than eight seconds, not counting what Docker takes to replace the container
     When the building command is run with 'try update --servers 1 --seconds 30 --built'
     Then the building command's output has the following properties:

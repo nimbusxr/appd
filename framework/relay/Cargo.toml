@@ -15,6 +15,8 @@ path = "src/main.rs"
 [dependencies]
 # What may be in the file with the systems outside that a building's servers ask (src/outside.rs).
 appd-core = { path = "../core" }
+# For the login that is in a file (src/login.rs): the library wants it in this form.
+async-trait = "0.1"
 bytes = "1"
 crc32fast = "1"
 flate2 = "1"

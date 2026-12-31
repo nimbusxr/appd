@@ -162,9 +162,6 @@ pub struct Config {
     pub caches: Option<String>,
     /// What components said is remembered (remembered.rs). It is one person's: for a phone, and not for a computer that several people use in turn.
     pub remembers: bool,
-    /// The systems outside that this node asks by itself, by name: where each is, and with which key (`appd_core::outside::own`). From a file on the
-    /// server it runs on, and never from a request; written down nowhere, and shown to nobody.
-    pub outside: BTreeMap<String, Value>,
 }
 
 impl Config {
@@ -783,7 +780,7 @@ impl Node {
             asks: said("asks").and_then(|asks| serde_json::from_str(&asks).ok()).unwrap_or_default(),
         };
         let Some(snapshot) = snapshot.and_then(|text| serde_json::from_str::<Snapshot>(&text).ok()) else { return };
-        match Exec::new(&self.config.app, holder, &self.key.public(), generation, snapshot, self.db.clone(), self.kept.clone(), self.config.remembers, self.config.outside.clone()) {
+        match Exec::new(&self.config.app, holder, &self.key.public(), generation, snapshot, self.db.clone(), self.kept.clone(), self.config.remembers, self.outward.own.clone()) {
             Ok(exec) => self.begin(exec, false),
             Err(e) => *self.problem.lock().unwrap() = Some(e),
         }
@@ -855,6 +852,10 @@ impl Node {
             // (That it holds other scopes from now on may be all that there is to tell it: nothing may run there yet.)
             if let Some(scopes) = self.scopes().filter(|_| whole) {
                 body["scopes"] = json!(scopes);
+            }
+            // What an operator has to see to there, who sees it at the origin as well.
+            if let Some(problem) = self.outward.problem().filter(|_| self.config.enrolled()) {
+                body["problem"] = json!(problem);
             }
             body.to_string()
         };
@@ -964,7 +965,7 @@ impl Node {
         // Which scopes it holds is the operator's to say, whatever it was started with, and they may say otherwise at any time.
         let scopes: Option<Vec<String>> = serde_json::from_value(bundle["scopes"].clone()).map_err(|e| format!("which scopes this node is enrolled for is unreadable: {e}"))?;
         let holder = Holder { scopes, held, asks };
-        let made = || Exec::new(&self.config.app, holder.clone(), &self.key.public(), generation, snapshot.clone(), self.db.clone(), self.kept.clone(), self.config.remembers, self.config.outside.clone());
+        let made = || Exec::new(&self.config.app, holder.clone(), &self.key.public(), generation, snapshot.clone(), self.db.clone(), self.kept.clone(), self.config.remembers, self.outward.own.clone());
         // Where nobody else answers, what cannot run here is not taken while something runs, which goes on.
         let mut tried = None;
         if self.config.on_its_own() && !brought && self.exec.read().unwrap().is_some() {
@@ -3017,6 +3018,8 @@ impl Node {
         let instead = *self.instead.lock().unwrap();
         let problem = self.waits_for().or(instead.map(elsewhere)).or(self.problem.lock().unwrap().clone()).or(self.again.lock().unwrap().why.clone())
             .or_else(|| (self.is_a_server() && !self.reaches()).then(|| "the origin cannot be reached".into()));
+        // Both, if there is something about the file with the systems outside as well: that is for somebody else to see to.
+        let problem = [problem, self.outward.problem()].into_iter().flatten().reduce(|one, more| format!("{one}; {more}"));
         // What a node that is asked first took waits here only in case it is lost there: that one sends it. Without it this one does, once
         // it reaches the origin.
         let sends = self.leans().is_none() && self.reaches();
@@ -3038,7 +3041,7 @@ impl Node {
             "unfit": exec.as_ref().map(|e| e.unfit.lock().unwrap().clone()).unwrap_or_default(),
             "code": exec.as_ref().and_then(|e| e.code()),
             // The systems outside that it was enrolled to ask, and whether it knows where each is.
-            "asks": exec.as_ref().map(|e| e.holder.asks.iter().map(|system| (system.clone(), self.config.outside.contains_key(system))).collect::<BTreeMap<_, _>>()).unwrap_or_default(),
+            "asks": exec.as_ref().map(|e| e.holder.asks.iter().map(|system| (system.clone(), self.outward.own.read().unwrap().contains_key(system))).collect::<BTreeMap<_, _>>()).unwrap_or_default(),
             "remembers": exec.as_ref().filter(|_| self.config.remembers).map(|e| e.remembered.holds()).map(|(bytes, answers)| json!({ "bytes": bytes, "answers": answers })),
             "entities": db.entities(),
             "merged": db.docs().into_iter().map(|(name, _, _)| name).collect::<Vec<_>>(),
@@ -3168,7 +3171,7 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
 
     fn node(origin: &str, scopes: Option<Vec<String>>) -> Arc<Node> {
-        Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, None).unwrap()
+        Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false }, None).unwrap()
     }
     /// Done here while the origin could not be reached, by somebody whose request touched this record. None: it was only
     /// kept here for the origin.
@@ -3504,7 +3507,7 @@ mod tests {
             let signature = signer.sign(&format!("appd-bundle\n{}", sign::sha256hex(payload.as_bytes())));
             std::fs::write(&file, json!({ "payload": payload, "key": signer.public(), "signature": signature }).to_string()).unwrap();
         };
-        let open = || Node::open("a", Config { origin: String::new(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: false, carried: Some(file.clone()), caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data));
+        let open = || Node::open("a", Config { origin: String::new(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: false, carried: Some(file.clone()), caches: None, remembers: false }, Some(&data));
         comes(&sign::new_key(), 7);
         let node = open().unwrap();
         node.db.lock().begin("app/main/list/one");
@@ -3693,7 +3696,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let (all, digest) = ([("keys", saying("closed", 0)), ("loans", saying("closed", 9_000))], |at: usize, all: &[(&str, Vec<u8>)]| sign::digest(&manifest(all[at].0), &all[at].1));
         let (at, (out, _)) = hands();
-        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false, outside: BTreeMap::new() }, Some(folder.to_str().unwrap())).unwrap();
+        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false }, Some(folder.to_str().unwrap())).unwrap();
         // (The largest comes first.)
         let second = machine::held(&digest(0, &all));
         let node = open();
@@ -3721,7 +3724,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("appd-removed-{}", sign::uuid()));
         std::fs::create_dir_all(&folder).unwrap();
         let (ours, all, (at, (out, _))) = (sign::new_key(), [("keys", saying("removed", 0)), ("loans", saying("removed", 9_000))], hands());
-        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false, outside: BTreeMap::new() }, Some(folder.to_str().unwrap())).unwrap();
+        let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: Some(folder.join("caches").display().to_string()), remembers: false }, Some(folder.to_str().unwrap())).unwrap();
         let (node, kept) = (open(), || std::fs::read_dir(folder.join("caches/a")).map_or(0, |all| all.count()));
         // (The largest comes first, and is kept when the second begins.)
         let second = machine::held(&sign::digest(&manifest("keys"), &all[0].1));
@@ -3806,7 +3809,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("appd-alone-{}", sign::uuid())).display().to_string();
         let (ours, others) = (sign::new_key(), sign::new_key());
         let (at, (out, asked)) = hands();
-        let open = |origin: &str| Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes: None, says: Some("Counts 1.0".into()), operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: true, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data));
+        let open = |origin: &str| Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes: None, says: Some("Counts 1.0".into()), operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: true, carried: None, caches: None, remembers: false }, Some(&data));
         let press = |node: &Node| node.handle(&Incoming { method: "POST".into(), path: "/app/main/keys".into(), query: String::new(), headers: vec![("authorization".into(), "Bearer ada".into())], body: b"{\"key\":\"7\"}".to_vec() });
         let said = |node: &Node| { let answer = press(node); (answer.status, serde_json::from_slice::<Value>(&answer.body).unwrap()["error"]["code"].clone()) };
         assert!(open("").is_err(), "it has nothing, and nobody to ask");
@@ -3899,7 +3902,7 @@ mod tests {
             let data = std::env::temp_dir().join(format!("appd-refused-{}", sign::uuid())).display().to_string();
             let (ours, others) = (sign::new_key(), sign::new_key());
             let (at, (out, asked)) = hands();
-            let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(ours.secret()), alone, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data)).unwrap();
+            let open = || Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(ours.secret()), alone, carried: None, caches: None, remembers: false }, Some(&data)).unwrap();
             // For how long it asks for nothing after this, in milliseconds. (What it asks for besides the bundle is refused there, too.)
             let after = |node: &Node| {
                 assert!(node.sync().is_err());
@@ -3951,7 +3954,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("appd-no-{}", sign::uuid())).display().to_string();
         let ours = sign::new_key();
         let (at, (out, _)) = hands();
-        let node = Node::open("a", Config { origin: at, app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(ours.secret()), alone: false, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data)).unwrap();
+        let node = Node::open("a", Config { origin: at, app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(ours.secret()), alone: false, carried: None, caches: None, remembers: false }, Some(&data)).unwrap();
         let after = || {
             assert!(node.sync().is_err());
             node.rests.load(Ordering::SeqCst).saturating_sub(now_ms())
@@ -3985,7 +3988,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("appd-restored-{}", sign::uuid())).display().to_string();
         let (origin, others) = (sign::new_key(), sign::new_key());
         let (at, (out, asked)) = hands();
-        let open = |key: &sign::Key| Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(key.secret()), alone: true, carried: None, caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data)).unwrap();
+        let open = |key: &sign::Key| Node::open("a", Config { origin: at.clone(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: Some(key.secret()), alone: true, carried: None, caches: None, remembers: false }, Some(&data)).unwrap();
         *out.lock().unwrap() = bundled(&origin, 4, None);
         let node = open(&sign::new_key());
         node.sync().unwrap();
@@ -4019,7 +4022,7 @@ mod tests {
         let (ours, others) = (sign::new_key(), sign::new_key());
         let brings = |signer: &sign::Key, generation: u64| std::fs::write(&file, bundled(signer, generation, None).to_string()).unwrap();
         let (at, (out, asked)) = hands();
-        let open = |origin: &str| Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes: None, says: Some("Counts 1.0".into()), operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: false, carried: Some(file.clone()), caches: None, remembers: false, outside: BTreeMap::new() }, Some(&data)).unwrap();
+        let open = |origin: &str| Node::open("a", Config { origin: origin.into(), app: "app".into(), scopes: None, says: Some("Counts 1.0".into()), operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: false, key: None, alone: false, carried: Some(file.clone()), caches: None, remembers: false }, Some(&data)).unwrap();
         let keeps = |node: &Node| node.db.lock().state_get("app/main/list/one", "books").unwrap();
 
         // One from before, that had no origin; and the next version of the same program, which says where there is one.

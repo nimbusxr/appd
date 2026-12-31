@@ -692,7 +692,7 @@ mod tests {
     /// The origin's word on who somebody is: a node takes the one that is for it, and one that is asked by another node the one that is for that.
     #[test]
     fn who_the_origin_says_somebody_is_counts_for_one_node_and_one_session() {
-        let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: Default::default() };
+        let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false };
         let (node, origin, other) = (Node::open("a", config, None).unwrap(), sign::Key::from_seed([2; 32]), sign::Key::from_seed([7; 32]));
         node.db.lock().set_meta("origin-key", &origin.public());
         let (me, asker) = (node.key.public(), Enrolled { name: "b".into(), key: other.public(), scopes: vec!["main".into()], alone: None, asks: vec![], left: Default::default() });
@@ -721,7 +721,7 @@ mod tests {
     /// takes nothing from it, and does not say no in the origin's place either.
     #[test]
     fn what_a_node_ran_by_itself_is_not_refused_by_one_that_does_not_know_it() {
-        let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: Default::default() };
+        let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false };
         let (node, other, id) = (Node::open("a", config, None).unwrap(), sign::Key::from_seed([7; 32]), sign::uuid());
         let hands = |signed: &str| {
             let path = "/app/main/_after/loan/7";
@@ -752,7 +752,7 @@ mod tests {
         });
         // (Nobody has this address any more.)
         let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        let config = Config { origin, app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: vec![format!("http://{nobody}/_mesh/box")], authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: Default::default() };
+        let config = Config { origin, app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: vec![format!("http://{nobody}/_mesh/box")], authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false };
         let node = Node::open("a", config, None).unwrap();
         let machine = node.first.read().unwrap()[0].clone();
         let last_said = |owes: bool, ago: u64| {
@@ -817,7 +817,7 @@ mod tests {
     /// they are enrolled, and that they know each other.
     fn a_machine_and_a_device(machine: &std::net::TcpListener, origin: &std::net::TcpListener) -> (Arc<Node>, Arc<Node>) {
         let at = |of: &std::net::TcpListener| format!("http://{}", of.local_addr().unwrap());
-        let open = |name: &str, first: Vec<String>| Node::open(name, Config { origin: at(origin), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first, authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: Default::default() }, None).unwrap();
+        let open = |name: &str, first: Vec<String>| Node::open(name, Config { origin: at(origin), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first, authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false }, None).unwrap();
         let (decides, device) = (open("box", Vec::new()), open("a", vec![format!("{}/_mesh/box", at(machine)), "http://127.0.0.1:9/_mesh/spare".into()]));
         let signs = sign::Key::from_seed([2; 32]);
         let mut bundle: Value = serde_json::from_str(bundle_of(&signs, 1, &[("keys", &writes())])["payload"].as_str().unwrap()).unwrap();
@@ -951,7 +951,7 @@ mod tests {
         std::thread::scope(|all| for (path, headers) in &questions {
             let origin = origin.clone();
             all.spawn(move || {
-                let config = Config { origin, app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: Default::default() };
+                let config = Config { origin, app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false };
                 let (node, began) = (Node::open("a", config, None).unwrap(), std::time::Instant::now());
                 // Whoever asks waits for 1.5 seconds, of which one is this node's.
                 let (theirs, more) = (Duration::from_millis(1_500), Duration::from_millis(500));
@@ -961,7 +961,7 @@ mod tests {
             });
         });
         // And where it asks a third one first, that says nothing either: both together have no longer than that.
-        let config = Config { origin: origin.clone(), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: vec![format!("{origin}/_mesh/c")], authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: Default::default() };
+        let config = Config { origin: origin.clone(), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: vec![format!("{origin}/_mesh/c")], authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false };
         let (node, began, within) = (Node::open("b", config, None).unwrap(), std::time::Instant::now(), Duration::from_millis(3_500));
         let answer = node.answer_node(&json!({ "method": "POST", "path": "/app/_edge/lease", "headers": [], "body": sign::b64(b"{}"), "within": Within::from(within).told() }));
         assert!(began.elapsed() >= within && began.elapsed() < within + Duration::from_millis(500) && answer.status >= 400, "{:?} {}", began.elapsed(), answer.status);

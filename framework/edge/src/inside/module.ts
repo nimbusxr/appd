@@ -68,6 +68,8 @@ export interface Host {
   tells(): Promise<void>;
   /** What waits for systems outside that the node asks by itself, and for the origin to have it ask one. Several at a time. */
   errands(): Promise<void>;
+  /** What this server goes by of the systems outside, as whoever looks after the file with them says (`Set` in framework/core/src/outside.rs). */
+  hears(set: Uint8Array): Promise<void>;
   /** This process is to leave: that ends with what is under way, and another process goes on with the node. */
   stops(): void;
   status(): Maybe<{ status: any; said: string[] }>;
@@ -199,7 +201,7 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
   if (problem) throw new NoNode(code, problem);
 
   part = waits("part");
-  const handle = waits("handle"), begins = waits("goes_on"), control = waits("control"), mesh = waits("mesh"), tick = waits("tick"), tells = waits("tells"), errands = waits("errands");
+  const handle = waits("handle"), begins = waits("goes_on"), control = waits("control"), mesh = waits("mesh"), tick = waits("tick"), tells = waits("tells"), errands = waits("errands"), hears = waits("hears");
   return {
     carries: (path) => now(() => json(host.carries(...into(encode(path))))),
     means: (method) => now(() => json(host.means(...into(encode(method))))),
@@ -209,7 +211,7 @@ export async function start(module: WebAssembly.Module, about: Record<string, un
     ends: (n) => { if (!broken) now(() => host.ends(n)); },
     control: async (method, what, body) => answer(await control(...into(parcel({ method, what }, body)))),
     mesh: async (method, body) => answer(await mesh(...into(parcel({ method }, body)))),
-    tick: async () => { await tick(); }, tells: async () => { await tells(); }, errands: async () => { await errands(); }, stops: () => now(() => host.stops()),
+    tick: async () => { await tick(); }, tells: async () => { await tells(); }, errands: async () => { await errands(); }, hears: async (set) => { await hears(...into(set)); }, stops: () => now(() => host.stops()),
     status: looks("status", json), said: looks("said", json),
     unkept: looks("unkept", (at) => {
       const all = given(at);

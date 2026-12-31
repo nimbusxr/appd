@@ -1,0 +1,5 @@
+{
+  "printer": { "url": "http://127.0.0.1:8086/printer-upstairs" },
+  "payments": { "url": "http://127.0.0.1:8789/v1", "key": "set-on-the-server-moved" },
+  "labels": { "url": "http://127.0.0.1:8086/printer" }
+}

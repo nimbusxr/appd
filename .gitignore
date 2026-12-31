@@ -38,4 +38,5 @@ sdk/conformance/*/build/
 # Private keys made by `appd keygen`, and those of a building's servers.
 .keys/
 framework/server/edge/outside/outside.json
+framework/server/edge/login/bucket
 __pycache__/

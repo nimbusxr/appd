@@ -8,10 +8,14 @@
 //! What may do something there is written down before it is asked. Should this node stop in between, it goes on with that change when it is there
 //! again (`resumes`), and asks once more only where the system does a thing once that is asked for twice.
 //!
+//! Where they are and with which key they are asked is in a file on the server that this runs on (`own`), and may change while it runs (`hears`). A question
+//! ends by what it began with. Should this node stop in between, it is asked again only where it was asked before: another address may be another system,
+//! which knows nothing of the first question.
+//!
 //! While the origin is there it decides, and has this node ask what it cannot: this node waits at the origin for such questions (`takes_questions`).
 use crate::node::{Forms, Node, OURS};
 use crate::os::{self, now_ms, Mutex};
-use crate::runtime::{MayAsk, Inputs, Needs, Response};
+use crate::runtime::{MayAsk, Inputs, Needs, Own, Response};
 use crate::sign;
 use crate::store::Queued;
 use crate::waits::Within;
@@ -39,6 +43,8 @@ const RESTS_MS: u64 = 1_000;
 const NOT_ASKED_MS: u64 = 15_000;
 /// How many of its questions are asked at once.
 const AT_ONCE: usize = 4;
+/// Under which name the print of the file that it goes by is kept.
+const GOES_BY: &str = "goes-by";
 
 /// What a component asks, once nobody waits for it who has the database.
 pub(crate) struct Asks {
@@ -96,6 +102,9 @@ pub(crate) enum Errand {
 /// What this node knows of the systems that it asks.
 #[derive(Default)]
 pub(crate) struct Outward {
+    pub(crate) own: Own,
+    /// What is wrong with the file that this is from, or which servers have another.
+    problem: Mutex<Option<String>>,
     wire: OnceLock<Result<Wire, String>>,
     errands: Mutex<VecDeque<Errand>>,
     /// The records whose run is one, until it is over.
@@ -113,6 +122,9 @@ impl Outward {
             all.push_back(errand);
         }
     }
+    pub(crate) fn problem(&self) -> Option<String> {
+        self.problem.lock().unwrap().clone()
+    }
     /// The records whose run waits for a system outside.
     pub(crate) fn waits_for(&self) -> Vec<String> {
         self.after.lock().unwrap().iter().cloned().collect()
@@ -125,6 +137,31 @@ pub(crate) fn run_after(node: &str, record: &str, n: u64) -> String {
 }
 
 impl Node {
+    /// What this server goes by from here on of the file with the systems outside, as whoever looks after it says (framework/relay/src/outside.rs). The
+    /// node was in another server a moment ago, maybe, which had heard more: so it keeps which file it went by last.
+    pub fn hears(&self, set: &outside::Set) {
+        let last = self.db.lock().meta(GOES_BY);
+        let by = set.by(last.as_deref());
+        let (systems, wrong) = match by.map(|file| outside::own(&json!(file.systems))) {
+            Some(Ok(systems)) => (systems, None),
+            Some(Err(why)) => (self.outward.own.read().unwrap().clone(), Some(format!("the systems outside that it asks by itself: {why}"))),
+            None => Default::default(),
+        };
+        if let Some(file) = by.filter(|file| wrong.is_none() && last.as_deref().unwrap_or_default() != file.print) {
+            os::say(&match systems.keys().cloned().collect::<Vec<_>>().join(", ") {
+                none if none.is_empty() => "it asks no system outside by itself".into(),
+                named => format!("where these systems are, and with which key they are asked, is said anew: {named}"),
+            });
+            self.db.lock().set_meta(GOES_BY, &file.print);
+        }
+        *self.outward.own.write().unwrap() = systems;
+        let problem = wrong.or(set.problem.clone());
+        if std::mem::replace(&mut *self.outward.problem.lock().unwrap(), problem.clone()) != problem {
+            // The origin is told (`bundle`), and shows it to whoever looks after this node there.
+            self.dirty.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// See to what a request needs, while everybody else goes on: what is not ready to run is made ready, or a system outside is asked. An error: this
     /// server is about to leave, and whoever asked is told to ask again.
     pub(crate) fn gets(&self, needs: Needs, runs: &mut Runs) -> Result<(), Box<Response>> {
@@ -154,22 +191,25 @@ impl Node {
         // (The origin may have passed on the same question, or somebody asks for the same change again.)
         let _alone = self.alone(std::slice::from_ref(&asks.name));
         let (asked, before) = (asks.asked(Heard::Nothing), self.db.lock().asked(&asks.name));
+        let place = sign::sha256hex(asks.to["url"].as_str().unwrap_or_default().as_bytes())[..16].to_string();
+        // It knows a question that it was asked before, if it is the one that was asked.
+        let again = asks.idempotent && self.db.lock().asked_where(&asks.name).is_none_or(|before| before == place);
         match before {
             Some((before, _)) if before.print != asked.print && before.changes => {
                 // It asked for something else then, which may have been done. Whoever asks hears that, and in the end a person does.
                 return Some(if known { asks.asked(Heard::Refusal { message: format!("[409] \"{}\" was asked something else under this name", asks.system) }) } else { before });
             }
             // (The origin asks once more where that does no harm.)
-            Some((before, true)) if before.print == asked.print && !(of.is_none() && asks.idempotent && before.heard == Heard::Nothing) => return Some(before),
+            Some((before, true)) if before.print == asked.print && !(of.is_none() && again && before.heard == Heard::Nothing) => return Some(before),
             // It was asked, and this node was stopped before it had heard anything.
-            Some((before, false)) if before.print == asked.print && before.changes && !asks.idempotent => {
+            Some((before, false)) if before.print == asked.print && before.changes && !again => {
                 self.db.lock().heard(&before);
                 return Some(before);
             }
             _ => {}
         }
         let begins = of.filter(|q| asked.changes && !self.db.lock().is_begun(&q.id));
-        if let Err(e) = self.db.lock().asks(&asked, of, now_ms()) {
+        if let Err(e) = self.db.lock().asks(&asked, &place, of, now_ms()) {
             return no(&format!("was asked nothing: that could not be kept here ({e})"));
         }
         // What this follows is followed at the origin as well, unless that is told to wait for this run, with the change itself.
@@ -441,7 +481,7 @@ mod tests {
         remembering(data, asks, refuses, told, own, false)
     }
     fn remembering(data: Option<&str>, asks: &Value, refuses: bool, told: Value, own: Value, remembers: bool) -> Arc<Node> {
-        let node = Node::open("desk", Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: None, remembers: false, outside: outside::own(&own).unwrap() }, data).unwrap();
+        let node = Node::open("desk", Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: None, remembers: false }, data).unwrap();
         let (manifest, code) = (json!({ "name": "slips", "version": "1.0.0" }).to_string(), asking(asks, refuses));
         let digest = sign::digest(&manifest, &code);
         node.db.lock().put_artifact(&digest, &manifest, &code);
@@ -449,7 +489,8 @@ mod tests {
         let episode = json!({ "key": "slips", "entry": "main/slips", "scope": "main", "name": "slips", "family": "main/slips", "arm": "main/slips", "seq": 1, "state": "active", "artifact": { "name": "slips", "version": "1.0.0", "digest": digest }, "config": { "outside": told }, "view": {}, "provides": {}, "entities": { "slip": { "schema": 1, "reads": [], "after": { "run": "Serves" } } }, "embed": true });
         let routes: Vec<_> = ["GET", "POST"].map(|method| json!({ "method": method, "path": "/slips", "episode": "slips", "entrypoint": "Serves", "phase": "service", "open": true })).into();
         let snapshot = serde_json::from_value(json!({ "episodes": { "slips": episode }, "routes": { "main": routes }, "tables": {}, "splits": {} })).unwrap();
-        let exec = Exec::new("app", holder, &node.key.public(), 1, snapshot, node.db.clone(), None, remembers, node.config.outside.clone()).unwrap();
+        let exec = Exec::new("app", holder, &node.key.public(), 1, snapshot, node.db.clone(), None, remembers, node.outward.own.clone()).unwrap();
+        node.hears(&set("first", own));
         *node.exec.write().unwrap() = Some(Arc::new(exec));
         // (The origin's word that it is enrolled.)
         let (signs, is) = (sign::Key::from_seed([2; 32]), Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![], left: Default::default() });
@@ -460,6 +501,10 @@ mod tests {
         drop(db);
         node.force(false, false);
         node
+    }
+    /// The file on that server has this in it.
+    fn set(print: &str, own: Value) -> outside::Set {
+        outside::Set { now: Some(outside::OwnFile { print: print.into(), systems: serde_json::from_value(own).unwrap_or_default() }), ..Default::default() }
     }
     fn press(node: &Node, method: &str, key: &str) -> (u16, Value) {
         let said = node.handle(&Incoming { method: method.into(), path: "/app/main/slips".into(), query: String::new(), headers: vec![("idempotency-key".into(), key.into())], body: b"{}".to_vec() });
@@ -598,10 +643,10 @@ mod tests {
     }
 
     /// The server is killed while the printer has the question. Started again it goes on with that change by itself: it says that nobody knows, and asks again
-    /// only a system that does the same thing once.
+    /// only a system that does the same thing once. Not where that system has another address by now: that may be another one, which knows of nothing.
     #[test]
     fn what_was_being_asked_when_a_server_was_stopped_is_gone_on_with() {
-        for idempotent in [false, true] {
+        for (idempotent, place) in [(false, Some("")), (true, Some("")), (true, None), (true, Some("/elsewhere"))] {
             let (printer, folder) = (Printer::new(), std::env::temp_dir().join(format!("appd-outside-{}", sign::uuid())));
             std::fs::create_dir_all(&folder).unwrap();
             let open = || node(folder.to_str(), &prints(), false, json!({ "printer": { "asks": true, "idempotent": idempotent } }), json!({ "printer": { "url": printer.at } }));
@@ -611,14 +656,20 @@ mod tests {
             let asks = prints();
             let name = outside::name(&crate::runtime::run_of(&id), "main/slips", 0);
             let asked = AskedOutside { by: "main/slips".into(), system: "printer".into(), print: outside::print("printer", Way::Changes, "/slips", &asks["body"]), changes: true, name: name.clone(), heard: Heard::Nothing };
-            node.db.lock().asks(&asked, Some(&of), now_ms()).unwrap();
+            let place = place.map(|more| sign::sha256hex(format!("{}{more}", printer.at).as_bytes())[..16].to_string());
+            node.db.lock().asks(&asked, place.as_deref().unwrap_or_default(), Some(&of), now_ms()).unwrap();
+            if place.is_none() {
+                // As an earlier appd kept it.
+                node.db.lock().0.execute("UPDATE asked SET place = NULL", []).unwrap();
+            }
+            let again = idempotent && place.is_none_or(|place| place == sign::sha256hex(printer.at.as_bytes())[..16]);
             drop(node);
 
             let node = open();
             node.errands();
             let (heard, waiting) = (printer.heard(), waits(&node));
             assert!(node.db.lock().begun().is_empty());
-            if idempotent {
+            if again {
                 assert_eq!((heard.len(), heard[0].1.clone(), waiting.len(), waiting[0].0.as_str()), (1, name, 1, "run"));
             } else {
                 assert_eq!((heard.len(), waiting.len(), waiting[0].0.as_str(), waiting[0].1.unsettled.is_some()), (0, 1, "queue", true));
@@ -629,6 +680,72 @@ mod tests {
             drop(node);
             std::fs::remove_dir_all(&folder).unwrap();
         }
+    }
+
+    /// The operator writes another address into the file while somebody prints: what was being asked ends where it began, and the next slip comes out there.
+    #[test]
+    fn where_a_system_is_may_change_while_it_is_asked() {
+        let (printer, other) = (Printer::new(), Printer::new());
+        let node = node(None, &prints(), false, json!({ "printer": { "asks": true, "idempotent": true } }), json!({ "printer": { "url": printer.at } }));
+        // It hangs up the first time, and is asked again a moment later.
+        printer.says(&[(0, Value::Null)]);
+        std::thread::scope(|both| {
+            let emma = both.spawn(|| press(&node, "POST", "emma"));
+            while printer.heard.lock().unwrap().is_empty() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            node.hears(&set("second", json!({ "printer": { "url": other.at } })));
+            assert!(emma.join().unwrap().0 < 300);
+        });
+        assert_eq!((printer.heard().len(), other.heard().len()), (2, 0));
+        assert!(press(&node, "POST", "persuasion").0 < 300);
+        assert_eq!((printer.heard().len(), other.heard().len()), (0, 1));
+        // The origin has it ask there as well. And without a file it asks nothing any more.
+        let passed = Passed { name: "4f".repeat(24), scope: "main".into(), by: "main/lending".into(), system: "printer".into(), way: Way::Changes, path: "/slips".into(), body: json!({}), idempotent: false };
+        assert!(matches!(node.asked_by_the_origin(&passed), Some(Heard::Answer { .. })));
+        assert_eq!((printer.heard().len(), other.heard().len()), (0, 1));
+        node.hears(&set("", json!({})));
+        assert_eq!((press(&node, "POST", "sanditon").0, node.status()["asks"].clone()), (503, json!({ "printer": false })));
+        assert_eq!((printer.heard().len(), other.heard().len()), (0, 0));
+    }
+
+    /// The node was in another server, which had heard already that all have the new file. This one has it as well, and hears so a moment later.
+    #[test]
+    fn a_node_never_goes_by_a_file_from_before_the_one_that_it_went_by() {
+        let (old, new) = (Printer::new(), Printer::new());
+        let folder = std::env::temp_dir().join(format!("appd-outside-{}", sign::uuid()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |print: &str, at: &Printer| set(print, json!({ "printer": { "url": at.at } })).now;
+        let of = |now, next: Option<outside::OwnFile>, problem: Option<&str>| outside::Set { now, next: next.into_iter().collect(), problem: problem.map(String::from) };
+        let open = || node(folder.to_str(), &prints(), false, json!({ "printer": { "asks": true } }), json!({}));
+        let node = open();
+        // Until all have it, it goes by the one before, and whoever looks at it sees for whom that waits.
+        node.hears(&of(file("old", &old), file("new", &new), Some("not on 10.0.0.2:7000 yet")));
+        assert!(press(&node, "POST", "emma").0 < 300 && node.status()["problem"] == "not on 10.0.0.2:7000 yet", "{}", node.status());
+        node.hears(&of(file("new", &new), None, None));
+        assert!(press(&node, "POST", "persuasion").0 < 300 && node.status()["problem"].is_null());
+        assert_eq!((old.heard().len(), new.heard().len()), (1, 1));
+        drop(node);
+
+        // (Opened by a test, a node has heard of an empty file first.)
+        let node = open();
+        node.db.lock().set_meta(GOES_BY, "new");
+        for now in [file("old", &old), None] {
+            node.hears(&of(now, file("new", &new), None));
+            assert!(press(&node, "POST", &sign::uuid()).0 < 300);
+            assert_eq!((old.heard().len(), new.heard().len()), (0, 1));
+        }
+        // It does not have the one by which the others go: it asks nobody.
+        node.hears(&of(None, file("third", &old), Some("another outside.json")));
+        assert_eq!((press(&node, "POST", "sanditon").0, old.heard().len()), (503, 0));
+        // What is no file of this kind changes nothing, and is said without what is in it.
+        node.hears(&of(file("new", &new), None, None));
+        node.hears(&set("odd", json!({ "printer": { "url": "http://10.0.0.8", "key": "made-up-1" } })));
+        let problem = node.status()["problem"].as_str().unwrap().to_string();
+        assert!(problem.contains("its address is not https") && !problem.contains("made-up"), "{problem}");
+        assert!(press(&node, "POST", "lady-susan").0 < 300 && new.heard().len() == 1);
+        drop(node);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// The origin has this node ask something. If the answer does not get there, it asks for the same again, and hears the same.

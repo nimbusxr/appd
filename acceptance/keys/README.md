@@ -16,7 +16,8 @@ anywhere else: their private halves are in this repository.
   what it is: a composition names a key and never has one written out.
 - `building.json`: what is set on the server of a building (`edge.mjs serve --outside`): where the systems are that it asks by itself, and with which key.
   The printer stands in `models/mappings/printer.json`. The keys are not those of `secrets.json`, so the stand-in payment provider keeps books of
-  their own for them, and its books say who asked.
+  their own for them, and its books say who asked. `building-moved.json` is what an operator puts in its place while the server runs: another printer,
+  another key and one system more. `building-refused.json` is one that no server goes by: a key would go out in the clear.
 - `authority.pem`: a certificate authority made for the tests and trusted by nothing else. Its
   private half was thrown away, so it signs nothing more.
 - `origin.pem`, `origin.key.pem`: the certificate and key of the origin over HTTPS
