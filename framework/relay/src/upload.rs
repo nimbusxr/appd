@@ -2,13 +2,16 @@
 //! gone, and the object may not be asked for again for a year. And, with two regions, the follower
 //! in the other one fills that region's bucket, a few seconds behind.
 use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt;
+use object_store::aws::{AmazonS3Builder, AwsCredential};
 use object_store::path::Path;
-use object_store::{Error, ObjectStore, ObjectStoreExt, PutMode, PutOptions, UpdateVersion};
+use object_store::{Error, ObjectStore, ObjectStoreExt, ObjectStoreScheme, PutMode, PutOptions, UpdateVersion};
 
 use crate::copy::{Bucket, copy};
+use crate::login::Login;
 use crate::relay::{Relay, now};
 
 /// How long a bucket has to answer one request. One that is out of reach is asked again in a second.
@@ -31,7 +34,7 @@ pub struct Region {
 
 impl Region {
     /// `url`: s3://bucket/prefix, gs:// or az://, with the store's options after a `?`. What is not
-    /// said there the environment says (AWS_ACCESS_KEY_ID and the like).
+    /// said there the environment says (AWS_ACCESS_KEY_ID and the like). The login may be in a file, which is read again when it changes (login.rs).
     pub fn open(name: &str, url: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let mut url = url::Url::parse(url)?;
         let mut options: Vec<(String, String)> = std::env::vars().map(|(k, v)| (k.to_lowercase(), v)).collect();
@@ -40,7 +43,17 @@ impl Region {
             options.push(("allow_http".into(), "true".into()));
         }
         url.set_query(None);
-        let (store, prefix) = object_store::parse_url_opts(&url, options)?;
+        let file = options.iter().rev().find(|(k, v)| k == "aws_credentials_file" && !v.is_empty()).map(|(_, file)| file.clone());
+        let (store, prefix) = match file.filter(|_| url.scheme() == "s3") {
+            // (As the library does it, which takes a login only as a text.)
+            Some(file) => {
+                let said = |name: &str| options.iter().rev().find(|(k, v)| k == name && !v.is_empty()).map(|(_, v)| v.clone());
+                let fixed = said("aws_access_key_id").zip(said("aws_secret_access_key")).map(|(key_id, secret_key)| AwsCredential { key_id, secret_key, token: said("aws_session_token") });
+                let builder = options.into_iter().fold(AmazonS3Builder::new().with_url(url.as_str()), |builder, (k, v)| match k.parse() { Ok(k) => builder.with_config(k, v), Err(_) => builder });
+                (Box::new(builder.with_credentials(Arc::new(Login::open(&file, fixed)?)).build()?) as Box<dyn ObjectStore>, Path::parse(ObjectStoreScheme::parse(&url)?.1)?)
+            }
+            None => object_store::parse_url_opts(&url, options)?,
+        };
         Ok(Self { name: name.to_owned(), store, prefix })
     }
 

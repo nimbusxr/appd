@@ -1,9 +1,11 @@
-# The same for the stores of the other two (framework/server/edge/compose.three.yaml).
+# The same for the other two (framework/server/edge/compose.three.yaml).
 x-memory: &memory { driver_opts: { type: tmpfs, device: tmpfs, o: "size=1g,mode=1777" } }
 
 services:
-  holds: { volumes: ["disk-2:/2", "disk-3:/3"] }
+  holds: { volumes: ["disk-2:/2", "disk-3:/3", "outside-2:/outside-2", "outside-3:/outside-3", "login-2:/login-2", "login-3:/login-3"] }
   store-2: { depends_on: { holds: { condition: service_started } } }
   store-3: { depends_on: { holds: { condition: service_started } } }
+  appd-2: { volumes: ["outside-2:/outside", "login-2:/login"], environment: &login { AWS_SECRET_ACCESS_KEY: "${APPD_SECRET:-${STORE_SECRET}}" } }
+  appd-3: { volumes: ["outside-3:/outside", "login-3:/login"], environment: *login }
 
-volumes: { disk-2: *memory, disk-3: *memory }
+volumes: { disk-2: *memory, disk-3: *memory, outside-2: *memory, outside-3: *memory, login-2: *memory, login-3: *memory }

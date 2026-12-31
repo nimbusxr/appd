@@ -24,9 +24,10 @@ interface Env {
   /** What the node "default" of this server is, if it has one. Lists have commas in them. */
   ORIGIN?: string | null; APP?: string | null; SCOPES?: string | null; SAYS?: string | null; OPERATOR?: string | null;
   PEERS?: string | null; FIRST?: string | null; ALLOW_PLAIN_HTTP?: string | null; AUTHORITY?: string | null;
-  /** The systems outside that this node asks by itself, by name, with their addresses and keys, as the operator set them on this server. No other node in it is
-   *  told them. They are written down nowhere, and nobody who asks this server is shown more than their names. */
-  ASKS?: Record<string, unknown>;
+  /** The folder that has, in `asks.json`, the systems outside that this node asks by itself, by name, with their addresses and keys, as the operator set them on
+   *  this server (framework/relay/src/outside.rs, `Set`). It may change at any time. No other node in it is told them. They are written down nowhere, and
+   *  nobody who asks this server is shown more than their names. */
+  ASKS?: any;
   /** Which release of the image this is. */
   VERSION?: string | null;
   /** The machine or container this process runs in. */
@@ -41,6 +42,8 @@ const LEAVES = "this server was told to leave";
 /** How often a node looks whether there is something to do, how often whether its server is to leave, and how often it is seen to
  *  that it does. */
 const POLLS = "/_edge/asked", TICK_MS = 400, LEAVES_MS = 100, SEEN_TO_MS = 10_000;
+/** How often it looks whether the operator set something else for the systems outside. */
+const HEARS_MS = 1_000;
 /** How many things that wait for systems outside a node does at the same time. */
 const ERRANDS = 4;
 /** How much is taken in of an answer. A node is given the code of all that it runs in one (framework/edge/src/wire.rs). */
@@ -182,6 +185,8 @@ export class EdgeNode extends DurableObject<Env> {
   #polls = new Set<ReturnType<typeof limit>>();
   /** It runs, and is not only about to. */
   #up = false;
+  /** What it was told last of the systems outside. */
+  #heard = "";
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -190,7 +195,7 @@ export class EdgeNode extends DurableObject<Env> {
     const list = (all?: string | null): string[] | undefined => all?.split(",").map((one) => one.trim()).filter(Boolean);
     // The server's own is what this process was told it is, the others what they were when they were started.
     this.#about = ctx.id.name === DEFAULT && env.ORIGIN && env.APP
-      ? { origin: env.ORIGIN, app: env.APP, scopes: list(env.SCOPES), says: env.SAYS || `edge server, appd ${env.VERSION || "dev"}`, operator: env.OPERATOR || undefined, peers: list(env.PEERS), first: list(env.FIRST), plainHttp: env.ALLOW_PLAIN_HTTP === "1", outside: env.ASKS }
+      ? { origin: env.ORIGIN, app: env.APP, scopes: list(env.SCOPES), says: env.SAYS || `edge server, appd ${env.VERSION || "dev"}`, operator: env.OPERATOR || undefined, peers: list(env.PEERS), first: list(env.FIRST), plainHttp: env.ALLOW_PLAIN_HTTP === "1" }
       : kv.get("about") ?? null;
   }
 
@@ -217,9 +222,21 @@ export class EdgeNode extends DurableObject<Env> {
         says("error", `it starts again from what was kept: ${why instanceof Error ? why.stack : why}`, { node: name });
         this.#host = null; this.#up = false;
       });
+      this.#heard = "";
+      // (If it cannot be read just now, a round will.)
+      await this.#hears(host).catch((e) => says("warn", wrong(e), { node: name }));
       this.#up = true;
       return host;
     })().catch((e) => { this.#host = null; throw e; }));
+  }
+
+  /** What the operator set on this server of the systems outside, if that is another than a moment ago. Whatever was asked by then goes on as it began. */
+  async #hears(host: Host): Promise<void> {
+    if (!this.env.ASKS || this.ctx.id.name !== DEFAULT) return;
+    const file: Response = await this.env.ASKS.fetch("http://asks/asks.json"), set = file.ok ? await file.text() : (await file.body?.cancel(), "");
+    if (!set || set === this.#heard) return;
+    await host.hears(new TextEncoder().encode(set));
+    this.#heard = set;
   }
 
   /** Said at once, whatever else is under way. Nobody has to have asked it anything: it starts now. */
@@ -246,7 +263,7 @@ export class EdgeNode extends DurableObject<Env> {
   #beat(): void {
     if (this.#beating) return;
     this.#beating = true; this.#leaves = false;
-    let round: Promise<void> | null = null, beside: Promise<void> | null = null, last = Date.now(), looked = last;
+    let round: Promise<void> | null = null, beside: Promise<void> | null = null, file: Promise<void> | null = null, last = Date.now(), looked = last, heard = last;
     const errands = new Set<Promise<void>>();
     void (async () => {
       while (await this.#stays()) {
@@ -258,13 +275,14 @@ export class EdgeNode extends DurableObject<Env> {
           const errand: Promise<void> = this.#round(this.#host, (host) => host.errands()).finally(() => { errands.delete(errand); });
           errands.add(errand);
         }
+        if (!file && Date.now() - heard >= HEARS_MS) file = this.#round(this.#host, (host) => this.#hears(host)).finally(() => { file = null; heard = Date.now(); });
         if (round || Date.now() - last < TICK_MS) continue;
         round = this.#round(this.#host, (host) => host.tick()).finally(() => { round = null; last = Date.now(); });
         // (An origin that is slow is waited for in here, and everything else goes on.)
         beside ??= this.#round(this.#host, (host) => host.tells()).finally(() => { beside = null; });
       }
       await this.#ends();
-      await Promise.all([round, beside, ...errands]);
+      await Promise.all([round, beside, file, ...errands]);
     })().finally(() => { this.#beating = false; for (const { over } of this.#watching) over(); });
   }
   async #round(starts: Promise<Host>, does: (host: Host) => Promise<void>): Promise<void> {

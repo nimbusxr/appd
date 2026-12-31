@@ -238,7 +238,7 @@ pub struct Exec {
     /// What the request's components said how to undo, should it come to nothing.
     undo: Mutex<Vec<(Frame, Promise)>>,
     /// The systems outside as they were set on this machine: where each is, and its key.
-    own: BTreeMap<String, Value>,
+    own: Own,
     /// What the request under way asked outside.
     outside: Mutex<Outside>,
     /// In how many seconds this run is to be followed by another, if it is one that follows a change and asked for that.
@@ -246,6 +246,10 @@ pub struct Exec {
     /// What its components said to whoever looks at the moment.
     pub(crate) remembered: Remembered,
 }
+
+/// The systems outside that are asked from here, by name: where each is, and with which key. From a file on the server that this runs on, never from a request;
+/// written down nowhere, and shown to nobody. The file may change while this runs: whatever was asked by then goes on as it began (`Asks::to`).
+pub(crate) type Own = Arc<os::RwLock<BTreeMap<String, Value>>>;
 
 /// What a run of a request here may ask systems outside. (None may where it was done before, or elsewhere: it comes to what it came to there.)
 #[derive(Clone, Default)]
@@ -425,7 +429,7 @@ pub struct Chosen {
 impl Exec {
     /// Take a bundle's snapshot and the artifacts stored for it.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(app: &str, holder: Holder, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool, own: BTreeMap<String, Value>) -> Result<Exec, String> {
+    pub fn new(app: &str, holder: Holder, me: &str, generation: u64, snapshot: Snapshot, db: Shared, kept: Option<Arc<machine::Kept>>, remembers: bool, own: Own) -> Result<Exec, String> {
         let published = Published { snapshot, generation, grace: BTreeMap::new() };
         let mut exec = Exec { app: app.into(), holder, me: me.into(), generation, published, parts: BTreeMap::new(), number: kept.as_ref().map_or(0, |kept| kept.next()), kept, answered: AtomicBool::new(false), unfit: Mutex::default(), ahead: HashMap::new(), db, wrote: Mutex::new(Vec::new()), touched: Mutex::default(), made: Mutex::new(Inputs::default()), given: Mutex::new(Inputs::default()), there: Mutex::default(), has: Mutex::default(), counted: Mutex::default(), promised: Mutex::new(None), undo: Mutex::default(), own, outside: Mutex::default(), again: Mutex::default(), remembered: Remembered::new(if remembers { remembered::ROOM } else { 0 }) };
         let wanted: BTreeMap<Code, String> = exec.published.snapshot.episodes.values().filter(|ep| exec.placed(ep)).map(|ep| ((ep.artifact.digest.clone(), ep.limits), format!("{}@{}", ep.artifact.name, ep.artifact.version))).collect();
@@ -986,7 +990,7 @@ impl Exec {
             // (What nobody knows of was asked again already, if that does no harm: `Node::asks_outside`.)
             AskedBefore::Again { .. } | AskedBefore::No => {}
         }
-        let at = outside::asked_here(&system, to, self.own.get(&system), way)?.clone();
+        let at = outside::asked_here(&system, to, self.own.read().unwrap().get(&system), way)?.clone();
         let Some((needs, asking)) = frame.needs.as_ref().zip(asking) else {
             return offline(format!("\"{system}\" is asked nothing for this"));
         };
@@ -1007,7 +1011,7 @@ impl Exec {
             return Err(format!("is not enrolled to ask \"{system}\""));
         }
         let told = || self.published.snapshot.episodes.values().filter(|ep| ep.scope == scope).map(|ep| &ep.config["outside"][system]).find(|to| to["url"].is_string());
-        self.own.get(system).or_else(told).cloned().ok_or_else(|| format!("does not know where \"{system}\" is: that is set in a file on it"))
+        self.own.read().unwrap().get(system).or_else(told).cloned().ok_or_else(|| format!("does not know where \"{system}\" is: that is set in a file on it"))
     }
 
     /// Whether what the request writes in this record is there already.

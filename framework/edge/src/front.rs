@@ -15,7 +15,6 @@
 use crate::node::{Config, Node};
 use crate::runtime::Response;
 use appd_core::method::looks;
-use appd_core::outside;
 use serde_json::{json, Value};
 use std::net::IpAddr;
 
@@ -29,7 +28,6 @@ pub fn config(said: &Value) -> Result<Config, String> {
     Ok(Config {
         pages: said["pages"] != json!(false), origin: origin.trim_end_matches('/').to_string(), app, scopes, says: text("says"), operator: text("operator"),
         peers: urls(said, "peers").unwrap_or_default(), first: urls(said, "first").unwrap_or_default(), authority: text("authority"), plain: said["plainHttp"] == json!(true), key: text("key"), alone: false, carried: None, caches: None, remembers: false,
-        outside: outside::own(&said["outside"]).map_err(|why| format!("the systems outside that it asks by itself: {why}"))?,
     })
 }
 fn urls(said: &Value, key: &str) -> Option<Vec<String>> {

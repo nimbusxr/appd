@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { clock, load, stored } from "./test-object.mjs";
 
-const { ask, FINISHING_MS, goesBy, Registry, show, Supervisor } = await load(["registry.ts", "supervisor.ts", "runtime.ts", "core.ts"]);
+const { ask, FINISHING_MS, goesBy, Registry, show, Supervisor } = await load(["registry.ts", "supervisor.ts", "runtime.ts", "core.ts"]), { Ledger } = await load("ledger.ts");
 const MANY = 50, APP = "library";
 let asked, supervisor, registry, halls = 0;
 const object = (Of, env, { storage } = stored()) => new Of({ id: Of.name, storage: { ...storage, put: async (key, value) => { for (const [k, v] of typeof key === "object" ? Object.entries(key) : [[key, value]]) storage.kv.put(k, v); } }, waitUntil: () => {}, blockConcurrencyWhile: (does) => does(), abort: (why) => { throw new Error(why); } }, env);
@@ -193,4 +193,18 @@ test("a machine is enrolled anew each time: what it asked outside is replaced or
   // Nothing is left of it, for whoever runs in an earlier appd as well.
   assert.deepEqual([await asks(), kv.get(`node:${APP}:new`)], [{ cellar: null, desk: null }, { name: "desk", key: "new", scopes: ["main"] }]);
   assert.throws(() => ask({ op: "enrolling", name: "desk", said: { key: "new", scopes: ["main"], asks: ["a,b"] } }));
+});
+
+test("a ledger that an earlier appd made notes what is wrong at a node as well, and one of that appd is asked for it without harm", () => {
+  const disk = stored(), wrong = "a new outside.json is on 10.0.0.1:7000, and not on 10.0.0.2:7000 yet";
+  disk.db.exec("CREATE TABLE asked (key TEXT PRIMARY KEY, enrolled INTEGER, says TEXT, generation INTEGER, first INTEGER, seen INTEGER)");
+  disk.db.exec("INSERT INTO asked VALUES ('desk', 1, 'the desk', 7, 1000, 1000)");
+  // (Twice: it is made anew whenever nobody has asked it for a while.)
+  const [, ledger] = [object(Ledger, {}, disk), object(Ledger, {}, disk)], desk = () => ledger.contacts(2_000).enrolled.desk;
+  assert.deepEqual(desk(), { says: "the desk", has: 7, first: 1_000, asked: 1_000 });
+  // It is said at once, and is over as soon as the node says nothing of it any more. So does a process of an earlier appd, which knows of none.
+  ledger.contact("desk", true, "the desk", 7, 2_000, wrong);
+  assert.deepEqual(desk(), { says: "the desk", has: 7, first: 1_000, asked: 2_000, problem: wrong });
+  ledger.contact("desk", true, "the desk", 7, 2_001);
+  assert.deepEqual(desk(), { says: "the desk", has: 7, first: 1_000, asked: 2_001 });
 });

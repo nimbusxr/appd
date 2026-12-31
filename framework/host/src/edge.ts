@@ -293,7 +293,7 @@ async function copiesFor(names: string[], node: string, holder: Holder, { subjec
 
 /** What a node calls itself, as it says when it asks: anybody may say anything, so it is
  *  kept short and plain. */
-const saysOf = (said: string | null): string | null => (said ?? "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, 80) || null;
+const saysOf = (said: unknown, most = 80): string | null => (typeof said === "string" ? said : "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, most) || null;
 
 /** What of an application is embedded where: the nodes the operator enrolled and the ones
  *  that asked and are somebody's own, what a node of each holds, and what it cannot do while
@@ -347,14 +347,14 @@ export async function edge(request: Request, env: Env, ctx: ExecutionContext, ur
   // what it has: `have`, a generation, and `listed`, what else it was told with that; the
   // digests it knows; what it calls itself; and the sessions of whoever is using it.
   if (p[0] === "bundle") {
-    const said = node.body as { enrolled?: boolean; have?: number | null; listed?: string | null; known?: string[]; says?: string | null; pages?: boolean; sessions?: Sessions };
+    const said = node.body as { enrolled?: boolean; have?: number | null; listed?: string | null; known?: string[]; says?: string | null; problem?: string | null; pages?: boolean; sessions?: Sessions };
     const holder = await holderOf(node, said.enrolled === true, said.sessions ?? {}, env, ctx, app, url, deps);
     if (holder instanceof Response) return holder;
     const wanted = ask({ op: "wanted", app, holder, key: node.key, nodes: [...(await fleetOf(env, app)).nodes.values()], pages: said.pages !== false });
-    // Note that it asked, what it calls itself and which composition it says it has: what
+    // Note that it asked, what it calls itself, which composition it says it has, and what is wrong there, of one that is enrolled: what
     // `appd embeds` shows. Not being able to note it is no reason to refuse a node what it runs.
     const has = Number.isInteger(said.have) ? said.have! : null;
-    const noted = ledgerOf(env, app).contact(node.key, holder.scopes !== null, saysOf(typeof said.says === "string" ? said.says : null), has, Date.now()).catch(() => undefined);
+    const noted = ledgerOf(env, app).contact(node.key, holder.scopes !== null, saysOf(said.says), has, Date.now(), holder.scopes === null ? null : saysOf(said.problem, 500)).catch(() => undefined);
     if (has === wanted.generation && said.listed === wanted.listed) { await noted; return json({ current: true }); }
     const known = new Set(Array.isArray(said.known) ? said.known : []);
     const [shipped, trust, seal] = await several<Registry>()(registry(env), [["shipped", wanted.digests], ["trustOf", app], ["sealKey"]]);

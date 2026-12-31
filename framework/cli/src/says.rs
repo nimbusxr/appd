@@ -174,9 +174,10 @@ fn embedded(own: &Json, why: bool) -> Vec<String> {
 pub fn embeds(n: &Json, which: Option<&str>) -> Done<String> {
     let (app, generation) = (n.at("app").said(), n.at("generation"));
     let has = |it: &Json| match it { Json::Null => "has nothing yet".to_string(), it if it == generation => format!("has composition {}", it.said()), it => format!("has composition {}, behind", it.said()) };
-    // (Which systems outside it asks by itself is a line of its own: few do.)
+    // (Which systems outside it asks by itself is a line of its own, and so is what is wrong there: few do, and it is seldom.)
     let asks = |node: &Json| (!node.at("asks").list().is_empty()).then(|| format!("  {} asks by itself: {}", node.at("name").said(), listed(node.at("asks"))));
-    let node_rows = |nodes: &[&Json]| { let mut all = set_in("  ", columns(&nodes.iter().map(|node| vec![node.at("name").said(), scopes_of(node), node.at("says").str().into(), ago(node.at("asked")), if node.at("asked").number() == 0.0 { String::new() } else { has(node.at("has")) }]).collect::<Vec<_>>())); all.extend(nodes.iter().filter_map(|node| asks(node))); all };
+    let wrong = |node: &Json| node.at("problem").text().map(|problem| format!("  {}: {problem}", node.at("name").said()));
+    let node_rows = |nodes: &[&Json]| { let mut all = set_in("  ", columns(&nodes.iter().map(|node| vec![node.at("name").said(), scopes_of(node), node.at("says").str().into(), ago(node.at("asked")), if node.at("asked").number() == 0.0 { String::new() } else { has(node.at("has")) }]).collect::<Vec<_>>())); all.extend(nodes.iter().flat_map(|node| [asks(node), wrong(node)]).flatten()); all };
     let (own, enrolled) = (n.at("own"), n.at("enrolled"));
     let own_rows = if own.at("nodes").list().is_empty() { vec!["  none has asked".to_string()] } else {
         set_in("  ", columns(&own.at("nodes").list().iter().map(|o| {
@@ -232,6 +233,16 @@ mod tests {
         let it = Json::read(&format!(r#"{{ "app": "library", "generation": 3, "own": {{ "nodes": [], "holds": {{ {holds} }} }}, "enrolled": {{ "nodes": [{}, {}], "holds": [{{ {holds}, "scopes": ["main"], "nodes": ["desk", "cellar"] }}] }} }}"#, node("desk", r#", "asks": ["payments", "printer"]"#), node("cellar", ""))).unwrap();
         let lines = |which: Option<&str>| embeds(&it, which).ok().unwrap().lines().filter(|line| line.contains("by itself: ")).map(String::from).collect::<Vec<_>>();
         for which in [None, Some("enrolled"), Some("desk")] { assert_eq!(lines(which), ["  desk asks by itself: payments, printer"], "{which:?}"); }
+        assert_eq!(lines(Some("cellar")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_node_that_has_something_for_an_operator_to_see_to_says_so() {
+        let holds = r#""parts": {}, "addresses": { "alone": 0, "kept": 0, "refused": 0 }, "without": [], "leftOut": []"#;
+        let node = |name: &str, more: &str| format!(r#"{{ "name": "{name}", "key": "k", "scopes": ["main"], "says": null, "asked": 0, "has": null{more} }}"#);
+        let it = Json::read(&format!(r#"{{ "app": "library", "generation": 3, "own": {{ "nodes": [], "holds": {{ {holds} }} }}, "enrolled": {{ "nodes": [{}, {}], "holds": [{{ {holds}, "scopes": ["main"], "nodes": ["desk", "cellar"] }}] }} }}"#, node("desk", r#", "problem": "a new outside.json is on 10.0.0.1:7000, and not on 10.0.0.2:7000 yet""#), node("cellar", ""))).unwrap();
+        let lines = |which: Option<&str>| embeds(&it, which).ok().unwrap().lines().filter(|line| line.contains("outside.json")).map(String::from).collect::<Vec<_>>();
+        for which in [None, Some("enrolled"), Some("desk")] { assert_eq!(lines(which), ["  desk: a new outside.json is on 10.0.0.1:7000, and not on 10.0.0.2:7000 yet"], "{which:?}"); }
         assert_eq!(lines(Some("cellar")), Vec::<String>::new());
     }
 }

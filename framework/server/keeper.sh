@@ -7,8 +7,11 @@
 #                     for what each of them loads. APPD_THREADS says otherwise.
 #   It has another key  than those that are signed in here: they would refuse each other, and half of what people ask. It is
 #                     not started, and says so, until it has theirs or they are gone (framework/relay/src/key.rs, ADR 131).
-#   It asks other systems outside  than those that are signed in here, or what is said of these in /outside/outside.json is not in order: the same
-#                     (framework/relay/src/outside.rs). They are one node, which is in one of them at a time.
+#   It asks systems outside  by what is said of these in /outside/outside.json. Another file counts while all this runs, once it is on every server here: they are
+#                     one node, which is in one of them at a time. Until then, and where it is not in order, they go by the last one that counted
+#                     (framework/relay/src/outside.rs, ADR 159). One that is started and has another than the rest is not, and says so.
+#   Its login for the bucket  may be in a file, /login/bucket or the one that AWS_CREDENTIALS_FILE names. Another one there counts at once
+#                     (framework/relay/src/login.rs).
 #   It dies           the cell's other processes are told so, and have its objects a moment later
 #                     (framework/relay/src/gone.rs): else they would wait until its lease is over, for all they
 #                     know it still runs. Then another is started. The same when all of this was killed at
@@ -39,7 +42,7 @@ me=${APPD_ADDRESS:-$(hostname -i | cut -d' ' -f1)}
 state=/state/run; leaving=; child=; looking=; out=
 case ${APPD_SERVES:=cloud} in
   cloud) config="cluster.capnp -d state=$state" ;;
-  edge) config="server.capnp -d do-storage=$state --cluster-addr 0.0.0.0:7000" ;;
+  edge) config="server.capnp -d do-storage=$state -d asks=/dev/shm/appd --cluster-addr 0.0.0.0:7000" ;;
   *) echo "APPD_SERVES is cloud or edge" >&2; exit 2 ;;
 esac
 : "${BUCKET:?has to be the name of a bucket, for all that is confirmed here}"
@@ -87,34 +90,35 @@ for one in /authorities/*; do
   own=/state/own; break
 done
 
-# The systems outside that an edge server asks by itself, with their addresses and keys: outside.json in the folder /outside, or none. workerd is handed a copy
-# in memory, so that it is in nobody's environment and on no other disk. (It could not read a folder of a Mac that Docker Desktop hands to a container:
-# Landlock allows nothing there, whatever it is told.)
-asks=; [ "$APPD_SERVES" != edge ] || [ ! -d /outside ] || asks=/dev/shm/appd
+# What an operator may change while this runs is in files: the systems outside that an edge server asks by itself, with their addresses and keys, and the login
+# for the bucket. workerd is handed copies in memory, which are in nobody's environment and on no other disk, and reads them again by itself. (It could not
+# read a folder of a Mac that Docker Desktop hands to a container: Landlock allows nothing there, whatever it is told.)
+asks=; [ "$APPD_SERVES" != edge ] || asks=/dev/shm/appd
+login=$AWS_CREDENTIALS_FILE; [ -n "$login" ] || [ ! -d /login ] || login=/login/bucket
+[ -z "$login" ] || export AWS_CREDENTIALS_FILE=/dev/shm/login/bucket
+for one in $asks ${login:+/dev/shm/login}; do mkdir -p -m 700 "$one" || exit; done
 
 # workerd, with only what it needs (framework/server/confined, ADR 90): it reads the host and what a name lookup and
 # TLS need, writes to its own state, starts no other program, and has no system call it does not make.
-workerd="appd-confined --read /app --read $own ${asks:+--read $asks }--read /etc/ssl --read /etc/resolv.conf --read /etc/hosts --read /etc/nsswitch.conf --read /etc/gai.conf --read /etc/ld.so.cache --read /usr/lib --read /proc --read /sys/fs/cgroup --read /dev/urandom --write /dev/null --write $state -- /usr/local/bin/workerd serve --verbose --experimental ${asks:+-I $asks }-I $own -I /app/framework/host/own $threaded"
+workerd="appd-confined --read /app --read $own ${asks:+--read $asks }${login:+--read /dev/shm/login }--read /etc/ssl --read /etc/resolv.conf --read /etc/hosts --read /etc/nsswitch.conf --read /etc/gai.conf --read /etc/ld.so.cache --read /usr/lib --read /proc --read /sys/fs/cgroup --read /dev/urandom --write /dev/null --write $state -- /usr/local/bin/workerd serve --verbose --experimental -I $own -I /app/framework/host/own $threaded"
 
 # Nobody runs here any more: whoever did is signed out. Before another starts, which would be at the same address.
 over() { appd-relay gone "$me:7000" "s3://$BUCKET/appd"; }
 # Whether the one that leaves here was the only one, as soon as it has signed out. (Not, if others are signed in, or nobody can say.)
 last() { appd-relay last "$me:7000" "s3://$BUCKET/appd" 2>/dev/null; }
 # Whether those that are signed in have the same key, and ask the same systems outside. Where that is not known, workerd starts all the same.
-same_key() { why=$(appd-relay key "$me:7000" "s3://$BUCKET/appd" ${asks:+/outside/outside.json}); [ $? != 3 ]; }
-# The copy, as that file is now. Nobody starts without what is in it.
-hands() {
-  [ -n "$asks" ] || return 0
-  rm -rf /dev/shm/appd && mkdir -m 700 /dev/shm/appd && { [ ! -e /outside/outside.json ] || (umask 077 && cat /outside/outside.json > /dev/shm/appd/outside.json); } 2>/dev/null && return
-  why="not started: there is no room in /dev/shm for a copy of /outside/outside.json"; return 1
-}
+same_key() { why=$(appd-relay key "$me:7000" "s3://$BUCKET/appd" ${asks:+/outside/outside.json $asks}); [ $? != 3 ]; }
+# The two copies, as the files are now, and what is new or wrong there.
+logs_in() { [ -z "$login" ] || appd-relay login "$login" "$AWS_CREDENTIALS_FILE" 2>&1; }
+hears() { [ -z "$asks" ] || appd-relay outside "$me:7000" "s3://$BUCKET/appd" /outside/outside.json $asks 2>&1; }
 # Whether this one is to leave because the machine is short of memory: what it holds, what it held at first, and for how long it has run.
 room() { appd-relay room "$me:7000" "s3://$BUCKET/appd" "$1" "$2" "$3" 2>/dev/null; }
 
 # Whether it may stay, every second, until it may not.
 look() {
-  lost=0 first=0 asked=0
+  lost=0 first=0 asked=0 said=
   while sleep 1; do
+    now=$(logs_in; hears); [ -z "$now" ] || [ "$now" = "$said" ] || say "$now"; said=$now
     at=$(home)
     case $at in "here $term "*) lost=0 ;; unknown) lost=$((lost + 1)) ;; *) lost=99 ;; esac
     # Three times take six seconds at most; the other region waits for eight (home.rs).
@@ -132,6 +136,7 @@ look() {
 }
 
 # On this disk stands where the last one ran. If that was here, it ended with whoever watched it.
+logs_in > /dev/null
 [ "$(cat /state/at 2>/dev/null)" != "$me" ] || over
 was= no=
 while [ -z "$leaving" ]; do
@@ -139,7 +144,7 @@ while [ -z "$leaving" ]; do
   [ "$at" = "$was" ] || say "$at"
   was=$at
   case $at in "here "*" ready") term=${at#here }; term=${term% ready} ;; *) nap 0.5; continue ;; esac
-  if ! same_key || ! hands; then [ "$why" = "$no" ] || say "$why"; no=$why; nap 2; continue; fi
+  if ! why=$(logs_in) || ! same_key; then [ "$why" = "$no" ] || say "$why"; no=$why; nap 2; continue; fi
   # What a process had on its own disk is a copy: the bucket has it all.
   rm -rf "$state"; mkdir -p "$state"; echo "$me" > /state/at
   if [ "$term" != 0 ]; then export WORKERD_CLUSTER_HOME="$REGION" WORKERD_CLUSTER_TERM="$term"; fi
