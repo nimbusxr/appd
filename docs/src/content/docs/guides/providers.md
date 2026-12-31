@@ -1,6 +1,10 @@
 ---
 title: Call an API with a key
 description: Have a component use a service that somebody else runs, or a printer in your building, without the component or a phone ever having a key.
+video:
+  name: nothing-restarts
+  title: Nothing has to restart
+  shows: A library lends a book every second. For each loan it asks the city's register, which wants a key, and a printer. appd prints the file that says what the library is made of, and in it the key has only a name. Then the library is given a new key, with a typing mistake in it. The register refuses it on every loan, appd asks again with the old one, and no loan fails. The right key is set, and the next loan has it. Last, the printer breaks, and its address is changed to another one with appd edit. Nothing was started again.
 ---
 
 Sooner or later an application needs something that another company does: charge a card, send a text message, look up an address. Such a service has an API, and gives you a key for it.
