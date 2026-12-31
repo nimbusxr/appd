@@ -121,8 +121,9 @@ pub struct Config {
     /// Where the origin is: https://host, or http:// where the wire allows it (wire.rs).
     pub origin: String,
     pub app: String,
-    /// The scopes the operator enrolled this node for, or is about to: a node started with
-    /// them says it is enrolled when it asks, and is refused until it is. None: nobody
+    /// The scopes the operator is about to enroll this node for: a node started with some
+    /// says it is enrolled when it asks, and is refused until it is. Which it holds the origin says from
+    /// then on (`Node::scopes`), whatever is here. None: nobody
     /// enrols it, and it is somebody's own (a phone with the application's app on it).
     pub scopes: Option<Vec<String>>,
     /// What this node calls itself when it asks the origin for what it should hold: the
@@ -776,7 +777,8 @@ impl Node {
         };
         let said = |what: &str| self.db.lock().meta(what);
         let holder = Holder {
-            scopes: self.config.scopes.clone(),
+            // What the operator said last, and before the origin was ever asked what it was started with.
+            scopes: self.config.scopes.clone().map(|first| said("scopes").and_then(|scopes| serde_json::from_str(&scopes).ok()).unwrap_or(first)),
             held: said("held").and_then(|held| serde_json::from_str(&held).ok()).unwrap_or_default(),
             asks: said("asks").and_then(|asks| serde_json::from_str(&asks).ok()).unwrap_or_default(),
         };
@@ -846,10 +848,15 @@ impl Node {
             let whole = self.exec.read().unwrap().is_some();
             // (On its own, it says nothing of whoever is using it.)
             let sessions = if self.config.on_its_own() { BTreeMap::new() } else { db.sessions().into_iter().collect::<BTreeMap<_, _>>() };
-            json!({
+            let mut body = json!({
                 "enrolled": self.config.enrolled(), "says": self.config.says, "pages": self.config.pages, "have": whole.then(|| self.generation()), "listed": db.meta("listed").filter(|_| whole),
                 "known": db.digests(), "sessions": sessions,
-            }).to_string()
+            });
+            // (That it holds other scopes from now on may be all that there is to tell it: nothing may run there yet.)
+            if let Some(scopes) = self.scopes().filter(|_| whole) {
+                body["scopes"] = json!(scopes);
+            }
+            body.to_string()
         };
         let within = Within::for_much(body.len(), self.exec.read().unwrap().is_none());
         let answer = self.asks(&format!("/{}/_edge/bundle", self.config.app), &body, within)?;
@@ -866,6 +873,11 @@ impl Node {
         let (which, mut declined) = (json!([envelope["key"], bundle["generation"]]), self.declined.lock().unwrap());
         *declined = if !whole { Default::default() } else if declined.0 == which { (which, declined.1 + 1) } else { (which, 1) };
         out
+    }
+
+    /// The scopes the operator enrolled this node for, as far as it has heard. None: nobody did.
+    fn scopes(&self) -> Option<Vec<String>> {
+        self.exec.read().unwrap().as_ref().and_then(|exec| exec.holder.scopes.clone()).or_else(|| self.config.scopes.clone())
     }
 
     /// For how long the origin is not asked for a bundle, because of what came the last times. Where one is refused before its code
@@ -949,7 +961,9 @@ impl Node {
         let held: conditions::Held = serde_json::from_value(bundle["held"].clone()).map_err(|e| format!("what the bundle says holds for this node is unreadable: {e}"))?;
         // (An origin that knows of none names none.)
         let asks: Vec<String> = serde_json::from_value(bundle["asks"].clone()).unwrap_or_default();
-        let holder = Holder { scopes: self.config.scopes.clone(), held, asks };
+        // Which scopes it holds is the operator's to say, whatever it was started with, and they may say otherwise at any time.
+        let scopes: Option<Vec<String>> = serde_json::from_value(bundle["scopes"].clone()).map_err(|e| format!("which scopes this node is enrolled for is unreadable: {e}"))?;
+        let holder = Holder { scopes, held, asks };
         let made = || Exec::new(&self.config.app, holder.clone(), &self.key.public(), generation, snapshot.clone(), self.db.clone(), self.kept.clone(), self.config.remembers, self.config.outside.clone());
         // Where nobody else answers, what cannot run here is not taken while something runs, which goes on.
         let mut tried = None;
@@ -976,6 +990,7 @@ impl Node {
         db.set_meta("nodes", &nodes);
         db.set_meta("held", &json!(holder.held).to_string());
         db.set_meta("asks", &json!(holder.asks).to_string());
+        db.set_meta("scopes", &json!(holder.scopes).to_string());
         db.set_meta("listed", bundle["listed"].as_str().unwrap_or(""));
         // Given something again: the operator enrolled it anew.
         db.unset_meta("removed");
@@ -2208,6 +2223,15 @@ impl Node {
         let made_there = self.written_there_too(&db);
         entities.retain(|e| !made_there.contains(&named(e)));
         refused.retain(|name| !made_there.contains(name));
+        // The operator took the scope of these from this node, and something was done in it before the node had heard of that, which the origin has
+        // yet to be told. What that counted is in the record here and nowhere else: it goes once the origin has both.
+        let scopes = self.scopes();
+        let taken_away = |name: &String| scopes.as_ref().is_some_and(|scopes| !scopes.iter().any(|scope| name.split('/').nth(1) == Some(scope)));
+        // (All that waits is read only where there is such a record: this is done with the answer to each change.)
+        let waits = if refused.iter().any(taken_away) { db.waiting() } else { Vec::new() };
+        let owed_there = |name: &String| taken_away(name) && waits.iter().any(|q| q.mode == "run" && q.state == "pending" && (wrote_in(q, name) || q.counted.contains_key(name)));
+        let all_go = !refused.iter().any(owed_there);
+        refused.retain(|name| !owed_there(name));
         // What is here may have come later than this was made (framework/core/src/nodes.rs, `newer`).
         let at = |e: &Value| serde_json::from_value::<Written>(e["at"].clone()).ok();
         let had = entities.len() + refused.len();
@@ -2267,7 +2291,7 @@ impl Node {
             for (name, owed) in owed.iter().filter(|(name, _)| !mine(name)) {
                 db.owe(name, owed.as_ref().filter(|_| exec.as_ref().is_some_and(|exec| exec.follows(name))));
             }
-            if all.is_some() {
+            if all.is_some() && all_go {
                 db.set_meta("held_as", &self.runs(&db));
             }
             whole.commit()?;
@@ -2406,12 +2430,12 @@ impl Node {
         self.db.lock().meta("nodes").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
     }
 
-    /// Is an entity one this node and that one both settle by merge: of a scope both were
+    /// Is an entity one this node and that one both settle by merge: of a scope both are
     /// enrolled for, and of a kind whose team said so?
     fn shared(&self, exec: &Exec, name: &str, with: &Enrolled) -> bool {
         let mut parts = name.splitn(4, '/');
         let (app, scope, kind) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        self.config.enrolled() && app == self.config.app && with.scopes.iter().any(|s| s == scope) && self.config.scopes.as_ref().is_some_and(|mine| mine.iter().any(|s| s == scope))
+        self.config.enrolled() && app == self.config.app && with.scopes.iter().any(|s| s == scope) && exec.holder.scopes.as_ref().is_some_and(|mine| mine.iter().any(|s| s == scope))
             && exec.snapshot().episodes.values().any(|ep| ep.scope == scope && ep.entities.get(kind).is_some_and(|k| k.merge.is_some()))
     }
 
@@ -3001,7 +3025,7 @@ impl Node {
         let count = |state: &str| states.get(state).copied().unwrap_or(0);
         let exec = self.exec.read().unwrap();
         json!({
-            "node": self.name, "key": self.key.public(), "app": self.config.app, "enrolled": self.config.enrolled(), "scopes": self.config.scopes, "says": self.config.says, "origin": self.config.origin,
+            "node": self.name, "key": self.key.public(), "app": self.config.app, "enrolled": self.config.enrolled(), "scopes": exec.as_ref().and_then(|e| e.holder.scopes.clone()).or_else(|| self.config.scopes.clone()), "says": self.config.says, "origin": self.config.origin,
             "link": self.link(),
             // It has not caught up since something changed at the origin through it, or never yet.
             "behind": self.dirty.load(Ordering::SeqCst) || exec.is_none() || self.catching_up.is_taken(),
@@ -3829,6 +3853,44 @@ mod tests {
         std::fs::remove_dir_all(&data).unwrap();
     }
 
+    /// The operator enrolled it for these scopes, and then for others. It was started with one, and goes by what the origin said last, also once
+    /// it was started again. Nothing runs in any of them, so the composition for it is the same each time: it says which it holds.
+    #[test]
+    fn which_scopes_a_node_holds_is_what_the_origin_said_last_whatever_it_was_started_with() {
+        let data = std::env::temp_dir().join(format!("appd-scopes-{}", sign::uuid())).display().to_string();
+        let (ours, (at, (out, asked))) = (sign::new_key(), hands());
+        let open = || Node::open("a", node(&at, Some(vec!["main".into()])).config.clone(), Some(&data)).unwrap();
+        let for_scopes = |scopes: Value| {
+            let mut bundle: Value = serde_json::from_str(bundled(&ours, 4, None)["payload"].as_str().unwrap()).unwrap();
+            bundle["scopes"] = scopes;
+            let payload = bundle.to_string();
+            json!({ "signature": ours.sign(&sign::bundle_message(&payload)), "payload": payload, "key": ours.public() })
+        };
+        let last = || asked.lock().unwrap().last().unwrap().1["scopes"].clone();
+        let (one, two, other) = (json!(["main"]), json!(["annex", "main"]), json!(["annex"]));
+
+        let first = open();
+        assert_eq!(first.status()["scopes"], one);
+        for (n, scopes) in [&one, &two, &other].into_iter().enumerate() {
+            let had = if n == 0 { Value::Null } else { first.status()["scopes"].clone() };
+            *out.lock().unwrap() = for_scopes(scopes.clone());
+            first.bundle().unwrap();
+            assert_eq!((last(), first.status()["scopes"].clone()), (had, scopes.clone()));
+        }
+        // An answer that cannot be read changes nothing.
+        *out.lock().unwrap() = for_scopes(json!("annex"));
+        assert!(first.bundle().is_err_and(|why| why.contains("which scopes")));
+        *out.lock().unwrap() = json!({ "current": true });
+        first.bundle().unwrap();
+        assert_eq!((last(), first.status()["scopes"].clone()), (other.clone(), other.clone()));
+        drop(first);
+        let again = open();
+        again.bundle().unwrap();
+        assert_eq!((last(), again.status()["scopes"].clone()), (other.clone(), other));
+        drop(again);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
     /// What is refused here, and handed out again each time: how long goes by before it is asked for once more. The same for a node
     /// that is alone, and for one that only goes on where there is no connection.
     #[test]
@@ -4344,6 +4406,29 @@ mod tests {
         }
     }
 
+    /// A scope was taken from this node, and somebody did something there before it heard of that. The origin says that none of its records are this node's
+    /// to hold: each goes, but one that what is still to be sent was done to, until that was sent. And as long as one is left it asks about all of them again.
+    #[test]
+    fn a_record_of_a_scope_that_was_taken_from_a_node_stays_until_what_was_done_to_it_was_sent() {
+        let (node, taken, said) = (runs_in("http://127.0.0.1:9", Some(vec!["main".into()])), ["app/annex/loans/emma", "app/annex/loans/ada"], json!({ "generation": 1 }));
+        let has = |node: &Node| taken.map(|name| node.db.lock().holds(name).is_some());
+        node.db.lock().take_copy(&taken.map(|name| (name.to_string(), Some(1), vec![("reader".to_string(), json!("grace"))])), 1, true);
+        done(&node, "lent", Some(taken[0]));
+        let refused = || node.takes(&node.since(), Vec::new(), taken.iter().map(|name| json!(name)).collect(), Some((&said, &BTreeMap::new()))).unwrap();
+        for _ in 0..2 {
+            assert!(refused());
+            assert_eq!((has(&node), node.db.lock().meta("held_as")), ([true, false], None));
+        }
+        node.db.lock().settle("lent", "applied", 200, "{}", 3);
+        assert!(refused());
+        assert_eq!((has(&node), node.db.lock().meta("held_as").is_some()), ([false, false], true));
+        // In a scope that it holds a record that is not its to hold goes at once, as ever: its team said so.
+        node.db.lock().take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("grace"))])], 1, true);
+        done(&node, "returned", Some(LOAN));
+        assert!(node.takes(&node.since(), Vec::new(), vec![json!(LOAN)], Some((&said, &BTreeMap::new()))).unwrap());
+        assert!(node.db.lock().holds(LOAN).is_none());
+    }
+
     /// Asked through another node, copies are for the one that asked, which signed that it wants them. The one in between keeps those that may be
     /// at it as well, by the origin's rule: if the way out is gone next, it is the one that is asked.
     #[test]
@@ -4356,7 +4441,7 @@ mod tests {
         let snapshot = serde_json::from_value(json!({ "episodes": { "main/desk#1": desk }, "routes": {}, "tables": {}, "splits": {} })).unwrap();
         *node.exec.write().unwrap() = Some(Arc::new(Exec::new("app", Holder { scopes: node.config.scopes.clone(), ..Holder::default() }, &node.key.public(), 1, snapshot, node.db.clone(), None, false, Default::default()).unwrap()));
         node.db.lock().take_copy(&[("app/main/loans/jane".into(), Some(1), vec![("reader".into(), json!("grace"))])], 1, true);
-        let on = Asker { node: Enrolled { name: "b".into(), key: "b".into(), scopes: vec!["main".into()], alone: None, asks: vec![] }, grant: None, promised: None, via: Value::Null, followed: Vec::new() };
+        let on = Asker { node: Enrolled { name: "b".into(), key: "b".into(), scopes: vec!["main".into()], alone: None, asks: vec![], left: Default::default() }, grant: None, promised: None, via: Value::Null, followed: Vec::new() };
         let said = node.answer(&Incoming { method: "POST".into(), path: "/app/main/loans".into(), query: String::new(), headers: vec![("x-appd-copies".into(), "enrolled".into())], body: b"{}".to_vec() }, Some(&on));
         assert_eq!(asked.lock().unwrap()[0].1.as_deref(), Some("enrolled"));
         assert_eq!(said.headers.iter().find(|(name, _)| name == COPIES).map(|(_, long)| long.as_str()), Some("17"));
@@ -4375,7 +4460,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("appd-once-{}", sign::uuid()));
         std::fs::create_dir_all(&dir).unwrap();
         let signs = sign::Key::from_seed([2; 32]);
-        let is = |node: &Node| Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![] };
+        let is = |node: &Node| Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![], left: Default::default() };
         let open = |name: &str| {
             let config = Config { scopes: Some(vec!["main".into()]), ..node("http://127.0.0.1:9", None).config.clone() };
             let node = Node::open(name, config, dir.to_str()).unwrap();

@@ -38,6 +38,7 @@ The numbers are requirements of [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/t
 
 - **Every request to the management port is signed**: its method, address and content. One that was changed, sent twice, or signed more than a minute ago is not carried out. (4.1.5)
 - **There is no password that never changes.** Operators, teams and other applications sign with a key; what cannot sign gets a token for an hour at most, checked every time. An instance that was told of no key is managed by nobody. (9.1.1, 9.2.1, 13.2.1)
+- **An operator's key can be taken away while appd runs**, and opens nothing from then on, on any server. Only an operator can do that, or add another one, and it takes a signature: neither a team nor a token can. (8.2.1, 13.2.1)
 - **A team can release versions of its own components in a composition.** It gives them no secret, no outside system and no more of the machine than an operator did. (13.2.2)
 - **What a component installs reaches nothing that the component itself does not reach**: no secret and no outside system. It may be any component that was published and that the application trusts, also another team's, and it runs as part of the one that installed it. (13.2.2)
 - **What was changed, by whose key, and what came of it is written down**, and so is whatever was refused. No configuration and no secret is in it. `appd asked` shows it. (16.2.1, 16.2.5, 16.3.2)
@@ -86,7 +87,7 @@ These are programs that somebody lets in to act for them, over MCP.
 - **Too many requests.** How much each may take is limited. How many come is not, nor how many connections stay open: that is for what stands in front.
 - **A name for each application.** All applications of one instance share an address, and a script of one web app can read what the browser keeps for another. Give each a name of its own.
 - **The keys in a building.** What a [server there](/guides/servers/#a-server-in-a-building) asks a service with is in a file on it, which whoever has the machine can read. Give each building a key of its own, so that you can cancel one alone.
-- **Your keys.** The one that `appd dev` and `appd serve` make is in the folder `.appd`, which Git leaves alone. Use another one for each installation, because neither a signature nor a token says which it was meant for. Whoever has an operator's key can do everything, from any machine.
+- **Your keys.** The one that `appd dev` and `appd serve` make is in the folder `.appd`, which Git leaves alone. Use another one for each installation, because neither a signature nor a token says which it was meant for. Whoever has an operator's key can do everything, from any machine. If somebody else got hold of one, [remove it](/guides/servers/#let-somebody-else-manage-it), and look at `appd operators` and `appd asked` for what they did with it.
 - **Whom you trust.** What a trusted team signs is run. The limits are there for mistakes: a component that is slow on purpose can still hold up its process for most of a minute.
 - **The log.** It goes to the output of the process. Collect it somewhere else.
 

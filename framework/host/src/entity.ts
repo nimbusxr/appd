@@ -80,6 +80,8 @@ export class EntityHost extends DurableObject<Env> {
   private reading = false;
   /** The name the facet's component was loaded under when the facet started. */
   private loaded: string | null = null;
+  /** After which change of the secrets that it is given it started (`renewed` in framework/engine/src/views.rs). */
+  private renewed = 0;
   /** Whose the entity is, and its facet, as long as nothing has gone wrong there: until another episode comes, there is
    *  nothing to ask anybody. */
   private mine: { episode: string; facet: any } | null = null;
@@ -185,7 +187,8 @@ export class EntityHost extends DurableObject<Env> {
   /** The component that implements this entity, as its owner now. It changes hands only
    *  between operations. */
   private async own(by: By, id: string): Promise<any> {
-    if (this.mine?.episode === by.episode.key && this.loaded === loadedAs(this.env, by.episode)) return this.mine.facet;
+    const renewed = by.episode.renewed ?? 0;
+    if (this.mine?.episode === by.episode.key && this.loaded === loadedAs(this.env, by.episode) && renewed <= this.renewed) return this.mine.facet;
     this.mine = null;
     const facets = (this.ctx as any).facets, declared = by.episode.entities[by.kind];
     // (Where nothing is stored there is no form to be able to read.)
@@ -205,6 +208,13 @@ export class EntityHost extends DurableObject<Env> {
     const loaded = loadedAs(this.env, by.episode);
     if (this.loaded !== null && this.loaded !== loaded) facets.abort("state", new Error("moving: its component was unloaded"));
     this.loaded = loaded;
+    // It is given a secret that was changed since: it starts again with that, once it is done with whatever it is in the middle of.
+    // (This object may have slept, and does not know then what its component was started with.)
+    if (renewed > this.renewed) {
+      while (this.going.size) await Promise.all(this.going);
+      facets.abort("state", new Error("moving: a secret that it is given was changed"));
+      this.renewed = renewed;
+    }
     const exports = (this.ctx as any).exports;
     const facet = facets.get("state", async () => ({ class: workerFor(this.env, by.episode).getDurableObjectClass("Entity", { props: { ...await propsOf(this.env, by.app, by.episode), SAID: owned.keeps.said, NOTED: owned.keeps.noted, AFTER: !!declared.after, CTX: exports.ComponentContext({ props: { app: by.app, episode: by.episode.key } }) } }) }));
     this.mine = { episode: by.episode.key, facet };

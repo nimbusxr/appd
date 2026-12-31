@@ -127,6 +127,11 @@ pub struct EpisodeView {
     /// What is run of it with nobody asking. See [`Manifest::every`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub every: BTreeMap<String, Wake>,
+    /// A secret that its own configuration names was changed since it was installed: the number of that change. Whoever keeps the
+    /// configuration with its secrets in makes it anew when this is higher. The host puts it here, the engine knows of none (ADR 160).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub renewed: Option<u64>,
 }
 
 /// One entry naming another of the same table: see [`Operation::refers`].
@@ -249,7 +254,7 @@ pub fn episode_view_of(state: &State, f: &Fiber) -> EpisodeView {
     EpisodeView {
         key: calc::episode_key(f), entry: f.entry.clone(), scope: f.scope.clone(), name: f.name.clone(),
         family: calc::family_of(calc::root_of(&f.entry)), arm: calc::root_of(&f.entry).to_string(), seq: f.episode.unwrap_or(0),
-        state: if f.state == Lifecycle::Active { Lifecycle::Active } else { Lifecycle::Unloading }, artifact: f.artifact.clone(), config: f.config.clone(), view, without, provides, entities, when: f.when.clone(), embed: None, may: None, held: None, keyed: None, outside: BTreeMap::new(), limits: Share::default(), web: None, sequences, counts: f.counts.clone(), every: f.every.clone(),
+        state: if f.state == Lifecycle::Active { Lifecycle::Active } else { Lifecycle::Unloading }, artifact: f.artifact.clone(), config: f.config.clone(), view, without, provides, entities, when: f.when.clone(), embed: None, may: None, held: None, keyed: None, outside: BTreeMap::new(), limits: Share::default(), web: None, sequences, counts: f.counts.clone(), every: f.every.clone(), renewed: None,
     }
 }
 

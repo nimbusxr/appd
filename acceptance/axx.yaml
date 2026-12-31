@@ -105,7 +105,7 @@ services:
     # needs its application at the end. (A server does not start with a file that others on its machine may read.)
     command: >-
       mkdir -p .axx && install -m 600 keys/building.json .axx/building.json && port=8760;
-      for app in calls-cut calls-back calls-unanswered calls-passed calls-nobody calls-unnamed calls-otherwise cut-prints; do port=$((port + 1));
+      for app in calls-cut calls-back calls-unanswered calls-passed calls-nobody calls-unnamed calls-otherwise cut-prints moves-in moves-out; do port=$((port + 1));
       mise exec -- node ../framework/cli/edge.mjs serve --port $port --built --origin http://127.0.0.1:8787 --app $app --scopes main --outside .axx/building.json & done;
       while [ $port -gt 8760 ]; do until curl -fsS -o /dev/null http://127.0.0.1:$port/_health 2> /dev/null; do sleep 0.1; done; port=$((port - 1)); done;
       echo the servers are there; wait

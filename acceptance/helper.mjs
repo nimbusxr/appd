@@ -3,8 +3,8 @@
 // another's camera, ask at the wrong moment, and kill the host in the middle of something. What people do is the
 // command `appd` (framework/cli), and none of this is in it.
 import http from "node:http";
-import { execFileSync, spawn } from "node:child_process";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -52,6 +52,13 @@ const USAGE = `usage: node acceptance/helper.mjs <command>        (files are nam
                                                   that was once in every so many seconds of the time that really went by
   follow <path> <a.b>...                          what these names were in an answer that goes on, a line of JSON for each change:
                                                   one value after the other, until nothing more has come for a second
+  during <path> [<a.b>...] --do "<command>; <command>" [--body <json|@file>] [--as <operator's key file>] [--people <8>]
+                                                  so many people go on asking for something, or with --body for a change each time, while an
+                                                  operator does this: "appd ..." is what people type, anything else is a command of these.
+                                                  How many were "answered" and which were "not"; and what the status and these (each by its
+                                                  last name) were in the answers "before" that began, and "after" it was done (to whoever
+                                                  asked only then).
+                                                  --as: what they ask of the management API is signed with this key
   tell <path> --key <node key file> --body <json|@file>
                                                   tell the origin something as a node does, signed with its key
   carry <app> <requests.json>                     hand the origin requests as a device does that carries them for others: each
@@ -411,6 +418,32 @@ async function main() {
         }
       } catch (e) { if (e.name !== "AbortError") throw e; }
       return print(Object.fromEntries(names.map((name, i) => [name, was[i].join(", ")])));
+    }
+    case "during": {
+      const [at, ...names] = args, all = ["status", ...names], body = flags.body && bodyOf(flags.body), env = { ...process.env };
+      if (flags.as) process.env.APPD_KEY = resolve(flags.as);
+      const asks = () => (body ? (at.startsWith("/") ? api("POST", at, body, DEFAULT_URL, { "idempotency-key": randomUUID() }) : api("POST", "", body, at, { "idempotency-key": randomUUID() })) : at.startsWith("/") ? api("GET", at) : api("GET", "", undefined, at)).catch((e) => ({ failed: e.cause?.code ?? e.message }));
+      const said = { before: all.map(() => new Set()), after: all.map(() => new Set()) }, not = [], nap = (ms) => new Promise((on) => setTimeout(on, ms));
+      let when = "before", answered = 0;
+      const people = Array.from({ length: Number(flags.people ?? 8) }, async () => {
+        while (when) {
+          const asked = when, it = await asks();
+          if (it.failed || it.status >= 500) not.push(it.failed ?? `${it.status} ${it.body?.error?.code ?? ""}`); else answered++;
+          if (asked === when || asked === "after") said[asked]?.forEach((these, n) => these.add((n ? named(it, all[n]) : it.status) ?? null));
+          await nap(25);
+        }
+      });
+      try {
+        await nap(1000);
+        when = "meanwhile";
+        for (const line of flags.do.split(";").map((one) => one.trim())) {
+          const [first, ...words] = line.split(/\s+/), [program, given] = first === "appd" ? [join(import.meta.dirname, "../framework/cli/appd"), words] : [process.execPath, [import.meta.filename, first, ...words]];
+          await new Promise((done, no) => execFile(program, given, { env }, (e, out, wrong) => (e ? no(new Error(`${line}: ${wrong || out}`)) : done())));
+        }
+        when = "after";
+        await nap(2000);
+      } finally { when = null; await Promise.all(people); }
+      return print({ answered, not, ...Object.fromEntries(Object.entries(said).map(([when, these]) => [when, Object.fromEntries(all.map((name, n) => [name.split(".").at(-1), [...these[n]]]))])) });
     }
     case "tell": {
       const [path] = args, body = JSON.stringify(bodyOf(flags.body), (name, value) => (name === "minute" && value === "now" ? Math.floor(Date.now() / 60_000) : value));

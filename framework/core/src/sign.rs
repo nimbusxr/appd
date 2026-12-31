@@ -71,6 +71,11 @@ fn over(key: &[u8; 32], parts: &[&[u8]]) -> Hmac<Sha256> {
     mac
 }
 
+/// Is this the public half of a key that something can be signed with?
+pub fn is_key(key: &str) -> bool {
+    unb64(key).and_then(|key| <[u8; 32]>::try_from(key.as_slice()).ok()).and_then(|key| VerifyingKey::from_bytes(&key).ok()).is_some_and(|key| !key.is_weak())
+}
+
 /// Is `signature` this key's signature of `message`? Anything unreadable is simply not one.
 pub fn verify(key: &str, message: &str, signature: &str) -> bool {
     let (Some(key), Some(signature)) = (unb64(key), unb64(signature)) else { return false };

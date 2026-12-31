@@ -193,7 +193,7 @@ async function run({ episode, STEPS }, request, hostCall, entity = false, about 
 // host hands them back in order, so what it made the first time, here or at an enrolled node that was cut
 // off, is what it makes again.
 const basics = (props, given) => ({
-  // (The same for as long as an instance lives, which is given to one episode only: an SDK asks once.)
+  // (The same for as long as an instance lives, which is given to one episode only, as it is configured: an SDK asks once.)
   info: () => new Text(props.META),
   // (`to`: only to so many milliseconds. Who asks for no more than the minute is told the same for a minute.)
   now: async ({ to }) => { const at = (given ? await given("now") : null) ?? Date.now(); return to > 0 ? at - (at % to) : at; },

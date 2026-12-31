@@ -128,7 +128,9 @@ pub fn open(r: &Replayed, app: &str, scope: &str, origin: &str, enrolled: Option
     if !signed {
         return Err(Answer::error(400, "BAD_REPLAY", "a request made at a node is signed by that node"));
     }
-    let here = enrolled.is_some_and(|node| node.scopes.iter().any(|s| s == scope));
+    // (Of a scope that was taken from it, what it did before it heard of that.)
+    let worked_in = enrolled.map(|node| node.worked_in(r.made_at)).unwrap_or_default();
+    let here = worked_in.iter().any(|s| s == scope);
     // An enrolled node wakes its components itself while it is cut off, and runs what follows a change. Nobody's own device does.
     let within = r.path.splitn(4, '/').nth(3).map(|path| format!("/{path}")).unwrap_or_default();
     let after = after::asked(&within);
@@ -160,7 +162,7 @@ pub fn open(r: &Replayed, app: &str, scope: &str, origin: &str, enrolled: Option
     });
     let claimed = r.claimed.clone().filter(|c| !c.is_empty());
     let counted = inputs.as_ref().and_then(|given| given["counted"].as_str().map(str::to_string).or(r.node.clone()));
-    let carried = enrolled.filter(|_| inputs.is_some()).map(|node| node.scopes.clone()).unwrap_or_default();
+    let carried = if inputs.is_some() { worked_in } else { Vec::new() };
     Ok(match grant {
         Some(grant) => Opened { inputs, vouched: true, granted: true, made_as: grant["subject"].as_str().map(str::to_string), carried, arms, counted, followed, after, disbelieved, strayed, unsettled },
         None => Opened { inputs, vouched: claimed.is_some(), granted: false, made_as: claimed, carried, arms, counted, followed, after, disbelieved, strayed, unsettled },
@@ -284,7 +286,7 @@ mod tests {
 
     const ID: &str = "0d6b1f1e-5a55-4c1b-9a53-3f5f7f2f9b11";
     fn enrolled(scope: &str, asks: &[&str]) -> Enrolled {
-        Enrolled { name: "box".into(), key: "k".into(), scopes: vec![scope.into()], alone: None, asks: asks.iter().map(|one| one.to_string()).collect() }
+        Enrolled { name: "box".into(), key: "k".into(), scopes: vec![scope.into()], alone: None, asks: asks.iter().map(|one| one.to_string()).collect(), left: Default::default() }
     }
     fn replayed(node: &Key, body: &str, inputs: &str) -> Replayed {
         let signature = node.sign(&sign::replay_message(ID, 5, "POST", "/app/shop/x", body, inputs, ""));
@@ -309,6 +311,11 @@ mod tests {
         let scopes = enrolled("shop", &[]);
         assert_eq!(open(&r, "app", "shop", "origin", Some(&scopes)).unwrap().inputs, Some(json!({ "now": [1] })));
         assert_eq!(open(&r, "app", "shop", "origin", None).unwrap().inputs, None);
+        // It holds the scope no longer. What it did before it can have heard of that is as it was: this was made at 5.
+        let left = |until: u64| Enrolled { left: BTreeMap::from([("shop".to_string(), until)]), ..enrolled("other", &[]) };
+        let there = open(&r, "app", "shop", "origin", Some(&left(6))).unwrap();
+        assert_eq!((there.inputs, there.counted, there.carried), (Some(json!({ "now": [1] })), Some(node.public()), vec!["other".to_string(), "shop".into()]));
+        assert_eq!(open(&r, "app", "shop", "origin", Some(&left(5))).unwrap().inputs, None);
         // Whose count stands: the one it names, or its own. Nobody else's device is asked.
         assert_eq!(open(&r, "app", "shop", "origin", Some(&scopes)).unwrap().counted, Some(node.public()));
         assert_eq!(open(&replayed(&node, "{}", r#"{"counted":"another"}"#), "app", "shop", "origin", Some(&scopes)).unwrap().counted.as_deref(), Some("another"));

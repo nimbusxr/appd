@@ -1,8 +1,8 @@
 // The management API (ADR 88): artifacts, compositions, secrets, nodes, and who may look and steer.
 //
 // It has a port of its own (framework/host/workerd.capnp), and is nowhere on the one applications are at.
-// Whoever asks signs what they ask with a key: an operator's, which this host was started with, or
-// a team's that an application here trusts. Who that is, and what they may ask, is the core's to
+// Whoever asks signs what they ask with a key: an operator's, which this host was started with or was told
+// since (ADR 160), or a team's that an application here trusts. Who that is, and what they may ask, is the core's to
 // say (framework/core/src/manage.rs). What they ask is written down before it is done (asked.ts).
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { answer, json, misdirected, moving, notAStep, shown } from "./answers.ts";
@@ -11,11 +11,12 @@ import { everywhere } from "./regions.ts";
 import { added, together } from "./changes.ts";
 import type { Replayed } from "./changes.ts";
 import { ask, means } from "./core.ts";
-import type { Known, Manager, TeamKey } from "./core.gen.ts";
+import type { Change, Known, Manager, Operators, TeamKey } from "./core.gen.ts";
 import { embedsOf } from "./edge.ts";
 import { away, busy, nap, why } from "./again.ts";
 import { says } from "./logs.ts";
-import type { Keep, Node, Published } from "./registry.ts";
+import { OPERATORS } from "./registry.ts";
+import type { Keep, Node, Published, SecretSet } from "./registry.ts";
 import { allChanges, b64, changesOf, ledgerOf, originKey, published, registry, supervisor, unb64 } from "./runtime.ts";
 import type { Env } from "./runtime.ts";
 import { carried } from "./taken.ts";
@@ -35,12 +36,21 @@ export class Management extends WorkerEntrypoint<Env> {
 
       // Who asks. Nothing of the body is read for somebody nobody knows.
       const asked = { method, scheme: url.protocol.slice(0, -1), authority: url.host, path: url.pathname, query: url.search.slice(1), headers: Object.fromEntries(request.headers), body: request.body !== null && request.headers.get("content-length") !== "0" };
-      const known = (teams: TeamKey[] | null): Known => ask({ op: "manages", asked, operators: env.OPERATORS ?? "", teams, now: at });
-      let who = known(null);
-      if (who.is === "stranger") who = known(await stubborn(() => registry(env).teams()));
+      const known = (changed: Operators | null, teams: TeamKey[] | null): Known => ask({ op: "manages", asked, operators: env.OPERATORS ?? "", changed, teams, now: at });
+      // (Nobody is asked anything for what is not signed as it should be.)
+      const asks = async (): Promise<Known> => {
+        const first = known(null, null);
+        if (first.is === "refused" && first.code !== "LOCKED") return first;
+        const changed = await operators(env), who = known(changed, null);
+        return who.is === "stranger" ? known(changed, await stubborn(() => registry(env).teams())) : who;
+      };
+      let who = await asks();
       if (who.is !== "manager") return turnedAway(request, url, who.is === "refused" ? who : { code: "UNKNOWN_KEY", message: "nobody here knows this key" });
-      const { manager } = who, may = ask({ op: "carries", path: url.pathname }), bytes = carries ? await carried(request, may) : new Uint8Array();
+      const may = ask({ op: "carries", path: url.pathname }), bytes = carries ? await carried(request, may) : new Uint8Array();
       if (!bytes) return new Response(may.refusal.body, { status: may.refusal.status, headers: { "content-type": may.refusal.type } });
+      // (Whoever sends something slowly may have been removed while they did.)
+      if (asked.body && (who = await asks()).is !== "manager") return turnedAway(request, url, who.is === "refused" ? who : { code: "UNKNOWN_KEY", message: "nobody here knows this key" });
+      const { manager } = who as Extract<Known, { is: "manager" }>;
       if (asked.body ? manager.digest && b64(new Uint8Array(await crypto.subtle.digest(manager.digest.algorithm, bytes))) !== manager.digest.value : bytes.length > 0) return turnedAway(request, url, { code: "BAD_SIGNATURE", message: "this is not the body that was signed" }, manager);
       let body: any = {};
       try { if (bytes.length) body = JSON.parse(new TextDecoder().decode(bytes)) ?? {}; } catch { return json({ error: { code: "BAD_REQUEST", message: "the body is not JSON" } }, 400); }
@@ -50,7 +60,7 @@ export class Management extends WorkerEntrypoint<Env> {
       // It is written down where it belongs: with its application, if an operator asks or it is one
       // that trusts the team. Nobody makes an application by being refused at one.
       const app = parts[0] === "apps" && parts[1] && (!manager.team || manager.team.includes(parts[1])) ? parts[1] : null, book = app ? supervisor(env, app) : registry(env);
-      const line = await stubborn(() => book.asked({ id, at, who: manager.who, team: manager.team !== null, key: manager.key, nonce: manager.nonce, method, path: url.pathname + url.search, what: typeof body.artifact === "string" ? body.artifact : null })) as number | null;
+      const line = await stubborn(() => book.asked({ id, at, who: manager.who, team: manager.team !== null, key: manager.key, nonce: manager.nonce, method, path: url.pathname + url.search, what: typeof body.artifact === "string" ? body.artifact : parts[0] === "operators" && typeof body.key === "string" ? body.key : null })) as number | null;
       if (line === null) return turnedAway(request, url, { code: "ASKED_BEFORE", message: "this very request was asked before: what is asked again is signed again" }, manager);
       const said = why ? json({ error: { code: "FORBIDDEN", message: why } }, 403) : await patiently(twice, () => managed(request, body, manager, env, ctx, url, parts)).catch((e: unknown) => failed(e));
       const code = said.status >= 400 ? ((await said.clone().json().catch(() => null)) as any)?.error?.code ?? null : null;
@@ -91,6 +101,9 @@ async function patiently(twice: boolean, answer: () => Promise<Response>): Promi
     await nap(wait);
   }
 }
+
+/** What was changed about who the operators are, as it is at this moment. */
+const operators = (env: Env): Promise<Operators | null> => stubborn(() => registry(env).secret(OPERATORS));
 
 /** Somebody publishes this under a name and a version. All that goes by nothing but what was sent is checked here, and what came
  *  is kept where its fingerprint says (builds.ts): the registry, which there is one of, has no more to do than to look at
@@ -149,9 +162,20 @@ async function managed(request: Request, body: any, manager: Manager, env: Env, 
   if (p[0] === "key" && method === "GET") return json({ key: await originKey(env) });
   // A secret: kept here, given to a component running here whose configuration names it, and
   // never sent anywhere else. Its value cannot be read back.
-  if (p[0] === "secrets" && p.length >= 2 && method === "PUT") {
-    await registry(env).setSecret(p.slice(1).join("/"), body.value ?? null);
-    return json({ secret: p.slice(1).join("/"), set: true });
+  // What runs has it from its next request on. What it was before is kept until the next change, and brought back with `{ "back": true }`.
+  if (p[0] === "secrets" && p.length >= 2 && (method === "PUT" || method === "POST")) {
+    const name = p.slice(1).join("/");
+    if (method === "POST" && body.back !== true) return json({ error: { code: "BAD_REQUEST", message: 'the value from before is brought back with { "back": true }' } }, 400);
+    // (An older appd, while servers are given this one, says nothing: what runs in it has a secret as it was when it was first asked.)
+    const set = (method === "PUT" ? await registry(env).setSecret(name, body.value) : await registry(env).secretBack(name)) as SecretSet | undefined;
+    return answer(set ?? { ok: { secret: name, set: true } });
+  }
+
+  // Who the operators are. Only one of them is told, or changes it (`mayNotManage`), and what is changed counts from the answer on.
+  if (p[0] === "operators") {
+    const change: Change | null = p.length === 2 && method === "PUT" ? { do: "add", name: p[1], key: String(body.key ?? "") } : p.length === 2 && method === "DELETE" ? { do: "remove", name: p[1] } : p.length === 1 && method === "POST" && body.back === true ? { do: "back" } : null;
+    if (change) return answer(await registry(env).operators(env.OPERATORS ?? "", manager.key, change));
+    if (p.length === 1 && method === "GET") return json(ask({ op: "operatorsAre", operators: env.OPERATORS ?? "", changed: await operators(env) }));
   }
 
   // Are two applications the same composition, however each got there?

@@ -161,11 +161,12 @@ export const b64 = (bytes: Uint8Array): string => bytes.toBase64();
 export const unb64 = (text: string): Uint8Array => Uint8Array.fromBase64(text);
 
 /** A configuration with its secrets filled in: the core says which it names, the registry
- *  keeps their values, and they are given only to a component running here. */
-export async function withSecrets(env: Env, config: unknown): Promise<unknown> {
+ *  keeps their values, and they are given only to a component running here. `app`: it is kept with a component of this application, which is to
+ *  hear when one of them is changed. */
+export async function withSecrets(env: Env, config: unknown, app?: string): Promise<unknown> {
   const names = ask({ op: "secrets", config: config as any });
   if (!names.length) return config;
-  const values = await several<Registry>()(registry(env), names.map((name) => ["secret", name] as const));
+  const values = await several<Registry>()(registry(env), names.map((name) => ["secret", name, app] as const));
   return ask({ op: "fill", config: config as any, values: Object.fromEntries(names.map((name, i) => [name, values[i] as any])) });
 }
 
@@ -255,21 +256,25 @@ export async function ready(env: Env): Promise<boolean> {
 }
 const READY_MS = 10_000;
 
-/** Who each episode is and its config with its secrets in, as text, as it was when the episode was first called
- *  here (a secret changed later reaches it in a process that starts afterwards), the episode
- *  called last at the end. Past `KNOWN` the oldest go, and are worked out again when needed. */
-const metas = new Map<string, Promise<string>>();
+/** Who each episode is and its config with its secrets in, as text, the episode
+ *  called last at the end. Past `KNOWN` the oldest go, and are worked out again when needed. `renewed`: which change of its secrets
+ *  that is after (the registry's `changed`). The composition says when there was another: then it is worked out again. */
+const metas = new Map<string, { renewed: number; text: Promise<string> }>();
 const KNOWN = 1_000;
 
 /** What a call to an episode's component carries: whose instances it is given, what it may take, who it is and its
  *  config. (Its one way out is made for each call: context.ts.) */
 export async function propsOf(env: Env, app: string, ep: EpisodeView) {
-  const episode = `${app}|${ep.key}`;
+  const episode = `${app}|${ep.key}`, renewed = ep.renewed ?? 0;
   let meta = metas.get(episode);
   metas.delete(episode);
-  if (!meta) {
-    meta = shared(withSecrets(env, ask({ op: "given", config: ep.config as any })).then((config) => JSON.stringify({ app, scope: ep.scope, name: ep.name, entry: ep.entry, artifact: `${ep.artifact.name}@${ep.artifact.version}`, config })));
-    meta.catch(() => { if (metas.get(episode) === meta) metas.delete(episode); });
+  // (Whoever still goes by the composition from before is given the newest as well: the one before may be good for nothing any more.)
+  if (!meta || meta.renewed < renewed) {
+    // What it said by the one before is not said again.
+    if (meta) remembered(env).forgets(episode);
+    const text = shared(withSecrets(env, ask({ op: "given", config: ep.config as any }), app).then((config) => JSON.stringify({ app, scope: ep.scope, name: ep.name, entry: ep.entry, artifact: `${ep.artifact.name}@${ep.artifact.version}`, config })));
+    const made = meta = { renewed, text };
+    text.catch(() => { if (metas.get(episode) === made) metas.delete(episode); });
   }
   metas.set(episode, meta);
   for (const [oldest] of metas) {
@@ -278,7 +283,15 @@ export async function propsOf(env: Env, app: string, ep: EpisodeView) {
     // Worked out again it may be something else, and with it what the component says.
     remembered(env).forgets(oldest);
   }
-  return { episode, STEPS: ep.limits.steps, META: await meta };
+  // (An instance has its config in its memory for as long as it lives: with another secret in it, it takes instances of its own.)
+  return { episode: meta.renewed ? `${episode}/${meta.renewed}` : episode, STEPS: ep.limits.steps, META: await meta.text };
+}
+/** These are the components that run from now on. Of those that are given a secret that was changed, nothing is said again here from this moment on. */
+function renews(env: Env, app: string, episodes: Published["episodes"]): void {
+  for (const ep of Object.values(episodes)) {
+    const episode = `${app}|${ep.key}`, had = ep.renewed && metas.get(episode);
+    if (had && had.renewed < ep.renewed!) { metas.delete(episode); remembered(env).forgets(episode); }
+  }
 }
 
 /** The name the episode's isolate is loaded under now: another once it has been unloaded. */
@@ -319,6 +332,7 @@ export const published = (env: Env, app: string, alone = false): Promise<Publish
     return { value: published, holds };
   }, (value) => {
     show(app, value);
+    renews(env, app, value.episodes);
     remembered(env).only(app, (episode) => !!(value.episodes[episode] ?? value.grace[episode]));
     // What somebody waits for now is loaded first.
     waitUntil(nap(REST_MS).then(() => loadAhead(env, allRuns(value))));

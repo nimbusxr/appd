@@ -695,7 +695,7 @@ mod tests {
         let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: None, says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: None, alone: false, carried: None, caches: None, remembers: false, outside: Default::default() };
         let (node, origin, other) = (Node::open("a", config, None).unwrap(), sign::Key::from_seed([2; 32]), sign::Key::from_seed([7; 32]));
         node.db.lock().set_meta("origin-key", &origin.public());
-        let (me, asker) = (node.key.public(), Enrolled { name: "b".into(), key: other.public(), scopes: vec!["main".into()], alone: None, asks: vec![] });
+        let (me, asker) = (node.key.public(), Enrolled { name: "b".into(), key: other.public(), scopes: vec!["main".into()], alone: None, asks: vec![], left: Default::default() });
         let session = json!({ "authorization": "Bearer key-robin" });
         let word = |app: &str, scope: &str, to: &str, token: &str, by: &sign::Key, says: &sign::Key| {
             let word = nodes::grant(app, scope, &Asking { subject: Some("robin".into()), ..Asking::default() }, to, now_ms(), 60_000, token);
@@ -822,7 +822,7 @@ mod tests {
         let signs = sign::Key::from_seed([2; 32]);
         let mut bundle: Value = serde_json::from_str(bundle_of(&signs, 1, &[("keys", &writes())])["payload"].as_str().unwrap()).unwrap();
         (bundle["scopes"], bundle["snapshot"]["episodes"]["keys"]["entities"]) = (json!(["main"]), json!({ "list": { "schema": 1, "reads": [1], "copy": true, "begin": true } }));
-        let is = |node: &Node| Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![] };
+        let is = |node: &Node| Enrolled { name: node.name.clone(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![], left: Default::default() };
         for (node, other) in [(&decides, &device), (&device, &decides)] {
             bundle["nodes"] = json!([is(other)]);
             node.take(&bundle, &signs.public(), false).unwrap();
