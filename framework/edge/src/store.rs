@@ -318,6 +318,7 @@ impl Db {
              CREATE TABLE IF NOT EXISTS unsent (name TEXT, id TEXT, by TEXT, at INTEGER, PRIMARY KEY (id, name)) WITHOUT ROWID;
              CREATE INDEX IF NOT EXISTS unsent_in ON unsent (name);
              CREATE TABLE IF NOT EXISTS base_unsent (name TEXT, id TEXT, by TEXT, at INTEGER, PRIMARY KEY (name, id)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS lacked (id TEXT PRIMARY KEY) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS asked (name TEXT PRIMARY KEY, request TEXT, asked TEXT NOT NULL, at INTEGER NOT NULL, over INTEGER NOT NULL DEFAULT 0);
              CREATE INDEX IF NOT EXISTS asked_for ON asked (request);
              CREATE TABLE IF NOT EXISTS begun (id TEXT PRIMARY KEY, request TEXT NOT NULL, at INTEGER NOT NULL, said TEXT);",
@@ -333,7 +334,7 @@ impl Db {
     pub fn let_go(&self) -> Result<(), String> {
         self.write_all(
             "BEGIN;
-             DELETE FROM artifacts; DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed; DELETE FROM unsent; DELETE FROM base_unsent;
+             DELETE FROM artifacts; DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed; DELETE FROM unsent; DELETE FROM base_unsent; DELETE FROM lacked;
              DELETE FROM grants; DELETE FROM sessions; DELETE FROM reads; DELETE FROM numbers; DELETE FROM passed_on; DELETE FROM carried; DELETE FROM vouched; DELETE FROM offers; DELETE FROM shown; DELETE FROM times; DELETE FROM asked; DELETE FROM begun;
              DELETE FROM outbox WHERE state NOT IN ('pending', 'held');
              DELETE FROM meta WHERE key NOT IN ('app', 'origin', 'origin-key', 'origin-seal', 'latest', 'self', 'removed');
@@ -347,7 +348,7 @@ impl Db {
     pub fn let_go_of_whoever(&self) -> Result<(), String> {
         self.write_all(
             "BEGIN;
-             DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed; DELETE FROM unsent; DELETE FROM base_unsent;
+             DELETE FROM entities; DELETE FROM state; DELETE FROM base_entities; DELETE FROM base_state; DELETE FROM docs; DELETE FROM guessed; DELETE FROM lent; DELETE FROM owed; DELETE FROM unsent; DELETE FROM base_unsent; DELETE FROM lacked;
              DELETE FROM grants; DELETE FROM vouched; DELETE FROM offers; DELETE FROM shown; DELETE FROM outbox;
              DELETE FROM meta WHERE key = 'left';
              COMMIT;
@@ -881,6 +882,24 @@ impl Db {
         if q.touched.as_ref() != Some(&all) {
             let _ = self.write("UPDATE outbox SET touched = ? WHERE id = ?", params![serde_json::json!(all).to_string(), q.id]);
         }
+    }
+    /// The copies here lack this change, which was done already: on older ones, or at another node for whoever uses this one. It is done
+    /// again on them before anything else is (`Node::redo`). Stored with what makes it so, or a node that ends in between would go on
+    /// from records without it.
+    pub fn lacks(&self, id: &str) -> Result<(), String> {
+        self.write("INSERT OR IGNORE INTO lacked (id) VALUES (?)", [id]).map(drop)
+    }
+    /// What the copies here lack, in the order in which it was done.
+    pub fn lacked(&self) -> Vec<Queued> {
+        self.queued("WHERE id IN (SELECT id FROM lacked)", [])
+    }
+    /// They have it, or it is not to be done here after all. Says whether they lacked it.
+    pub fn lacks_no_more(&self, id: &str) -> bool {
+        self.write("DELETE FROM lacked WHERE id = ?", [id]).is_ok_and(|n| n > 0)
+    }
+    /// There are copies of everything from here on, with all in them that was not said to wait still.
+    pub fn lacks_nothing(&self) -> Result<(), String> {
+        self.write("DELETE FROM lacked", []).map(drop)
     }
     /// Whether something was done here that the origin has yet to hear of, before anything else is asked of it. `own`: on
     /// somebody's own device that goes for what is only kept here for the origin as well.

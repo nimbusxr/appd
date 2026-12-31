@@ -351,8 +351,14 @@ impl Node {
         let said = answer.json();
         let (status, body) = if both { (said["status"].as_u64().unwrap_or(200) as u16, said["answer"].to_string()) } else { (answer.status, String::from_utf8_lossy(&answer.body).into_owned()) };
         let db = self.db.lock();
-        if db.enqueue(&q).is_ok() {
+        let keeps = || {
+            let whole = db.whole()?;
+            db.enqueue(&q)?;
             db.say(&q.id, status, &body);
+            db.lacks(&q.id)?;
+            whole.commit()
+        };
+        if keeps().is_ok() {
             self.lacking.store(true, Ordering::SeqCst);
         }
     }

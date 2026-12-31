@@ -262,7 +262,8 @@ pub struct Node {
     left: AtomicU64,
     /// One request at a time runs here.
     pub(crate) serial: Turn,
-    /// Another node did something for whoever uses this one, which the copies here may lack (`one`).
+    /// The copies here may lack something that was done already (`Db::lacked`), which `one` looks for: another node did it for whoever uses
+    /// this one, or this node ended before it had done it again on copies that had come.
     pub(crate) lacking: AtomicBool,
     /// Changes made here, by name, that the origin may have made as well: it was asked for them and did not answer, or says that it is
     /// still at them. (On no disk: of what waits when a node starts nobody knows, until it is sent.)
@@ -1696,6 +1697,10 @@ impl Node {
             }
             // What it wrote is a guess until the origin has run the same request.
             let kept_as = (changes && keep && response.status < 400 && (known || outside || !wrote.is_empty()) && !self.config.on_its_own()).then(|| queued("run"));
+            // Where the copies here lacked it, they have it from here on, and that is stored with what it wrote.
+            if let Some(q) = named.filter(|(id, _)| changes && db.lacks_no_more(id)).and_then(|(id, _)| db.request(id)).filter(|q| q.mode != "with") {
+                db.touched(&q, exec.touched());
+            }
             // Whoever is given a copy of what it wrote hears that it is in there.
             if let Some(id) = kept_as.as_ref().map(|q| q.id.as_str()).or(named.map(|(id, _)| id)).filter(|_| changes && response.status < 400 && self.config.enrolled()) {
                 let these = Unsent::from([(made.counted.clone().unwrap_or_else(|| self.key.public()), BTreeMap::from([(id.to_string(), now_ms())]))]);
@@ -2195,7 +2200,8 @@ impl Node {
             return Ok(false);
         }
         if all.is_none() {
-            let done: Vec<Queued> = db.waiting().into_iter().filter(|q| q.mode != "queue").collect();
+            // (What the copies here lack is still to be done on them, though the origin may have heard of it by now and have it in these.)
+            let done: Vec<Queued> = db.waiting().into_iter().filter(|q| q.mode != "queue").chain(db.lacked()).collect();
             if done.iter().any(|q| q.touched.is_none()) {
                 return Ok(false);
             }
@@ -2269,6 +2275,9 @@ impl Node {
             }
             if all.is_some() {
                 db.set_meta("held_as", &self.runs(&db));
+                // What still waits was done on top of the old copies, and these lack it. Whatever else those lacked is in these.
+                db.lacks_nothing()?;
+                waiting.iter().filter(|q| ["run", "with"].contains(&q.mode.as_str())).try_for_each(|q| db.lacks(&q.id))?;
             }
             whole.commit()?;
             refused || emptied
@@ -2287,11 +2296,9 @@ impl Node {
             db.leave_nothing_beside();
         }
         if all.is_some() {
-            // What is still waiting was done on top of the old copy: do it again on the new.
-            self.lacking.store(false, Ordering::SeqCst);
-            let waiting = db.waiting();
             drop(db);
-            self.redo(waiting);
+            self.lacking.store(false, Ordering::SeqCst);
+            self.redo();
         }
         Ok(true)
     }
@@ -2343,13 +2350,12 @@ impl Node {
         }
     }
 
-    /// Whoever is to run something here has the turn. What another node did for whoever uses this one, and is in no copy here yet, is
-    /// done here first: they were told so, and it is on their screen whatever becomes of that node.
+    /// Whoever is to run something here has the turn. What was done already and is in no copy here yet is done here first, at another node
+    /// for whoever uses this one, say: they were told so, and it is on their screen whatever becomes of that node.
     pub(crate) fn one(&self) -> impl Drop + '_ {
         let one = self.serial.take();
         if self.lacking.swap(false, Ordering::SeqCst) {
-            let waiting = self.waiting();
-            self.redo(waiting.into_iter().filter(|q| q.mode == "with").collect());
+            self.redo();
         }
         one
     }
@@ -2371,26 +2377,36 @@ impl Node {
         let via = q.via.as_ref()?;
         Some(Asker { node: serde_json::from_value(via["node"].clone()).ok()?, grant: None, promised: None, via: via.clone(), followed: Vec::new() })
     }
-    /// Do these again on the copies that are here now, one after the other as they were done: what this node did, and what another did
-    /// for whoever uses it, where these lack it.
-    fn redo(&self, waiting: Vec<Queued>) {
-        for q in waiting {
-            let with = q.mode == "with";
-            let lacks = || { let has = self.db.lock().having(&q.id); q.touched.iter().flatten().any(|(name, wrote)| *wrote && !has.contains_key(name)) };
-            if !(q.mode == "run" || with && lacks()) {
-                continue;
-            }
+    /// Do again what the copies here lack, one after the other as it was done: what this node did, and what another did for whoever uses it.
+    /// A node may end in the middle of this. Each is taken off the list in the same step in which it is in the copies, so that whoever
+    /// starts anew goes on with the next, and nothing is in there twice.
+    fn redo(&self) {
+        // (Shut, or with nothing to run yet, a node could do none of it. It stays on the list.)
+        if self.exec.read().unwrap().is_none() || self.shut().is_some() {
+            self.lacking.store(true, Ordering::SeqCst);
+            return;
+        }
+        let lacked = self.db.lock().lacked();
+        lacked.iter().for_each(|q| self.redo_one(q));
+    }
+    fn redo_one(&self, q: &Queued) {
+        // (Another node may have said by now that its copy had it.)
+        let has = |q: &Queued| { let has = self.db.lock().having(&q.id); q.touched.iter().flatten().all(|(name, wrote)| !wrote || has.contains_key(name)) };
+        if q.mode != "with" || !has(q) {
             let (path, query) = q.path.split_once('?').unwrap_or((&q.path, ""));
             // With the clock readings and ids it had the first time: what it made then
             // (a session's token, say) is what it makes now.
-            let runs = Runs { given: serde_json::from_str(&q.inputs).ok(), named: Some((&q.id, None)), quiet: true, ..Runs::default() };
-            let _ = self.here(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, runs, self.showed_for(&q).as_ref(), self.asked_through(&q).as_ref(), false, &mut None);
-            // (What another did touched there what it touched.)
-            let exec = self.exec.read().unwrap().clone().filter(|_| !with);
-            if let Some(exec) = exec {
-                self.db.lock().touched(&q, exec.touched());
+            let mut runs = Runs { given: serde_json::from_str(&q.inputs).ok(), named: Some((&q.id, None)), quiet: true, ..Runs::default() };
+            let (shows, on) = (self.showed_for(q), self.asked_through(q));
+            while let Err(needs) = self.here_now(&q.method, &q.scope, path, query, &q.headers, Forms::of(&q.headers), &q.body, &runs, shows.as_ref(), on.as_ref(), false, &mut None) {
+                // (Its component cannot be had just now. It stays on the list, for the next copies or the next start.)
+                if self.gets(needs, &mut runs).is_err() {
+                    return;
+                }
             }
         }
+        // (It wrote nothing this time, or was there.)
+        self.db.lock().lacks_no_more(&q.id);
     }
 
     /// What this node runs, by name: which composition, and what of it.
@@ -4247,6 +4263,102 @@ mod tests {
     }
     fn lends(node: &Node, method: &str) -> Response {
         node.answer(&Incoming { method: method.into(), path: "/app/main/loans".into(), query: String::new(), headers: vec![("x-appd-copies".into(), "as an app says".into())], body: b"{}".to_vec() }, None)
+    }
+
+    /// A component that gives turns: it adds one to what its record "one" counts, and says "here", with 201. (Its record is asked with "entity" in
+    /// the question.)
+    fn counts() -> Vec<u8> {
+        let (gets, puts, asks) = (r#"{"op":"state.get","key":"n"}"#, r#"{"op":"state.put","key":"n","value":0}"#, r#"{"op":"entity","kind":"list","id":"one","method":"add","args":[]}"#);
+        let says = r#"{"ok":{"status":201,"body":"here"}}"#;
+        let data = |text: &str| text.replace('"', "\\22");
+        wat::parse_str(format!(
+            r#"(module
+                (import "appd" "input_len" (func $length (result i32))) (import "appd" "input_read" (func $read (param i32)))
+                (import "appd" "call" (func $call (param i32 i32) (result i32))) (import "appd" "result_read" (func $result (param i32))) (import "appd" "output" (func $output (param i32 i32)))
+                (memory (export "memory") 1) (data (i32.const 0) "{}") (data (i32.const 128) "{}") (data (i32.const 256) "{}") (data (i32.const 512) "{}")
+                (func (export "appd_handle") (local $at i32)
+                    (local.set $at (i32.add (i32.const 2048) (call $length)))
+                    (call $read (i32.const 2048))
+                    (call $output (i32.const 512) (i32.const {}))
+                    (loop $next
+                        (if (i64.eq (i64.load (local.get $at)) (i64.const {})) (then
+                            (local.set $at (call $call (i32.const 0) (i32.const {})))
+                            (call $result (i32.const 1024))
+                            (i32.store8 (i32.const {}) (i32.add (i32.const 1) (i32.load8_u (i32.add (i32.const 1022) (local.get $at)))))
+                            (drop (call $call (i32.const 128) (i32.const {}))) return))
+                        (local.set $at (i32.sub (local.get $at) (i32.const 1)))
+                        (br_if $next (i32.ge_u (local.get $at) (i32.const 2048))))
+                    (drop (call $call (i32.const 256) (i32.const {})))))"#,
+            data(gets), data(puts), data(asks), data(says), says.len(), i64::from_le_bytes(*b"\"entity\""), gets.len(), 128 + puts.len() - 2, puts.len(), asks.len(),
+        )).unwrap()
+    }
+
+    /// A machine gave three turns while it was cut off, and has the origin's copy now, in which there are two. It dies before it has given
+    /// all of its own again on that, wherever it was, and whoever comes next has the turn after all of them.
+    #[test]
+    fn a_node_that_dies_while_it_does_again_what_waits_goes_on_where_it_was() {
+        const LIST: &str = "app/main/list/one";
+        let folder = std::env::temp_dir().join(format!("appd-dies-{}", sign::uuid()));
+        let signs = sign::Key::from_seed([2; 32]);
+        let open = |data: &std::path::Path| {
+            let config = Config { origin: "http://127.0.0.1:9".into(), app: "app".into(), scopes: Some(vec!["main".into()]), says: None, operator: None, pages: false, peers: Vec::new(), first: Vec::new(), authority: None, plain: true, key: Some(sign::b64(&[7; 32])), alone: false, carried: None, caches: None, remembers: false, outside: Default::default() };
+            let node = Node::open("a", config, Some(data.to_str().unwrap())).unwrap();
+            node.force(false, false);
+            node
+        };
+        let turn = |node: &Node| node.handle(&Incoming { method: "POST".into(), path: "/app/main/keys".into(), query: String::new(), headers: Vec::new(), body: b"{}".to_vec() }).status;
+        let given = |node: &Node| node.db.lock().state_get(LIST, "n").unwrap().unwrap();
+        for died_after in 0..=3 {
+            let (first, second) = (folder.join(format!("{died_after}")), folder.join(format!("{died_after}-again")));
+            [&first, &second].iter().for_each(|at| std::fs::create_dir_all(at).unwrap());
+            let node = open(&first);
+            let mut bundle: Value = serde_json::from_str(bundle_of(&signs, 1, &[("keys", &counts())])["payload"].as_str().unwrap()).unwrap();
+            (bundle["scopes"], bundle["snapshot"]["episodes"]["keys"]["entities"]) = (json!(["main"]), json!({ "list": { "schema": 1, "reads": [1], "copy": true, "begin": true } }));
+            node.take(&bundle, &signs.public(), false).unwrap();
+            let is = Enrolled { name: "a".into(), key: node.key.public(), scopes: vec!["main".into()], alone: None, asks: vec![] };
+            let word = appd_core::present::enrolment("app", &is, now_ms(), 60_000);
+            node.db.lock().set_meta("enrolment", &json!({ "payload": word.payload, "key": signs.public(), "signature": signs.sign(&word.message) }).to_string());
+            let has = |n: u32| json!({ "name": LIST, "schema": 1, "state": [{ "key": "n", "value": n }] });
+            let said = json!({ "generation": 1 });
+            assert!(node.takes(&node.since(), vec![has(0)], vec![], Some((&said, &BTreeMap::new()))).unwrap());
+            assert_eq!((0..3).map(|_| turn(&node)).collect::<Vec<_>>(), [201; 3]);
+            assert_eq!(given(&node), json!(3));
+            // (It does as much of it as it gets to.)
+            let exec = node.exec.write().unwrap().take();
+            assert!(node.takes(&node.since(), vec![has(2)], vec![], Some((&said, &BTreeMap::new()))).unwrap());
+            *node.exec.write().unwrap() = exec;
+            let lacked = node.db.lock().lacked();
+            assert_eq!((given(&node), lacked.len()), (json!(2), 3));
+            lacked.iter().take(died_after).for_each(|q| node.redo_one(q));
+            // What is on its disk is all that whoever starts anew has.
+            node.db.lock().leave_nothing_beside();
+            for file in std::fs::read_dir(&first).unwrap().flatten() {
+                std::fs::copy(file.path(), second.join(file.file_name())).unwrap();
+            }
+            let anew = open(&second);
+            assert_eq!((turn(&anew), given(&anew)), (201, json!(6)), "it died after {died_after}");
+            assert!(anew.db.lock().lacked().is_empty());
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// What the copies here lack is on its list until it is done on them. The origin may hear of it first, and has it in what it sends from then
+    /// on: with the answer to another change that record is left as it is, and once all is asked for there is nothing left to do again.
+    #[test]
+    fn what_the_origin_has_heard_of_meanwhile_is_not_done_again_on_a_copy_that_has_it() {
+        let node = runs("http://127.0.0.1:9");
+        node.db.lock().take_copy(&[(LOAN.into(), Some(1), vec![("reader".into(), json!("before"))])], 1, true);
+        done(&node, "lent", Some(LOAN));
+        {
+            let db = node.db.lock();
+            db.lacks("lent").unwrap();
+            db.settle("lent", "applied", 201, "{}", 3);
+        }
+        let copies = || vec![copy_of(LOAN, "ada", Value::Null)];
+        assert!(node.takes(&node.since(), copies(), vec![], None).unwrap());
+        assert_eq!((reader(&node, LOAN), node.db.lock().lacked().len()), (json!("before"), 1));
+        assert!(node.takes(&node.since(), copies(), vec![], Some((&json!({ "generation": 1 }), &BTreeMap::new()))).unwrap());
+        assert_eq!((reader(&node, LOAN), node.db.lock().lacked().len()), (json!("ada"), 0));
     }
 
     /// Whoever asked hears the answer and nothing else, and what was changed is here by then.
