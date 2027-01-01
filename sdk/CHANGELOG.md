@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.2026123101](https://github.com/nimbusxr/appd/compare/sdk-v0.1.2026123001...sdk-v0.1.2026123101) (2026-12-31)
+
+
+### Features
+
+* A mistyped key stops nobody, and appd get and appd edit give the running app as a file ([#46](https://github.com/nimbusxr/appd/issues/46)) ([2749f4e](https://github.com/nimbusxr/appd/commit/2749f4ec04799fa9a765a263cfcf5e2c0ac5fef2))
+* Another printer, key or login comes to a building while its servers run ([#44](https://github.com/nimbusxr/appd/issues/44)) ([86b9301](https://github.com/nimbusxr/appd/commit/86b9301fd2cde1d28323e998d1c31a848a07df4c))
+* Certificates and authorities change while appd runs ([#45](https://github.com/nimbusxr/appd/issues/45)) ([01ed6ea](https://github.com/nimbusxr/appd/commit/01ed6eaed5e69491eb98f402403ae19c4567458f))
+* Operators, secrets and what a building's server is for change while appd runs ([#42](https://github.com/nimbusxr/appd/issues/42)) ([d28b606](https://github.com/nimbusxr/appd/commit/d28b60682af84a9790956bb83a200ed44e423bf9))
+
+
+### Bug Fixes
+
+* **edge:** A server that dies while it catches up goes on where it was ([#41](https://github.com/nimbusxr/appd/issues/41)) ([4093022](https://github.com/nimbusxr/appd/commit/4093022e504f07b81c513d1612e5002e3e5e361f))
+
 ## [0.1.2026123001](https://github.com/nimbusxr/appd/compare/sdk-v0.1.2026122903...sdk-v0.1.2026123001) (2026-12-30)
 
 
